@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/app"
+	"ccviewer/internal/artifactfs"
 	"ccviewer/internal/config"
 	"ccviewer/internal/redact"
 )
@@ -34,8 +35,14 @@ func main() {
 	mygo.Intercept(app.RedactErrors)
 	mygo.Bind(app.NewAppInfo(holder, windows), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
 		app.NewInsights(holder))
-	// The `artifact` scheme handler is registered here from S7b; it must
-	// stay the only mygo.Protocol.Handle call.
+	// Nothing, except in e2e builds.
+	if services := app.E2EServices(os.Getenv("MYGO_GENERATE") != ""); len(services) > 0 {
+		mygo.Bind(services...)
+	}
+	// Before any window is created. It answers 503 until startup is done.
+	if err := registerArtifactScheme(holder); err != nil {
+		log.Fatal(err)
+	}
 
 	mygo.App.OnSecondInstance(func([]string, string) { windows.Focus() })
 	mygo.App.OnQuit(func() { shutdown(holder) })
@@ -46,6 +53,19 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// registerArtifactScheme serves the files of artifacts. It must stay the only
+// mygo.Protocol.Handle call: MyGo trusts a top-level page of every handled
+// scheme (docs/plan/04-security.md R1). It does no I/O.
+func registerArtifactScheme(holder *app.Holder) error {
+	return mygo.Protocol.Handle(artifactfs.Scheme, artifactfs.Handler(func() (string, bool) {
+		deps, err := holder.Get()
+		if err != nil {
+			return "", false
+		}
+		return filepath.Join(deps.Config.ArtifactsDir, "items"), true
+	}))
 }
 
 // isolatePaths moves the directories MyGo itself writes to (window state, logs,

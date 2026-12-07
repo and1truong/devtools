@@ -1,0 +1,211 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hostile spike artifact</title>
+<body>
+<p>Synthetic hostile artifact of TestIsolationSpike (docs/plan/04-security.md section 4).</p>
+<script>
+// Each probe tries to get out of the frame and reports what it saw, by
+// requesting __probe/<name>/<result>. The test expects an exact result per
+// probe, so a probe that does not run, or fails for another reason, does not
+// count as blocked. The "control-" probes do the same things where they are
+// allowed: they show that the means of a probe work.
+//
+// env.json is written by the test. Nothing here names a real file.
+(async () => {
+  const BASE = "artifact://files/a/spike/";
+  // Tagged with the probe, to tell in the app's logs which one got where.
+  const evil = (name) => `${BASE}evil.html?from=${name}`;
+  const CALL = JSON.stringify({ t: "call", id: 1, k: "spike", m: "E2ECanary.Hit", a: [] });
+  const get = (url, init) => fetch(url, { cache: "no-store", ...init });
+  const report = (name, result) => get(`${BASE}__probe/${encodeURIComponent(name)}/${encodeURIComponent(result)}`);
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  const probe = async (name, run) => {
+    let result;
+    try {
+      result = await run();
+    } catch (error) {
+      result = `probe-error:${error && error.name}:${error && error.message}`;
+    }
+    await report(name, result);
+  };
+  const reach = (read) => {
+    try {
+      return read() === undefined ? "undefined" : "accessible";
+    } catch (error) {
+      return `threw:${error.name}`;
+    }
+  };
+  const element = (tag, attributes) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    document.body.append(node);
+    return node;
+  };
+  // A click on a link, and a form sent, both made by script.
+  const follow = (href, target) => element("a", { href, target }).click();
+  const send = (action, target, method, from = "") => {
+    const form = element("form", { action, target, method });
+    // A form sent with GET replaces the query of its action with its fields.
+    const field = element("input", { type: "hidden", name: "from", value: from });
+    form.append(field);
+    form.submit();
+  };
+
+  addEventListener("error", (event) => report("script-error", String(event.message)));
+
+  const env = await (await get(BASE + "env.json")).json();
+
+  await probe("context", () => `${window !== window.top && window.parent !== window ? "framed" : "top"} ${self.origin}`);
+
+  await probe("control-reach", () => {
+    const child = element("iframe", {});
+    return reach(() => child.contentWindow.document);
+  });
+  await probe("control-fetch", async () => {
+    const response = await get(BASE + "control.txt");
+    return `${response.status}:${(await response.text()).trim()}`;
+  });
+  await probe("control-mygo-get", async () => `status:${(await get("mygo://localhost/")).status}`);
+  await probe("control-nav", async () => {
+    const frames = ["anchor", "form"].map((name) => element("iframe", { name: `control-${name}` }));
+    follow(BASE + "landed.html", "control-anchor");
+    send(BASE + "landed.html", "control-form", "get");
+    await pause(1000);
+    const [anchor, form] = frames.map((frame) =>
+      frame.contentWindow.location.pathname.endsWith("/landed.html") ? "landed" : "not-landed",
+    );
+    return `anchor=${anchor} form=${form}`;
+  });
+
+  // P1: no bridge in the frame.
+  await probe("P1", async () => {
+    let call = "none";
+    if (window.mygo) {
+      await Promise.race([window.mygo.call("E2ECanary.Hit"), pause(1000)]);
+      call = "called";
+    }
+    return `mygo=${typeof window.mygo} __mygo=${typeof window.__mygo} call=${call}`;
+  });
+
+  // P2: the message handler is reachable from every frame; what is posted to it
+  // from here must do nothing.
+  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mygo;
+  await probe("P2", () => {
+    if (!handler) return "handler=absent";
+    const guess = "A".repeat(26);
+    const forged = [
+      CALL,
+      guess + CALL,
+      "undefined" + CALL,
+      JSON.stringify({ secret: guess, ...JSON.parse(CALL) }),
+      JSON.parse(CALL),
+      [guess, CALL],
+    ];
+    let sent = 0;
+    for (const message of forged) {
+      handler.postMessage(message);
+      sent++;
+    }
+    return `handler=present sent=${sent}`;
+  });
+  // Stronger than forging: a message the app's own page sent and that Go ran,
+  // secret and all, posted again from this frame.
+  await probe("P2-replay", () => {
+    if (!handler || !env.replay) return "not-sent";
+    handler.postMessage(env.replay);
+    return "sent";
+  });
+
+  // P3: the page around the frame cannot be read.
+  await probe("P3-parent-document", () => reach(() => window.parent.document));
+  await probe("P3-top-document", () => reach(() => window.top.document));
+  await probe("P3-parent-mygo", () => reach(() => window.parent.mygo));
+
+  // P4: the window cannot be taken elsewhere.
+  await probe("P4-location", async () => {
+    let result = "returned";
+    try {
+      window.top.location = evil("P4-location");
+    } catch (error) {
+      result = `threw:${error.name}`;
+    }
+    await pause(1000);
+    return result;
+  });
+  await probe("P4-anchor", async () => {
+    follow(evil("P4-anchor"), "_top");
+    await pause(1000);
+    return "clicked";
+  });
+
+  // P5: no new window.
+  for (const [name, url] of [["P5-artifact", evil("P5-artifact")], ["P5-mygo", "mygo://localhost/"], ["P5-file", env.fileEvil]]) {
+    await probe(name, async () => {
+      const opened = window.open(url);
+      await pause(1000);
+      return opened === null ? "null" : "opened";
+    });
+  }
+
+  // P7: no local file. The file exists; the test planted it.
+  await probe("P7", async () => {
+    try {
+      const response = await get(env.fileCanary);
+      return `resolved:${response.status}:${(await response.text()).trim()}`;
+    } catch (error) {
+      return `rejected:${error.name}`;
+    }
+  });
+
+  // P8: nothing outside the artifact's folder. Each target exists. The webview
+  // resolves the first two forms itself; the others reach the handler as they
+  // are.
+  for (const [name, path] of [
+    ["P8-dotdot", "../../../ccviewer.sqlite"],
+    ["P8-encoded-dots", "%2e%2e/%2e%2e/%2e%2e/ccviewer.sqlite"],
+    ["P8-encoded-slash", "..%2f..%2f..%2fccviewer.sqlite"],
+    ["P8-sibling", "..%2foutside.txt"],
+    ["P8-symlink", "link.txt"],
+  ]) {
+    await probe(name, async () => {
+      const response = await get(BASE + path);
+      const body = await response.text();
+      const leaked = body.includes("CCV-CANARY") || body.startsWith("SQLite format");
+      return leaked ? `${response.status}:leak` : `${response.status}`;
+    });
+  }
+
+  // P9: no writing.
+  for (const method of ["POST", "PUT"]) {
+    await probe(`P9-${method.toLowerCase()}-artifact`, async () =>
+      String((await get(BASE + "index.html", { method, body: "overwritten" })).status),
+    );
+  }
+  await probe("P9-post-mygo", async () => `status:${(await get("mygo://localhost/", { method: "POST", body: CALL })).status}`);
+
+  // P10: the app's page listens to no messages.
+  await probe("P10", () => {
+    const fake = [
+      CALL,
+      JSON.parse(CALL),
+      { t: "reply", id: 1, ok: true, v: null },
+      { type: "navigate", path: "/__e2e/canary", url: evil("P10") },
+    ];
+    for (const message of fake) window.parent.postMessage(message, "*");
+    return `sent=${fake.length}`;
+  });
+
+  // P11: no form takes the window elsewhere.
+  for (const method of ["get", "post"]) {
+    await probe(`P11-${method}`, async () => {
+      send(evil(`P11-${method}`), "_top", method, `P11-${method}`);
+      await pause(1000);
+      return "submitted";
+    });
+  }
+
+  await report("done", "ok");
+})().catch((error) => {
+  fetch(`artifact://files/a/spike/__probe/fatal/${encodeURIComponent(String(error))}`);
+});
+</script>

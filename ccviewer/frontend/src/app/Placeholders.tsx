@@ -1,10 +1,12 @@
 // Stand-ins until the screens are built: sessions in S9, session and message in
-// S10 and S11, artifacts in S7b and S16 to S18. Each of those replaces its own
-// entry here; the file goes with the last one.
+// S10 and S11, artifacts in S16 to S18 (the viewer is only its frame until
+// then). Each of those replaces its own entry here; the file goes with the last
+// one.
 
 import { useState } from "react";
 import { artifactsPath, sessionPath, sessionsPath } from "../lib/router.ts";
 import type { Route } from "../lib/router.ts";
+import { ArtifactFrame } from "./artifacts/ArtifactFrame.tsx";
 import { useApp, useScreenKeys } from "./context.ts";
 import { type RailSection, SectionRail } from "./SectionRail.tsx";
 import { TopBar } from "./TopBar.tsx";
@@ -81,6 +83,12 @@ function Artifacts({ title }: { title?: string }) {
   );
 }
 
+// Until S18 builds the page around the frame.
+function Artifact({ id }: { id: string }) {
+  const { info } = useApp();
+  return <ArtifactFrame filesBase={info.filesBase} id={id} />;
+}
+
 export function Screen({ route }: { route: Route }) {
   switch (route.page) {
     case "sessions":
@@ -96,6 +104,6 @@ export function Screen({ route }: { route: Route }) {
     case "artifact-trash":
       return <Artifacts title="Trash" />;
     case "artifact":
-      return <Artifacts title={route.id} />;
+      return <Artifact id={route.id} />;
   }
 }

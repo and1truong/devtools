@@ -1,0 +1,23 @@
+package app
+
+// What test builds (build tag e2e, e2e_canary.go) add. In every other build
+// these stay as they are here: nothing (docs/plan/04-security.md R8).
+var (
+	// e2eServices are bound along with the app's services.
+	e2eServices []any
+	// e2ePreload is a script for the pages of the app's windows.
+	e2ePreload string
+	// observePolicy is told what the window policies were asked, and what
+	// they allowed.
+	observePolicy = func(kind, url string, allowed bool) {}
+)
+
+// E2EServices returns the services of a test build, to bind. generating is
+// whether main() runs only to write the TypeScript client, which has to be that
+// of the release app.
+func E2EServices(generating bool) []any {
+	if generating {
+		return nil
+	}
+	return e2eServices
+}

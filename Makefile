@@ -1,10 +1,10 @@
 # Every build and test entry point (docs/plan/07-tests.md section 2).
-# Later slices add: e2e-spike (S7b), vendor (S14, also a prerequisite of build
-# and e2e), release (S21).
+# Later slices add: vendor (S14, also a prerequisite of build and e2e), release
+# (S21).
 
 export CGO_ENABLED := 0
 
-.PHONY: deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e test-all
+.PHONY: deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
 
 # The base URL of the artifact files, which the CSP of the pages names: the one
 # of ccviewer/internal/app/origins.go for the platform built for. Set
@@ -71,9 +71,9 @@ run-sandbox:
 	MYGO_AUTOMATION="$$sandbox/app.sock" "$$app"; \
 	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
 
-# Part of run-sandbox. MYGO_INSPECTOR=1 keeps the tag mygo_noinspector, which
-# turns the automation plugin off, out of the build. MYGO_AUTOMATION stays unset
-# while main() runs in generate mode.
+# Part of run-sandbox and of the e2e harness. MYGO_INSPECTOR=1 keeps the tag
+# mygo_noinspector, which turns the automation plugin off, out of the build.
+# MYGO_AUTOMATION stays unset while main() runs in generate mode.
 sandbox-app:
 	@test -n "$(SANDBOX)" || { echo "error: use make run-sandbox" >&2; exit 1; }
 	$(call guarded,env -u MYGO_AUTOMATION GOFLAGS=-tags=e2e MYGO_INSPECTOR=1 go tool mygo build -skip-dmg -o '$(SANDBOX)/build')
@@ -88,6 +88,11 @@ test-ts:
 # session. Run only where docs/plan/07-tests.md names it; not part of test-all.
 smoke-claude:
 	cd ccviewer && CCV_SMOKE_CLAUDE=1 go test -tags smoke -count=1 -v -run TestClaudeSmoke ./smoke/
+
+# Opens a window: the isolation of artifacts in the real webview. Run only where
+# docs/plan/07-tests.md names it.
+e2e-spike: web
+	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 5m -run TestIsolationSpike ./e2e/
 
 e2e: web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...

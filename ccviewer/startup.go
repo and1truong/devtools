@@ -59,7 +59,7 @@ func startup(ctx context.Context, h host, holder *app.Holder) {
 		fatal(h, err)
 		return
 	}
-	// 6. Bindings (and, from S7b, the artifact scheme) become live.
+	// 6. Bindings and the artifact scheme become live.
 	holder.Publish(deps)
 	// 7.
 	h.openMainWindow()

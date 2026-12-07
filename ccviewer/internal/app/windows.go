@@ -43,7 +43,7 @@ func (ws *Windows) options() mygo.WindowOptions {
 		Height:    800,
 		MinWidth:  480,
 		MinHeight: 360,
-		Page:      mygo.PageOptions{Session: ws.session},
+		Page:      mygo.PageOptions{Session: ws.session, PreloadScript: e2ePreload},
 	}
 }
 
@@ -94,7 +94,9 @@ func (ws *Windows) Focus() {
 // guardNavigation keeps the main frame on the app's pages.
 func guardNavigation(goos string) func(*mygo.NavigateEvent) {
 	return func(e *mygo.NavigateEvent) {
-		if !AllowNavigation(goos, e.URL) {
+		allowed := AllowNavigation(goos, e.URL)
+		observePolicy("navigate", e.URL, allowed)
+		if !allowed {
 			e.PreventDefault()
 		}
 	}
@@ -104,7 +106,9 @@ func guardNavigation(goos string) func(*mygo.NavigateEvent) {
 // What ExternalURL allows goes to open.
 func openHandler(open func(string)) func(mygo.WindowOpenRequest) *mygo.WindowOptions {
 	return func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		if ExternalURL(req.URL) {
+		external := ExternalURL(req.URL)
+		observePolicy("open", req.URL, external)
+		if external {
 			open(req.URL)
 		}
 		return nil

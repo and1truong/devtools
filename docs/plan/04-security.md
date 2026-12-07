@@ -80,6 +80,22 @@ Real webview, early subset (slice S7b, `TestIsolationSpike`): minimal handler, t
 and post-conditions as below. If it fails the pipeline stops and this design is revised
 before S8 (see `06-slices.md` S7b). It is re-run at S15 and on isolation-touching review fixes.
 
+*(Added in S7b.)* How the spike differs from the text below, for S19 to keep:
+- P5 and P7 aim at files the test plants in its temporary directory, not `/etc/hosts`.
+- `/__e2e/canary` is not a route of the frontend bundle: the e2e build gives app windows a
+  preload script (main frame only) that calls the canary on that path.
+- `control-*` probes do each means (read a frame, fetch, link, form) where it is allowed; P2
+  also posts, from the artifact, a message the app's page really sent (secret included), which
+  must do nothing there and still call Go when posted by the app's page.
+- The e2e build also records what the handler answered (`requests.log`) and what the window
+  policies were asked (`policy.log`), to show that a refused request reached its refuser.
+- P8's `..` and `%2e%2e` forms are resolved by WebKit before the request leaves; only the
+  `%2f` forms and a symlink test the handler's own confinement.
+- Observed in WKWebView: `<a target=_top>` and `target=_top` forms, which the sandbox does not
+  let navigate, arrive as new-window requests (`allow-popups`). The R3 open handler refuses
+  them, so that handler is part of P4 and P11, and an `http(s)`/`mailto` target there, as in
+  `window.open`, would be handed to the system.
+
 Real webview, full (named, slow; slice S19, slice S20's TSX run, and the final run only):
 `ccviewer/e2e/isolation_test.go` (tag `e2e`, `CCV_E2E=1`). It builds the app with
 `-tags e2e`, which adds the MyGo automation plugin (Unix socket from `MYGO_AUTOMATION`) and a
