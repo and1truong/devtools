@@ -4,7 +4,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
+.PHONY: dev deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
 
 # The base URL of the artifact files, which the CSP of the pages names: the one
 # of ccviewer/internal/app/origins.go for the platform built for. Set
@@ -50,6 +50,9 @@ web:
 
 build: web generate
 	$(call guarded,go tool mygo build)
+
+# make dev: alias of run-sandbox, the only dev entry point (never `mygo dev`).
+dev: run-sandbox
 
 # The only way to run the app by hand: an e2e build, which has the automation
 # plugin, with every data location in a fresh temporary directory and a copy of
