@@ -13,6 +13,7 @@ import (
 
 	"ccviewer/internal/app"
 	"ccviewer/internal/config"
+	"ccviewer/internal/projects"
 	"ccviewer/internal/redact"
 	"ccviewer/internal/sessions"
 	"ccviewer/internal/store"
@@ -85,10 +86,12 @@ func prepare(ctx context.Context, h host) (*app.Deps, error) {
 		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
 	// 5. The check of the embedded TSX vendor bundle comes here (S14).
+	list := sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir))
 	return &app.Deps{
 		Config:   cfg,
 		Store:    db,
-		Sessions: sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir)),
+		Sessions: list,
+		Projects: projects.New(db.DB(), list.ProjectRefs),
 	}, nil
 }
 

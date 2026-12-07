@@ -1,0 +1,184 @@
+package projects
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"ccviewer/internal/transcript"
+)
+
+// The errors of tags a page shows as they are (spec 04 section 2).
+var (
+	ErrTooManyTags = errors.New("at most 30 tags")
+	ErrTagNotFound = errors.New("tag not found")
+	ErrTagEmpty    = errors.New("tag name is empty")
+)
+
+const (
+	maxTags     = 30
+	maxTagRunes = 40
+)
+
+// SessionTags are the tags of one session.
+type SessionTags struct {
+	Tags []string `json:"tags"`
+}
+
+// TagCount is a tag with the number of sessions that have it.
+type TagCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// TagName is the name a tag has after a rename.
+type TagName struct {
+	Name string `json:"name"`
+}
+
+// normalizeTag lowercases a tag and joins its words with dashes.
+func normalizeTag(tag string) string {
+	return strings.Join(strings.Fields(strings.ToLower(tag)), "-")
+}
+
+func checkTagLength(tag string) error {
+	if utf8.RuneCountInString(tag) > maxTagRunes {
+		return fmt.Errorf(`tag "%s" longer than %d chars`, tag, maxTagRunes)
+	}
+	return nil
+}
+
+// NormalizeTags returns the tags of a session as they are stored: normalized,
+// without empty ones and repeats, sorted (spec 04 section 2.1). The result is
+// never nil.
+func NormalizeTags(tags []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		if tag = normalizeTag(tag); tag != "" && !seen[tag] {
+			seen[tag] = true
+			out = append(out, tag)
+		}
+	}
+	for _, tag := range out {
+		if err := checkTagLength(tag); err != nil {
+			return nil, err
+		}
+	}
+	if len(out) > maxTags {
+		return nil, ErrTooManyTags
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// SetSessionTags replaces the tags of the session with the id, which does not
+// have to exist.
+func (s *Service) SetSessionTags(ctx context.Context, id string, tags []string) (SessionTags, error) {
+	var result SessionTags
+	if !transcript.ValidID(id) {
+		return result, ErrBadID
+	}
+	clean, err := NormalizeTags(tags)
+	if err != nil {
+		return result, err
+	}
+	err = s.inTx(ctx, func(tx *sql.Tx) error { return replaceTags(ctx, tx, id, clean) })
+	if err != nil {
+		return result, err
+	}
+	result.Tags = clean
+	return result, nil
+}
+
+// MergeTags adds tags to those of the session with the id, as part of a
+// transaction (spec 04 section 2.5).
+func MergeTags(ctx context.Context, tx *sql.Tx, id string, tags []string) error {
+	if !transcript.ValidID(id) {
+		return ErrBadID
+	}
+	all := slices.Clone(tags)
+	err := each(ctx, tx, func(rows *sql.Rows) error {
+		var tag string
+		err := rows.Scan(&tag)
+		all = append(all, tag)
+		return err
+	}, "SELECT tag FROM session_tags WHERE session_id = ?", id)
+	if err != nil {
+		return err
+	}
+	clean, err := NormalizeTags(all)
+	if err != nil {
+		return err
+	}
+	return replaceTags(ctx, tx, id, clean)
+}
+
+func replaceTags(ctx context.Context, tx *sql.Tx, id string, tags []string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM session_tags WHERE session_id = ?", id); err != nil {
+		return err
+	}
+	for _, tag := range tags {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO session_tags (session_id, tag) VALUES (?, ?)", id, tag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Tags returns the tags some session has, the most used first. The catalog is
+// what the sessions have: a tag no session has any more is not in it.
+func (s *Service) Tags(ctx context.Context) ([]TagCount, error) {
+	list := []TagCount{}
+	err := each(ctx, s.db, func(rows *sql.Rows) error {
+		var t TagCount
+		err := rows.Scan(&t.Name, &t.Count)
+		list = append(list, t)
+		return err
+	}, "SELECT tag, count(*) FROM session_tags GROUP BY tag ORDER BY count(*) DESC, tag")
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// RenameTag renames a tag on every session that has it. When the new name is a
+// tag already, the two become one.
+func (s *Service) RenameTag(ctx context.Context, name, newName string) (TagName, error) {
+	var none TagName
+	name, newName = normalizeTag(name), normalizeTag(newName)
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var used bool
+		// No session has the empty tag.
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session_tags WHERE tag = ?)", name).Scan(&used); err != nil {
+			return err
+		}
+		if !used {
+			return ErrTagNotFound
+		}
+		if newName == "" {
+			return ErrTagEmpty
+		}
+		if err := checkTagLength(newName); err != nil {
+			return err
+		}
+		if newName == name {
+			return nil
+		}
+		// A session that has both keeps one.
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO session_tags (session_id, tag)
+			SELECT session_id, ? FROM session_tags WHERE tag = ?`, newName, name); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM session_tags WHERE tag = ?", name)
+		return err
+	})
+	if err != nil {
+		return none, err
+	}
+	return TagName{Name: newName}, nil
+}

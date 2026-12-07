@@ -125,8 +125,11 @@ func TestStartup(t *testing.T) {
 	}
 	// Preparing the sessions service reads nothing and creates nothing: the
 	// check of the sessions root below covers it too.
-	if deps.Sessions == nil {
-		t.Error("no sessions service")
+	if deps.Sessions == nil || deps.Projects == nil {
+		t.Fatalf("services = %+v", deps)
+	}
+	if list, err := deps.Projects.List(context.Background()); err != nil || len(list) != 0 {
+		t.Errorf("projects = %+v, %v", list, err)
 	}
 	for _, dir := range []string{d.Data, d.Artifacts, filepath.Join(d.Artifacts, "staging")} {
 		wantMode(t, dir, 0o700)

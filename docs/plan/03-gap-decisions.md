@@ -105,10 +105,11 @@ input tokens) applies when input+cache tokens of that message exceed 100,000. Un
 cost 0 and the session gets `unknownPrice: true` (UI shows "≥" before the amount).
 
 The Haiku 5.5 long tier also raises cache reads to 0.05 and prices cache writes from its
-input price. A change to `prices.json` must raise `transcript.ParserVersion`, because the
-summary cache holds costs. S3 compared this table with the costs Claude Code recorded and
-found it agrees for Fable 5.2 / 5.1, Opus 5.5, Sonnet 5.5, Sonnet 5 and Haiku 5.5; the other
-rows are not verified. Web search requests are not priced.
+input price. The summary cache holds costs; its cache version (G4) includes a hash of
+`prices.json`, so a price change needs no `transcript.ParserVersion` bump. S3 compared this
+table with the costs Claude Code recorded and found it agrees for Fable 5.2 / 5.1, Opus 5.5,
+Sonnet 5.5, Sonnet 5 and Haiku 5.5; the other rows are not verified. Web search requests are
+not priced.
 
 ## G3. Cost rules (spec "section 3.3" of 02, missing)
 

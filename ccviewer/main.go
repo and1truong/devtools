@@ -23,7 +23,7 @@ func main() {
 	holder := &app.Holder{}
 
 	mygo.Intercept(app.RedactErrors)
-	mygo.Bind(app.NewAppInfo(holder), app.NewSessions(holder))
+	mygo.Bind(app.NewAppInfo(holder), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder))
 	// The `artifact` scheme handler is registered here from S7b; it must
 	// stay the only mygo.Protocol.Handle call.
 

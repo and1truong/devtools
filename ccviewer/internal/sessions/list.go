@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"ccviewer/internal/projects"
 	"ccviewer/internal/transcript"
 )
 
@@ -39,8 +40,10 @@ type Row struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	Cwd   string `json:"cwd"`
-	// Project is the effective project. ProjectDerived marks one taken from
-	// the working directory.
+	// Project is the effective project, "" for none: the assigned one, else
+	// the one of the working directory. ProjectDerived marks a name that comes
+	// from the directory with no project registered under it. ProjectKnown is
+	// as in spec 03 section 8.1.
 	Project        string   `json:"project"`
 	ProjectDerived bool     `json:"projectDerived"`
 	ProjectKnown   bool     `json:"projectKnown"`
@@ -324,8 +327,23 @@ func (s *Service) query(ctx context.Context, query string, scan func(*sql.Rows) 
 	return rows.Err()
 }
 
+// ProjectRefs returns what the projects of the listed sessions depend on, the
+// last active first.
+func (s *Service) ProjectRefs(ctx context.Context) ([]projects.SessionRef, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]projects.SessionRef, len(list.Sessions))
+	for i, row := range list.Sessions {
+		refs[i] = projects.SessionRef{ID: row.ID, Cwd: row.Cwd}
+	}
+	return refs, nil
+}
+
 // records is what the database holds about sessions, by id.
 type records struct {
+	projects  *projects.Resolver
 	names     map[string]string
 	tags      map[string][]string
 	summaries map[string]summaryRecord
@@ -343,7 +361,11 @@ type summaryRecord struct {
 func (s *Service) records(ctx context.Context, id string) (records, error) {
 	r := records{names: map[string]string{}, tags: map[string][]string{}, summaries: map[string]summaryRecord{}}
 	one := sql.Named("id", id)
-	err := s.query(ctx, "SELECT id, name FROM session_meta WHERE :id IN ('', id)", func(rows *sql.Rows) error {
+	var err error
+	if r.projects, err = projects.Load(ctx, s.db, id); err != nil {
+		return r, err
+	}
+	err = s.query(ctx, "SELECT id, name FROM session_meta WHERE :id IN ('', id)", func(rows *sql.Rows) error {
 		var id, name string
 		err := rows.Scan(&id, &name)
 		r.names[id] = name
@@ -395,6 +417,10 @@ func (r records) row(rel string, sum transcript.Summary) Row {
 	if row.Tags == nil {
 		row.Tags = []string{}
 	}
+	row.Project, row.ProjectDerived = r.projects.Effective(sum.ID, sum.Cwd)
+	// A session's project is registered or is the one derived from its
+	// directory, so it is always a known one.
+	row.ProjectKnown = row.Project != ""
 	if rec, ok := r.summaries[sum.ID]; ok {
 		row.HasSummary = true
 		row.TLDR = tldr(rec.content)

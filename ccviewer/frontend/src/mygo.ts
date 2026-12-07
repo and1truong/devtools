@@ -154,6 +154,17 @@ export interface Notification {
   durationMs?: number;
 }
 
+export interface Project {
+  name: string;
+  count: number;
+  registered: boolean;
+  id?: number;
+}
+
+export interface ProjectName {
+  name: string;
+}
+
 export type Role = string;
 
 export interface Row {
@@ -180,6 +191,10 @@ export interface Row {
   summaryStale: boolean;
   hasSummary: boolean;
   suggestionPending: boolean;
+}
+
+export interface SessionTags {
+  tags: string[];
 }
 
 export interface Stats {
@@ -213,6 +228,15 @@ export interface SubagentResult {
   subagent: SubagentInfo;
   entries: Entry[];
   turns: Turn[];
+}
+
+export interface TagCount {
+  name: string;
+  count: number;
+}
+
+export interface TagName {
+  name: string;
 }
 
 export interface ToolResult {
@@ -278,4 +302,37 @@ export const Sessions = {
   toolResult: bind<[string, string], ToolResult>("Sessions.ToolResult", (file: string, toolUseID: string) => [file, toolUseID]),
   /** Trash moves the session file to the Trash. */
   trash: bind<[string], void>("Sessions.Trash", (file: string) => [file]),
+} as const;
+
+/** Projects gives the pages the projects and the one each session is in. */
+export const Projects = {
+  /** Delete removes a project; its sessions go back to automatic. */
+  delete: bind<[string], void>("Projects.Delete", (name: string) => [name]),
+  /** List returns the projects, the most used first. */
+  list: bind<[], Project[]>("Projects.List", () => []),
+  /**
+   * Merge moves everything of one project into another and returns the name of
+   * that one.
+   */
+  merge: bind<[string, string], ProjectName>("Projects.Merge", (from: string, into: string) => [from, into]),
+  /** Rename renames a project and returns its new name. */
+  rename: bind<[string, string], ProjectName>("Projects.Rename", (name: string, newName: string) => [name, newName]),
+  /**
+   * SetSessionProject assigns the session with the id to a project, registered if
+   * new; "" returns it to the one of its working directory.
+   */
+  setSessionProject: bind<[string, string], void>("Projects.SetSessionProject", (id: string, projectName: string) => [id, projectName]),
+} as const;
+
+/** Tags gives the pages the session tags. */
+export const Tags = {
+  /** List returns the tags in use, the most used first. */
+  list: bind<[], TagCount[]>("Tags.List", () => []),
+  /** Rename renames a tag everywhere, merging it into an existing one. */
+  rename: bind<[string, string], TagName>("Tags.Rename", (name: string, newName: string) => [name, newName]),
+  /**
+   * SetSessionTags replaces the tags of the session with the id and returns them
+   * as stored.
+   */
+  setSessionTags: bind<[string, string[]], SessionTags>("Tags.SetSessionTags", (id: string, tags: string[]) => [id, tags]),
 } as const;

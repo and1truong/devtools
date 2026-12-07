@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"ccviewer/internal/config"
+	"ccviewer/internal/projects"
 	"ccviewer/internal/sessions"
 	"ccviewer/internal/store"
 )
@@ -20,6 +21,7 @@ type Deps struct {
 	Config   config.Config
 	Store    *store.Store
 	Sessions *sessions.Service
+	Projects *projects.Service // projects and session tags
 }
 
 // Holder hands Deps from the startup sequence to the services. Its zero value
