@@ -54,6 +54,23 @@ Sub-agents: each `subagents/agent-<agentId>.jsonl` is parsed with the same parse
 (sidechain). It is attached to the parent `tool_use` whose tool-result entry has
 `toolUseResult.agentId == agentId`; unattached ones are listed under "Unlinked sub-agents".
 
+Refinements found in S3 on real transcripts (they win over the table above):
+
+- Lines repeated after a compaction keep their `uuid`: a `uuid` already read is skipped.
+- `toolUseResult` may also be a string or a list.
+- A message typed while the assistant works exists only as an `attachment` line of type
+  `queued_command`. With origin `human` it is a user message; other origins are
+  notifications. A `prompt_snapshot` attachment (`systemPrompt[]`) is the source of the
+  system-prompt message, one per change. Other attachment types are ignored.
+- Not user messages although `isMeta` is not set (they become notifications): task
+  notifications, `turnOrigin=host_synthetic` and side-session events, "[Request
+  interrupted…" lines, local command output, and content that is only system reminders.
+  Leading system reminders are removed from a user message; a slash command reads
+  `/name args`.
+- A line over 64 MiB, or one that is not a JSON object, counts as bad; a field of an
+  unexpected type is left empty and the rest of its line is used.
+- Symbolic links are not followed, for session and sub-agent files alike.
+
 ## G2. Pricing table (USD per million tokens)
 
 Data file `ccviewer/internal/transcript/prices.json` (embedded), matched by **longest model-id
@@ -81,6 +98,12 @@ Cache writes: `cache_creation.ephemeral_5m_input_tokens` × 1.25 × input,
 input tokens) applies when input+cache tokens of that message exceed 100,000. Unknown model:
 cost 0 and the session gets `unknownPrice: true` (UI shows "≥" before the amount).
 
+The Haiku 5.5 long tier also raises cache reads to 0.05 and prices cache writes from its
+input price. A change to `prices.json` must raise `transcript.ParserVersion`, because the
+summary cache holds costs. S3 compared this table with the costs Claude Code recorded and
+found it agrees for Fable 5.2 / 5.1, Opus 5.5, Sonnet 5.5, Sonnet 5 and Haiku 5.5; the other
+rows are not verified. Web search requests are not priced.
+
 ## G3. Cost rules (spec "section 3.3" of 02, missing)
 
 - `costMain` = Σ over merged assistant messages of the main transcript (one usage per `message.id`).
@@ -93,6 +116,10 @@ cost 0 and the session gets `unknownPrice: true` (UI shows "≥" before the amou
 - **Turn totals** include the cost of sub-agents attached to tool calls in that turn.
 - A turn whose total ≥ $1.00 is **hot** (README line 19): 🔥 badge and accent border.
 - Token totals for the Models & tokens section: input, output, cache read, cache write.
+- Observed in S3: `cost-state.totalCostUSD` normally **includes** the sub-agents' cost. So
+  where it is recorded, the list figure already contains them, and the "sub-agents $X" line
+  is a part of the total rather than an addition to it. The rules above are unchanged; the
+  user decides whether to revise them before S11 shows both figures.
 
 ## G4. Session list data (02 sections 1-6, missing)
 

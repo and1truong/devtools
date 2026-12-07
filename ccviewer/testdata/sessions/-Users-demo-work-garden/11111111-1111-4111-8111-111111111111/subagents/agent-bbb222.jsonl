@@ -1,0 +1,2 @@
+{"type":"user","uuid":"s2-u1","agentId":"bbb222","isSidechain":true,"timestamp":"2026-03-02T10:30:00.000Z","message":{"role":"user","content":"Count the pots."}}
+{"type":"assistant","uuid":"s2-a1","agentId":"bbb222","isSidechain":true,"timestamp":"2026-03-02T10:30:05.000Z","message":{"id":"msg_b1","role":"assistant","model":"claude-haiku-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"Twelve pots."}],"usage":{"input_tokens":10000,"output_tokens":2000}}}
