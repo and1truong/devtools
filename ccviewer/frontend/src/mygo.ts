@@ -4,6 +4,13 @@ import { bind } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface ApplyRequest {
+  file: string;
+  title?: string;
+  project?: string;
+  tags?: string[];
+}
+
 export interface Block {
   type: string;
   text?: string;
@@ -94,6 +101,22 @@ export interface Info {
    */
   platform: string;
   version: string;
+}
+
+export interface Insight {
+  kind: string;
+  content: string;
+  model?: string;
+  srcSize: number;
+  srcMod: number;
+  createdAt: number;
+  suggest?: Suggestion;
+  suggestState?: string;
+}
+
+export interface InsightList {
+  insights: Insight[];
+  kinds: string[];
 }
 
 export interface ListResult {
@@ -230,6 +253,18 @@ export interface SubagentResult {
   turns: Turn[];
 }
 
+export interface Suggestion {
+  title?: string;
+  project?: string;
+  tags?: string[];
+  reason?: string;
+  projectKnown?: boolean;
+}
+
+export interface SuggestionState {
+  state: string;
+}
+
 export interface TagCount {
   name: string;
   count: number;
@@ -335,4 +370,25 @@ export const Tags = {
    * as stored.
    */
   setSessionTags: bind<[string, string[]], SessionTags>("Tags.SetSessionTags", (id: string, tags: string[]) => [id, tags]),
+} as const;
+
+/**
+ * Insights gives the pages the summaries and learnings of sessions, made with
+ * the Claude Code CLI. A file is the path of a transcript relative to the
+ * sessions root.
+ */
+export const Insights = {
+  /** ApplySuggestion records what the user took of a suggestion. */
+  applySuggestion: bind<[ApplyRequest], SuggestionState>("Insights.ApplySuggestion", (req: ApplyRequest) => [req]),
+  /**
+   * Create generates the insight of the kind, which takes up to 5 minutes, and
+   * returns it. Giving the call up stops it and stores nothing.
+   */
+  create: bind<[string, string], Insight>("Insights.Create", (file: string, kind: string) => [file, kind]),
+  /** Delete removes the insight of the kind, if there is one. */
+  delete: bind<[string, string], void>("Insights.Delete", (file: string, kind: string) => [file, kind]),
+  /** DismissSuggestion drops the suggestion of a session. */
+  dismissSuggestion: bind<[string], SuggestionState>("Insights.DismissSuggestion", (file: string) => [file]),
+  /** Get returns the insights of a session and the kinds there are. */
+  get: bind<[string], InsightList>("Insights.Get", (file: string) => [file]),
 } as const;

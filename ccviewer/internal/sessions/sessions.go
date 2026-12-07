@@ -127,20 +127,47 @@ func (s *Service) resolve(file string) (location, error) {
 	return location{path: path, rel: filepath.ToSlash(rel), id: id, info: info}, nil
 }
 
+// ID returns the id of the session a page names by file, checking the path as
+// every call that takes one does.
+func (s *Service) ID(file string) (string, error) {
+	at, err := s.resolve(file)
+	return at.id, err
+}
+
+// Execer is a database or a transaction.
+type Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// CleanName returns name as a session can be given it: trimmed, one line, at
+// most 200 characters. It may be empty.
+func CleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if strings.ContainsAny(name, "\n\r\v\f\u0085\u2028\u2029") {
+		return "", ErrNameLines
+	}
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		return "", ErrNameLong
+	}
+	return name, nil
+}
+
 // Rename sets the name the user gives the session with the id; an empty name
 // clears it.
 func (s *Service) Rename(ctx context.Context, id, name string) error {
+	return SetName(ctx, s.db, id, name)
+}
+
+// SetName is Rename on db, which may be a transaction.
+func SetName(ctx context.Context, db Execer, id, name string) error {
 	if !transcript.ValidID(id) {
 		return ErrBadID
 	}
-	name = strings.TrimSpace(name)
-	if strings.ContainsAny(name, "\n\r\v\f\u0085  ") {
-		return ErrNameLines
+	name, err := CleanName(name)
+	if err != nil {
+		return err
 	}
-	if utf8.RuneCountInString(name) > maxNameRunes {
-		return ErrNameLong
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO session_meta (id, name, updated_at) VALUES (?, ?, ?)
+	_, err = db.ExecContext(ctx, `INSERT INTO session_meta (id, name, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
 		id, name, time.Now().UnixMilli())
 	return err

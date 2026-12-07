@@ -65,7 +65,7 @@ func run(t *testing.T, d testenv.Dirs, f *fakeHost) *app.Holder {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	holder := &app.Holder{}
 	startup(context.Background(), f.host(t, d, holder), holder)
-	t.Cleanup(func() { closeStore(holder) })
+	t.Cleanup(func() { shutdown(holder) })
 	return holder
 }
 

@@ -23,12 +23,13 @@ func main() {
 	holder := &app.Holder{}
 
 	mygo.Intercept(app.RedactErrors)
-	mygo.Bind(app.NewAppInfo(holder), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder))
+	mygo.Bind(app.NewAppInfo(holder), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
+		app.NewInsights(holder))
 	// The `artifact` scheme handler is registered here from S7b; it must
 	// stay the only mygo.Protocol.Handle call.
 
 	mygo.App.OnSecondInstance(func([]string, string) { focusMainWindow() })
-	mygo.App.OnQuit(func() { closeStore(holder) })
+	mygo.App.OnQuit(func() { shutdown(holder) })
 	mygo.App.WhenReady(func() {
 		// Off the main thread, which has to keep running the event loop.
 		go startup(context.Background(), nativeHost(), holder)
@@ -91,11 +92,14 @@ func focusMainWindow() {
 	mygo.App.Focus()
 }
 
-func closeStore(holder *app.Holder) {
+// shutdown stops the insight runs, whose processes would outlive the app, and
+// closes the database.
+func shutdown(holder *app.Holder) {
 	deps, err := holder.Get()
 	if err != nil {
 		return // quit before startup finished
 	}
+	deps.Insights.Close()
 	if err := deps.Store.Close(); err != nil {
 		log.Printf("closing the database: %v", err)
 	}

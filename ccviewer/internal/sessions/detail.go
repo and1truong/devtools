@@ -178,6 +178,13 @@ func (s *Service) open(ctx context.Context, file string) (location, *transcript.
 	return at, session, err
 }
 
+// Open returns the parsed session behind a file. What it returns is shared and
+// must not be changed.
+func (s *Service) Open(ctx context.Context, file string) (*transcript.Session, error) {
+	_, session, err := s.open(ctx, file)
+	return session, err
+}
+
 // Detail returns a session without its entries.
 func (s *Service) Detail(ctx context.Context, file string) (Detail, error) {
 	at, session, err := s.open(ctx, file)

@@ -13,6 +13,7 @@ import (
 
 	"ccviewer/internal/app"
 	"ccviewer/internal/config"
+	"ccviewer/internal/insights"
 	"ccviewer/internal/projects"
 	"ccviewer/internal/redact"
 	"ccviewer/internal/sessions"
@@ -87,11 +88,18 @@ func prepare(ctx context.Context, h host) (*app.Deps, error) {
 	}
 	// 5. The check of the embedded TSX vendor bundle comes here (S14).
 	list := sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir))
+	names := projects.New(db.DB(), list.ProjectRefs)
 	return &app.Deps{
 		Config:   cfg,
 		Store:    db,
 		Sessions: list,
-		Projects: projects.New(db.DB(), list.ProjectRefs),
+		Projects: names,
+		// The claude executable is looked for when it is first needed.
+		Insights: insights.New(db.DB(), list, names, insights.Options{
+			ClaudePath: cfg.ClaudePath,
+			Model:      cfg.InsightModel,
+			Prompts:    cfg.Prompts,
+		}),
 	}, nil
 }
 
