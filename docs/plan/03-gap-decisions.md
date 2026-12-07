@@ -1,0 +1,237 @@
+# Gap decisions (parts of the spec missing from the capture)
+
+Every item here is a **gap decision by agent 1**, not spec text. Implementers follow it
+as if it were spec. Where captured spec text exists it wins, except where
+`01-decisions.vi.md` adapts it for the desktop.
+
+Missing parts: 02-sessions lines 1-46, 02b-session-detail lines 1-54, 03-insights lines
+1-22, 04-projects-tags lines 1-30, 11-open-questions (all), end of 01-platform after line 70.
+
+## G1. Transcript format (observed structure of Claude Code JSONL, no content copied)
+
+Layout under the root (default `~/.claude/projects`):
+
+```
+<root>/<project-dir>/<session-id>.jsonl                      a session
+<root>/<project-dir>/<session-id>/subagents/agent-<agentId>.jsonl   its sub-agents
+<root>/<project-dir>/<session-id>/tool-results/…              ignored
+```
+
+Also accept `<root>/<session-id>.jsonl`. A session id must match `^[A-Za-z0-9_-]{1,100}$`
+(spec 01 line 29); other `.jsonl` files are skipped. Files inside a `subagents` or
+`tool-results` dir are never sessions. Session identity for durable data = id;
+`file` (relative path) addresses the transcript.
+
+Each line is one JSON object with a `type`. Lines that fail to parse are counted
+(`badLines`) and skipped. Lines can be many MB: read with `bufio.Reader` without a line
+cap up to 64 MiB per line (longer lines are skipped and counted).
+
+Types that matter (everything else is ignored but counted in Events if it has a
+`subtype`/`type` worth showing):
+
+| `type` | Use |
+|---|---|
+| `user` | `message.role=user`; `message.content` is a string or blocks (`text`, `image`, `tool_result{tool_use_id, content, is_error}`). A user line whose blocks are all `tool_result` is a **tool-result entry**, not a user message. `isMeta=true` lines are not user messages (shown as notifications). `isCompactSummary=true` is the compaction summary. `toolUseResult` (object) may carry `agentId` (sub-agent link) and `stdout`/`stderr` (Bash). |
+| `assistant` | `message.{id, model, content[], stop_reason, usage}`. Claude Code writes **one line per content block** with the same `message.id` and the same `usage`; merge lines by `message.id` into one assistant message (blocks in order). Blocks: `text`, `thinking`, `tool_use{id, name, input}`. Fields `effort`/`perTurnEffort` give the thinking level. `model == "<synthetic>"` is not a real model (no cost). `isApiErrorMessage=true` counts as a failed request. |
+| `system` | `subtype`: `compact_boundary` (compaction entry), `turn_duration`, `stop_hook_summary`, `away_summary`, `local_command`, `informational`, `api_error`… → notification entries. `level` = info/notice/warning/suggestion. |
+| `custom-title` | `customTitle` (last wins) = transcript title (user's /rename in Claude Code). |
+| `ai-title` | `aiTitle` (last wins) = fallback title. |
+| `cost-state` | `totalCostUSD` (last wins) = recorded cost (see G3). |
+| `permission-mode`, `mode`, `agent-name` | counted as events. |
+
+Common fields: `uuid` (entry id, used as message id in URLs), `parentUuid`, `timestamp`
+(RFC3339), `cwd` (last non-empty wins for the session's cwd; first for "started in"),
+`gitBranch`, `sessionId`, `isSidechain`.
+
+Normalized **entries** (spec README line 13): `message` (user / assistant / system-prompt /
+tool-result), `model_change` (assistant model differs from the previous assistant model),
+`compaction`, `notification`.
+
+Title of a session: `customTitle` → `aiTitle` → first user message text (first line,
+≤120 chars) → "". Display name (spec 02 line 63): user-set name → title → "(empty)".
+
+Sub-agents: each `subagents/agent-<agentId>.jsonl` is parsed with the same parser
+(sidechain). It is attached to the parent `tool_use` whose tool-result entry has
+`toolUseResult.agentId == agentId`; unattached ones are listed under "Unlinked sub-agents".
+
+## G2. Pricing table (USD per million tokens)
+
+Data file `ccviewer/internal/transcript/prices.json` (embedded), matched by **longest model-id
+prefix**. Values from Anthropic's published pricing (skill reference cached 2026-11-03):
+
+| prefix | input | output | cache read |
+|---|---|---|---|
+| claude-fable-5-2 / claude-mythos-5-2 | 8 | 40 | 0.20 |
+| claude-fable-5-1 / claude-mythos-5-1 | 10 | 50 | 0.25 |
+| claude-fable-5 / claude-mythos-5 | 10 | 50 | 1.00 |
+| claude-opus-5-5 | 4 | 20 | 0.20 |
+| claude-opus-5, claude-opus-4-8/4-7/4-6 | 5 | 25 | 0.50 |
+| claude-sonnet-5-5 | 2 | 10 | 0.10 |
+| claude-sonnet-5 | 2 | 10 | 0.20 |
+| claude-sonnet-4-6 | 3 | 15 | 0.30 |
+| claude-haiku-5-5 | 0.10 | 0.50 | 0.01 |
+| claude-haiku-4-5 | 1 | 5 | 0.10 |
+
+Cache-read values not stated in the reference (Opus 5 / 4.x, Sonnet 5, Sonnet 4.6, Haiku
+5.5, Haiku 4.5) use the standard 0.1× of input. The table is data: update it when prices change.
+
+Cache writes: `cache_creation.ephemeral_5m_input_tokens` × 1.25 × input,
+`ephemeral_1h_input_tokens` × 2 × input; if the breakdown is missing, all of
+`cache_creation_input_tokens` at 1.25×. Haiku 5.5 long-prompt tier ($0.50/$2.50 above 100K
+input tokens) applies when input+cache tokens of that message exceed 100,000. Unknown model:
+cost 0 and the session gets `unknownPrice: true` (UI shows "≥" before the amount).
+
+## G3. Cost rules (spec "section 3.3" of 02, missing)
+
+- `costMain` = Σ over merged assistant messages of the main transcript (one usage per `message.id`).
+- `costSub` = same over all sub-agent transcripts of the session.
+- `costRecorded` = last `cost-state.totalCostUSD` in the main file, or 0.
+- **List cost** = `max(costMain, costRecorded)` — sub-agents not added (README line 19).
+- **Overview "total cost"** = the list figure (02b line 59: "the higher of the two figures …
+  same figure the session list shows"); Overview adds a second line "sub-agents $X" when
+  `costSub > 0` (README: sub-agent cost "is added to the overview").
+- **Turn totals** include the cost of sub-agents attached to tool calls in that turn.
+- A turn whose total ≥ $1.00 is **hot** (README line 19): 🔥 badge and accent border.
+- Token totals for the Models & tokens section: input, output, cache read, cache write.
+
+## G4. Session list data (02 sections 1-6, missing)
+
+`Sessions.List()` returns `{ sessions: Row[], now: ms }`, newest `lastActive` first.
+
+Row: `file, id, name, title, cwd, project, projectDerived (bool), projectKnown, tags[],
+model (most used model), msgs (user+assistant messages), cost, unknownPrice, started (ms|0),
+lastActive (ms|0), fileMod (ms), size, subagents (count), tldr, summaryStale (bool),
+hasSummary, suggestionPending (bool)`.
+
+`lastActive` = last entry timestamp, else file mtime. `started` = first timestamp.
+Scanning: walk the root (no symlink following), stat each candidate, reuse
+`summary_cache` when `(size, mtime_ns, parser_version)` match, otherwise parse with a worker
+pool (`GOMAXPROCS`). Remove cache rows of files that disappeared. The list is re-scanned on
+every `List` call (cheap with the cache) and the UI calls it on load and on window focus.
+Root missing or unreadable → empty list, root never created (spec 01 line 5).
+
+Rename: `Sessions.Rename(id, name)`: trim; must be one line; ≤200 chars (spec 02 line 57)
+else "name too long" / "name must be one line"; empty clears. Malformed id → "bad id".
+
+## G5. Session detail screen (02b sections 1-8, missing)
+
+Route `/s/<encoded file>`. Layout: top bar, main column (summary block, conversation),
+right section rail (spec 01 line 39, 02b section 9).
+
+1. **Top bar**: breadcrumb `Sessions › <display name>`; actions: Rename (pencil, inline in
+   the header title), Summarize/Update summary (sparkle), Move to Trash (confirm dialog
+   "Move this session to the Trash?", buttons Cancel / Move to Trash; on success toast
+   "Moved to Trash" and go to `/`).
+2. **Header**: display name (H1), sub-line `cwd · branch · started … · last active …`.
+3. **Chips row**: 3.1 tag chips with × remove and the "+ tag" input (max 40 chars, comma
+   separates, suggestions from `Tags.List`, Enter adds, Backspace on empty input removes
+   last); 3.2 project chip opening a **project menu**: search box, "Automatic (from cwd: X)",
+   registered + derived projects, "New project…" (in-app prompt), current one checked.
+4. **Summary block** (02b section 4, referenced by 03 line 43): shows the `summary`
+   insight Markdown (TL;DR line first, bold), "outdated" badge when stale, model + date,
+   buttons Regenerate / Delete; collapsible, state in `cc.summary.collapsed`. Without a
+   summary: "No summary yet" + Generate button. When a suggestion is pending, a
+   **suggestion card** below it: editable title, project, tags (prefilled), reason text,
+   buttons Apply / Dismiss → `Insights.ApplySuggestion` / `DismissSuggestion`. The
+   `projectKnown=false` case shows "new project" next to the project field.
+5. **Conversation**: turns in order. A user message card (Markdown, time). Then the turn's
+   assistant messages: Markdown text, thinking collapsed ("Thinking"), tool calls as rows
+   `name · hint · ok|error|no result` expandable (Bash shows a terminal block with command,
+   stdout, stderr; others show "arguments" JSON collapsed then "result"/"error result",
+   result text clipped at 20,000 chars with "Show full" → `Sessions.ToolResult`),
+   sub-agent block (agent type/description, cost, expandable → `Sessions.Subagent`, rendered
+   with the same components, nested one level). Turn footer: duration, tokens
+   (in/out/cached), cost, hot badge. Between entries separated by ≥5 min: an idle separator
+   "idle 12m". Compaction entries: a divider "Context compacted" with the summary collapsed.
+   Notifications: a small grey line with level icon. Model changes: "Model → X" line.
+   Long sessions: entries are fetched in pages of 200 (`Sessions.Entries`) and rendered with
+   an IntersectionObserver "load more"; the header metrics come from `Sessions.Detail`.
+6. Each message has a link icon to `/s/<file>/m/<uuid>`.
+7. Errors: load error → `Error: <message>` (spec 01 §7.3). Missing file → "Session not found".
+8. Keys: 1-9 open rail section N, Esc closes the panel (spec 01 §7.4).
+
+**Section rail sections** (02b section 9; numbering follows subsections 9.2-9.7):
+1 Insights (✨), 2 Overview (📊), 3 Tools (🛠), 4 Models & tokens (🧮), 5 In this session (💬),
+6 Events (🔔). 9.1 is the rail mechanics already captured in line 55.
+
+## G6. Insights (03 lines 1-22, missing)
+
+- Kinds: `summary` and `learnings` (03 line 29). Effective instruction table = defaults
+  overridden by `config.yaml` prompts.
+- **Transcript content contract** (01 §4.3): plain text built from the main transcript only:
+  `## User (time)` + text; `## Assistant` + text; each tool call as
+  `[tool <name>: <hint>]` and its result clipped to 2,000 chars as `[result] …`; no thinking,
+  no images (`[image]` marker), no sub-agents, no system prompts. If the text exceeds
+  600,000 chars keep the first 100,000 and the last 500,000 with
+  `[… N characters omitted …]` between.
+- **Default prompts** (written to `internal/insights/prompts.go`; shown here in short form):
+  - summary: "Summarize this Claude Code session for its author. The first line must be
+    `TL;DR: ` followed by one sentence. Then sections `## What was done`, `## Outcome`,
+    `## Open ends` with short bullets. English. No preamble."
+  - learnings: "List the reusable learnings from this session: mistakes and their fixes,
+    facts about the codebase or tools, decisions and why. First line `TL;DR: ` + one
+    sentence, then `## Learnings` bullets. If none, say so."
+  - suggest (appended to the summary prompt only): "Finally, on the last line, write
+    `SUGGEST: ` followed by one line of JSON `{"title": …, "project": …, "tags": [...],
+    "reason": …}` proposing a short session title, the best project from the list below
+    (or a new short name), and up to 6 lowercase tags. Known projects: <≤40 project names>.
+    Known tags: <≤60 tags by usage>."
+- **First part of suggestion handling** (03 line 23 says "The second part is cleaning"):
+  parsing = take the last non-empty line of the model output; if it starts with
+  `SUGGEST:` parse the rest as JSON object; on success remove that line from the stored
+  content; on parse failure keep the content unchanged and store no suggestion.
+  Cleaning then follows 03 line 23 verbatim (title ≤100 chars there; applying accepts
+  ≤200, 03 line 39; both kept as written).
+- `Create` order of checks: spec 03 line 31. "already generating" lock keyed by
+  (session id, kind), held for the call. Timeout 5 minutes. Output = Claude CLI JSON
+  `result` field; `model` stored = configured model alias, plus the resolved model id if the
+  CLI JSON reports one.
+- Applying a title sets the session's **user-set name** (G4 rename rules).
+- Every prompt sent starts with the line `<!-- ccviewer-insight -->`. The scanner (G4)
+  skips any session whose first user message starts with that line, in case a Claude Code
+  version ignores `--no-session-persistence` (risk K2). On first use the runner checks
+  `claude --help` for the flags of decision C1 and fails with
+  "unsupported Claude Code version: missing <flag>" if one is absent.
+
+## G7. Projects (04 lines 1-30, missing)
+
+- A **registered project**: `{id, name}`; name rules: trimmed, one line, 1-80 chars, no
+  control chars; unique case-insensitively. Errors: "project name is empty", "project name
+  too long", "project already exists".
+- **Derived project** from `cwd`: strip a trailing `/.claude/worktrees/<x>[/…]` or
+  `/.worktrees/<x>[/…]` part, then take the last path segment. Empty cwd → no project.
+- **Aliases**: case-insensitive names mapping to a registered project. A project's own name
+  is implicitly an alias. Renaming adds the old name as an alias.
+- **Effective project** (README line 13): manual assignment if set; else the registered
+  project whose alias equals the derived name; else the derived name itself (unregistered,
+  shown in italic, spec 02 line 63).
+- `SetSessionProject(id, name)`: "" → automatic; otherwise find by alias or create, then
+  assign. Invalid name → error.
+- `Rename(name, newName)`: if `name` is unregistered (derived only) register it first
+  (spec 02 line 55). `newName` equal to another project → error "project already exists —
+  use Merge". Keeps id and manual assignments (04 line 45).
+- `Merge(from, into)`: move manual assignments and aliases (including `from`'s name) to
+  `into`, delete `from`. UI: when the rename prompt's new name matches an existing project,
+  ask "Merge "X" into "Y"?" (confirm) and call Merge.
+- `Delete(name)`: sessions revert to automatic, aliases deleted, insights and tags unchanged
+  (01 §4.2). UI: a trash icon next to the pencil on registered project rows, confirm
+  "Delete project "X"? Its sessions go back to automatic."
+- `Projects.List()` → `[{name, count, registered, id?}]` sorted by count desc then name
+  (02 line 51); counts use effective projects.
+- `projectKnown` (03 line 29): true if a registered project or a derived name matches
+  case-insensitively.
+
+## G8. Open questions file (11, missing entirely)
+
+Resolved by agent 1 here so nothing waits on it:
+
+- Orphaned records after Trash: kept; not shown; no cleanup UI in v1.
+- Insight request cancellation: decision C6.
+- Non-atomic suggestion apply: made atomic (C8).
+- Artifact handler errors returning 400 for DB errors (09 line 45): we return the error text
+  and the UI treats any `Get` failure other than `not_found`/`trashed` as "Error: …".
+- DNS rebinding / Host header: moot (no HTTP).
+- Browsers other than Chrome (10 line 59): the app runs WKWebView; e2e tests run there.
+- Wiring the TSX tool into the app (10 line 59): **not wired**; it stays a separate CLI.
+- Empty session root: empty list, no message (02 line 65).
+- Data in memory when home is unknown (01 line 5): replaced by fatal startup error (B table).

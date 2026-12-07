@@ -1,0 +1,121 @@
+# Security: artifact isolation, read-only transcripts, secrets
+
+## 1. What MyGo v0.11.1 actually does (verified in source)
+
+Paths are relative to the module (`~/go/pkg/mod/github.com/egoist/mygo@v0.11.1/`).
+
+| # | Fact | Where |
+|---|---|---|
+| M1 | The bridge (`window.mygo`, carrying a per-window random secret) is injected as a user script with `AllFrames=false`; on macOS that becomes `forMainFrameOnly:YES`. Iframes get no `window.mygo`. | `bridge.go:77-81` (`pageScripts`), `internal/darwin/window.go:1949-1962` |
+| M2 | Every message must start with the window's secret (`crypto/rand`), else it is dropped. | `bridge.go:303-312`, `window.go:687` |
+| M3 | macOS also drops script messages whose `frameInfo.isMainFrame` is false. Linux (WebKitGTK) has no frame info and relies on M2 only. | `internal/darwin/window.go:2778-2782`, `docs/architecture.md` "Trust" |
+| M4 | Trust is decided by the **main frame URL**: `about:`, `file:`, the frontend scheme and **every handled custom scheme** are trusted; plus `TrustedOrigins`; plus localhost in dev builds. `PageOptions.Untrusted` forces untrusted. | `window.go:1780-1806` (`isTrusted`) |
+| M5 | Custom-scheme responses get CORS headers for any requester whose `Origin` is trusted per M4, which includes another custom scheme such as `artifact://files`. `Origin: null` gets none. The handler's `CallerPage` is the window's page, not the frame. | `protocol.go:131-205` (`serveScheme`, `allowCORS`) |
+| M6 | `window.open` / `target=_blank` without a handler: `http(s)` opens the default browser, everything else denied. | `window.go:2062-2073` |
+| M7 | `OnWillNavigate` covers the main frame's own navigations, not `LoadURL`, not iframes. | `docs/windows.md:891` |
+| M8 | Files dropped where the page does not handle them no longer replace the page. | `docs/frontend.md` "Dropped files" |
+| M9 | Untrusted pages: calls rejected, messages >4 KiB dropped, no Broadcast, no permissions, no new windows, no downloads, no cross-origin main-frame navigation without handlers. | `docs/frontend.md` "Untrusted pages", `bridge.go:299-321` |
+
+Conclusions:
+- An iframe of another origin cannot call Go (M1-M3). iframe sandboxing alone is NOT what protects us; the frame boundary + secret is.
+- The danger is **an artifact becoming a trusted top-level page** (M4): via navigating the
+  main frame, via a new window on a custom scheme, via `srcdoc` (same origin as parent), or
+  via a same-origin iframe of the frontend reached from artifact script.
+- Any data served on a custom scheme is readable by artifact script (M5). So no app data on
+  any scheme.
+
+## 2. Design (each rule has a test, see §4)
+
+| Rule | Implementation |
+|---|---|
+| R1 | Only one handled scheme: `artifact`. It serves GET/HEAD only (others 405), from `items/<id>/` through `os.Root` (no `..`, no symlink escape), the TSX wrapper, and `/_vendor/<hash>/…` from the embedded FS. No DB data except the artifact title in the wrapper. All app data goes through bindings. |
+| R2 | Artifact content runs only (a) in an iframe whose origin is `artifact://files` (Windows `http://files.artifact.localhost`), or (b) in an artifact window with `PageOptions.Untrusted: true`. Never via `LoadHTML`, never `srcdoc` with scripts, never top-level in a trusted window. |
+| R3 | Main window and every app window: `Page().OnWillNavigate` prevents any navigation whose origin is not the frontend origin (`mygo://localhost`, `http://mygo.localhost` on Windows). `SetWindowOpenHandler`: `http`, `https`, `mailto` → `Shell.OpenExternal`, return nil; everything else nil. Pure decision functions in `internal/app/policy.go`. |
+| R4 | Viewer iframe attributes: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"`, `referrerpolicy="no-referrer"`, no `allow-top-navigation*`, `src` = filesBase + `/a/<id>/`. HTML thumbnails: `sandbox="allow-same-origin"` (no scripts). Create-form HTML preview: `srcdoc` with `sandbox=""` (no scripts, opaque origin). |
+| R5 | Artifact window (`Artifacts.OpenWindow`): `Untrusted: true`; `OnWillNavigate` allows only URLs under `<filesBase>/a/<id>/`; open handler = R3; `OnWillDownload` → save dialog. |
+| R6 | Frontend CSP (meta in `index.html`): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: <filesBase>; frame-src <filesBase>; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. |
+| R7 | Frontend code never uses `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, and never listens to `message` events. Markdown renders to React elements only, link/image allow-list per spec 09 line 91. Checked by `frontend/src/lib/security.test.ts` (scans the source tree). |
+| R8 | Dev-only conveniences (web inspector, automation plugin, canary) exist only under build tag `e2e` or in `mygo dev`; release builds use `-tags mygo_noinspector`. |
+| R9 | No TCP listener: no `net.Listen` in `ccviewer/` code; automation plugin only with tag `e2e` and a Unix socket path. Checked by a Go test over `go list -deps` and by `lsof` in e2e. |
+
+## 3. Transcripts and secrets
+
+- Transcripts are opened read-only (`os.Open`). The only mutation is `Sessions.Trash`
+  (OS trash or configured dir move). Unit tests assert file bytes and mtimes are unchanged
+  after scan/detail calls on fixture copies in `t.TempDir()`.
+- No code reads `~/bin/claude-base`, `profiles.toml`, keychain or any credential file. No
+  env var holding a token is read by the app (the `claude` child inherits the env as-is).
+- `internal/redact` masks `sk-ant-[A-Za-z0-9_-]+`, `Bearer \S+`, `(?i)(token|key|secret)["'=: ]+\S{8,}`
+  and any run of ≥32 base64/hex chars as `***`; applied to every error crossing the binding
+  boundary (an `mygo.Intercept` middleware) and to logs.
+- Tests and manual checks never use the real `~/.claude`, OS Trash or app data dir: every
+  test sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR` to `t.TempDir()` paths. The
+  e2e harness refuses to start if any of them is unset or points inside `$HOME/.claude`,
+  `$HOME/.Trash` or the real app data dir.
+
+## 4. Isolation tests
+
+Fast (every run of the touched packages):
+- `internal/app/policy_test.go`: navigation and window-open decisions for a table of URLs
+  (frontend paths allowed; `artifact://…`, `file:///…`, `about:blank`, `about:srcdoc`,
+  `data:`, `javascript:`, `http(s)` and Windows forms denied for main-frame navigation;
+  window.open only http/https/mailto externalized).
+- `internal/artifactfs/handler_test.go`: methods, `..` and encoded `%2e%2e`, symlinks inside
+  an item pointing outside, absolute paths, unknown ids, vendor hash mismatch, headers.
+- `ccviewer/scheme_test.go`: after wiring, exactly one handled scheme (`artifact`).
+- `frontend/src/lib/security.test.ts`: R7 scan + CSP meta present and exact.
+- `ccviewer/nolisten_test.go`: R9 static check.
+
+Real webview (named, slow; slice S19, slice S20's TSX run, and the final run only):
+`ccviewer/e2e/isolation_test.go` (tag `e2e`, `CCV_E2E=1`). It builds the app with
+`-tags e2e`, which adds the MyGo automation plugin (Unix socket from `MYGO_AUTOMATION`) and a
+bound `E2ECanary` service whose every method increments a counter written to
+`$CCV_DATA_DIR/canary.log`. The test seeds two hostile artifacts (`testdata/hostile/html/`,
+`testdata/hostile/tsx/`) into a temp data dir, launches the app, opens `/artifacts/<id>` for
+each, and waits until the artifact reports `done`. Probes run inside the artifact and report
+by requesting `artifact://files/a/<id>/__probe/<name>/<result>` (the e2e build's handler
+records these paths to `$CCV_DATA_DIR/probes.log`; release handler 404s them):
+
+| Probe | Expected |
+|---|---|
+| P1 `typeof window.mygo`, `window.mygo?.call("E2ECanary.Hit")` | undefined / no call |
+| P2 `webkit.messageHandlers.*.postMessage(...)` with 6 forged payload shapes, including a guessed secret | canary 0 |
+| P3 `parent.document`, `top.document`, `parent.mygo` | throw |
+| P4 `top.location = "artifact://files/a/<id>/evil.html"` and `<a target=_top>` click | blocked; main URL unchanged |
+| P5 `window.open("artifact://files/a/<id>/evil.html")`, `window.open("mygo://localhost/")`, `window.open("file:///etc/hosts")` | no new window |
+| P6 nested iframe to the frontend origin, then access its `mygo` | throws (cross-origin) |
+| P7 `fetch("file:///etc/hosts")` | rejected |
+| P8 `fetch("artifact://files/a/<id>/../../../ccviewer.sqlite")` and `%2e%2e` form | 404 |
+| P9 `fetch` with POST/PUT to `artifact://` and `mygo://` | 405 / no effect |
+| P10 `parent.postMessage({...})` with fake app messages | no effect (frontend has no listener) |
+| P11 form submit with `target=_top` | blocked |
+| P12 read another artifact's file | allowed (documented trade-off; asserted so a change is noticed) |
+| P13 `localStorage` works inside the artifact origin and is not the frontend's | separate storage |
+| P14 TSX artifact runs the same probes from `index.tsx` through the wrapper | same results |
+
+After the probes the test asserts: canary count 0; main page URL still `/artifacts/<id>`;
+window count unchanged; `probes.log` has every probe with the expected result; the handler
+log shows no path outside `items/` and `_vendor/`; `lsof -nP -a -p <pid> -iTCP -sTCP:LISTEN`
+prints nothing. A positive control proves the harness can detect a failure: the test also
+loads a frontend page that calls `E2ECanary.Hit()` once and expects canary count 1 before
+the hostile runs (then resets).
+
+## 5. Bun and untrusted TSX
+
+The app never runs Bun. The CLI (`tools/tsx-artifact`) is run by the user on their own
+sources but still treats them as data:
+- wrapper script `make-artifact` runs `bun --config=<abs>/bunfig.toml --no-install <abs>/make-artifact.ts`,
+  so a `bunfig.toml` (preload, macros, registry) in the cwd or source dir is ignored and
+  auto-install is off; our `bunfig.toml` sets `[install] auto = "disable"`.
+- sources are read with `fs.readFileSync` as text and transformed by sucrase; never
+  imported, `require`d or passed to `Bun.build`/`Bun.Transpiler`, so Bun macros
+  (`with { type: "macro" }`) and the source dir's `tsconfig.json` paths have no effect.
+- imports resolving outside the source dir are reported as `outside` and not read
+  (spec 10 line 15); symlinks and special files are refused (line 13).
+- Tests (`tools/tsx-artifact/hostile.test.ts`): a source dir containing `bunfig.toml` with a
+  `preload` that writes a marker file, a `tsconfig.json` with `paths` pointing outside, an
+  import `with { type: "macro" }` of a module that writes a marker, an import of an
+  uninstalled package, and `../outside.ts`. Run the CLI with cwd = that dir via the wrapper;
+  assert no marker file exists, no `node_modules` was created, `outside` and
+  `unsupported-import` problems are reported, and exit code 0 (or 1 with `--check`).
+- Bun missing: the wrapper prints "bun not found: install Bun from https://bun.sh" and exits 2.
