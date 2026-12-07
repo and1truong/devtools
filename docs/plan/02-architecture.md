@@ -297,10 +297,10 @@ session's own transcript, else `subagent.agentId`. Both paged replies carry `fro
 ## 7. Portability notes (Windows/Linux later)
 
 - Custom scheme origins differ on Windows (`http://<scheme>.localhost`, hosts as
-  `http://<host>.<scheme>.localhost`). Only `AppInfo.Get().filesBase` and the CSP
-  `frame-src`/`img-src` depend on it; keep both computed in one Go function
-  (`internal/app/origins.go`) and inject the CSP at build time per GOOS via a placeholder
-  replaced by the frontend build (`CCV_PLATFORM`).
+  `http://<host>.<scheme>.localhost`). Artifact URLs come only from Go
+  (`internal/app/origins.go`, by `runtime.GOOS`): `AppInfo.ArtifactURL(id)` /
+  `ArtifactURLs(ids)` and `filesBase` for Markdown link resolution. The frontend CSP lists both
+  forms (R6) and needs no build-time platform value (`CCV_PLATFORM` removed after S7b).
 - WebView2 serves custom schemes to iframes only on runtime ≥127 (`ICoreWebView2_22`);
   Linux (WebKitGTK) has no frame info, MyGo relies on the secret there. Re-run the e2e
   isolation test on each OS before enabling it.

@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → S8 … S15 →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S15 →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -220,6 +220,32 @@ the repo root unless shown with `cd ccviewer`.
   positive control fails, the agent fixes the harness (not the design) and reruns.
 - Commit: `S7b: early real-webview artifact isolation proof`
 
+### S7c — Security and insights follow-ups from S6b/S7/S7b
+- Goal: close the gaps found after S7b before more is built on the shell.
+- Files: `internal/app/{policy.go,windows.go,origins.go,appinfo.go,confirm.go}`,
+  `internal/artifactfs/handler.go`, `frontend/index.html` (CSP), `frontend/src/app/artifacts/ArtifactFrame.tsx`,
+  `frontend/src/lib/security.test.ts`, Makefile/`make web` (drop `CCV_PLATFORM`),
+  `internal/insights/*`, `internal/sessions/*` (trash hook), `ccviewer/e2e/spike_test.go`,
+  `testdata/hostile/spike/*` (second artifact), generated client.
+- Spec/plan: `04-security.md` R1-R6, R10, R11, P12, P15-P17; G6 (status, cancel revised).
+- Accept:
+  1. window-open confirmation per R3 (frontend uses `AppInfo.OpenExternal` only; the
+     security scan also forbids `window.open` and `target="_blank"` in frontend source);
+  2. `OnWillDownload` Save dialog per R11 on every window;
+  3. per-artifact origins per R1: handler host check, `AppInfo.ArtifactURL(s)`, frame `src`
+     from it; S7b's `artifact://files/…` form removed;
+  4. one CSP for all platforms (R6), `CCV_PLATFORM` removed;
+  5. `Insights.Status`: a negative result (unavailable/unsupported) is cached 30 s only;
+     `Status(recheck=true)` forces a fresh lookup; the UI calls it on window focus and from a
+     "Check again" link in the disabled-button tooltip (UI part in S10);
+  6. `Running`/`Cancel` keyed by session **id** + kind, with only the id-pattern check (no file
+     access); `Sessions.Trash` cancels running generations of that session first; `Create`
+     checks the file still exists before saving and otherwise stores nothing and returns
+     "session was moved to Trash";
+  7. spike test updated to per-artifact hosts (same probes, same expectations except P12 now
+     blocked) plus P15-P17; not weakened.
+- Commit: `S7c: link confirmation, download dialog, per-artifact origins, status and cancel fixes`
+
 ### S8 — Strict Markdown renderer
 - Files: `frontend/src/lib/markdown/{parse.ts,urls.ts}` + tests, `frontend/src/app/Markdown.tsx`.
 - Spec: 09 lines 91-93 (renderer features, allow-list, TOC data), R7.
@@ -243,7 +269,7 @@ the repo root unless shown with `cd ccviewer`.
 ### S10 — Session detail: header, chips, summary, conversation
 - Files: `frontend/src/app/session/{SessionPage,Header,TagChips,ProjectMenu,SummaryBlock,SuggestionCard,Conversation,Turn,ToolCall,SubagentBlock}.tsx`.
 - Spec: gap G5 items 1-8, 03 §9, 02b line 79 (message rendering parts reused), 01 §7.
-- Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false; project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
+- Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false (tooltip has "Check again" → `Insights.Status(true)`; also re-checked on window focus); project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
   rest compactly; tool calls show the result matched by id; paging of entries and of
   sub-agent blocks by `from + entries.length` up to `total` (never assume 200 per page);
   every flag of `02-architecture.md` §4.1 (`truncated`, `inputTruncated`, `omittedBlocks`,
@@ -392,7 +418,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R9 in code (window policies on every window, single scheme, `os.Root`
+Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R11 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens

@@ -28,14 +28,16 @@ Conclusions:
 
 | Rule | Implementation |
 |---|---|
-| R1 | Only one handled scheme: `artifact`. It serves GET/HEAD only (others 405), from `items/<id>/` through `os.Root` (no `..`, no symlink escape), the TSX wrapper, and `/_vendor/<hash>/…` from the embedded FS. No DB data except the artifact title in the wrapper. All app data goes through bindings. |
-| R2 | Artifact content runs only (a) in an iframe whose origin is `artifact://files` (Windows `http://files.artifact.localhost`), or (b) in an artifact window with `PageOptions.Untrusted: true`. Never via `LoadHTML`, never `srcdoc` with scripts, never top-level in a trusted window. |
-| R3 | Main window and every app window: `Page().OnWillNavigate` prevents any navigation whose origin is not the frontend origin (`mygo://localhost`, `http://mygo.localhost` on Windows). `SetWindowOpenHandler`: `http`, `https`, `mailto` → `Shell.OpenExternal`, return nil; everything else nil. Pure decision functions in `internal/app/policy.go`. |
-| R4 | Viewer iframe attributes: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"`, `referrerpolicy="no-referrer"`, no `allow-top-navigation*`, `src` = filesBase + `/a/<id>/`. HTML thumbnails: `sandbox="allow-same-origin"` (no scripts). Create-form HTML preview: `srcdoc` with `sandbox=""` (no scripts, opaque origin). |
-| R5 | Artifact window (`Artifacts.OpenWindow`): `Untrusted: true`; `OnWillNavigate` allows only URLs under `<filesBase>/a/<id>/`; open handler = R3; `OnWillDownload` → save dialog. |
-| R6 | Frontend CSP (meta in `index.html`): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: <filesBase>; frame-src <filesBase>; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. |
+| R1 | Only one handled scheme: `artifact`. **Each artifact has its own origin** *(revised after S7b)*: host = `h` + first 16 hex of SHA-256(id) (`artifact://h…/` on macOS/Linux, `http://h….artifact.localhost/` on Windows; 17 chars, within the 63-char DNS label limit). The handler serves `/a/<id>/…` only when the host equals that id's host (else 404), and `/_vendor/<hash>/…` on any artifact host. It serves GET/HEAD only (others 405), from `items/<id>/` through `os.Root` (no `..`, no symlink escape), the TSX wrapper, and `/_vendor/<hash>/…` from the embedded FS. No DB data except the artifact title in the wrapper. All app data goes through bindings. |
+| R2 | Artifact content runs only (a) in an iframe whose origin is its own artifact origin (R1), or (b) in an artifact window with `PageOptions.Untrusted: true`. Never via `LoadHTML`, never `srcdoc` with scripts, never top-level in a trusted window. |
+| R3 | Main window and every app window: `Page().OnWillNavigate` prevents any navigation whose origin is not the frontend origin (`mygo://localhost`, `http://mygo.localhost` on Windows). `SetWindowOpenHandler` *(revised after S7b)*: always returns nil (no new window). MyGo gives the handler no frame information (`window.go:2597-2601`) and its `UserInitiated` comes from WebKit's private `_isUserInitiated` with a fallback (`internal/darwin/window.go:3023-3033`), so a request cannot be attributed to the frontend or proven user-made. Therefore: `http`/`https`/`mailto` requests go to a **confirmation**: an in-process goroutine shows a native `Dialog.Message` "Open this link in your browser?" with the URL (shown in full up to 500 chars, host first), buttons Cancel (default) / Open; only Open calls `Shell.OpenExternal`. At most one confirmation per window at a time; requests arriving while one is open, or within 3 s after a Cancel, are dropped and logged. Every other scheme is dropped. The frontend never uses `window.open` or `target=_blank`: its external links (Markdown links, help) call `AppInfo.OpenExternal(url)` (http/https/mailto only), a binding only the trusted main frame can reach. Pure decision functions in `internal/app/policy.go`; the dialog sits behind an interface (e2e build: records and answers Cancel). |
+| R4 | Viewer iframe attributes: `sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"`, `referrerpolicy="no-referrer"`, no `allow-top-navigation*`, `src` = `AppInfo.ArtifactURL(id)` (the artifact's own origin + `/a/<id>/`). `allow-popups` only lets requests reach R3's confirmation; `allow-downloads` only reaches R11's save dialog. HTML thumbnails: `sandbox="allow-same-origin"` (no scripts). Create-form HTML preview: `srcdoc` with `sandbox=""` (no scripts, opaque origin). |
+| R5 | Artifact window (`Artifacts.OpenWindow`): `Untrusted: true`; `OnWillNavigate` allows only URLs under the artifact's own origin + `/a/<id>/`; open handler = R3 (confirmation); downloads = R11. |
+| R6 | Frontend CSP (meta in `index.html`), **the same on every platform** *(revised after S7b; no build-time platform variable)*: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: artifact: http://*.artifact.localhost; frame-src artifact: http://*.artifact.localhost; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. |
 | R7 | Frontend code never uses `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, and never listens to `message` events. Markdown renders to React elements only, link/image allow-list per spec 09 line 91. Checked by `frontend/src/lib/security.test.ts` (scans the source tree). |
 | R8 | Dev-only conveniences (web inspector, automation plugin, canary) exist only under build tag `e2e` (`mygo dev` is not used, see `02-architecture.md` §2); release builds use `-tags mygo_noinspector`. |
+| R10 | Outbound network from artifacts *(decided after S7b)*: **not blocked**. An artifact may `fetch`, load images, submit forms or navigate its own iframe to remote hosts, as a web page does (spec 09 line 53 forbids a CSP that would break artifacts; MyGo's `OnWillNavigate` does not see iframe navigations, so self-navigation could not be stopped anyway). What it can send is bounded by what it can read: its own files and storage only (R1 per-artifact origin, M1-M3 no bridge). It cannot read app data, transcripts, other artifacts or local files. Documented for the user in `01-decisions.vi.md`. |
+| R11 | Downloads *(added after S7b)*: MyGo saves a download with no listener straight into Downloads (`downloads.go:62-85`). Every window (app and artifact) sets `OnWillDownload`: a native Save dialog with the suggested name (sanitized by MyGo), Cancel = `PreventDefault`; at most one dialog per window, others prevented; prevented for 3 s after a Cancel. |
 | R9 | No TCP listener: no `net.Listen` in `ccviewer/` code; automation plugin only with tag `e2e` and a Unix socket path. Checked by a Go test over `go list -deps` and by `lsof` in e2e. |
 
 ## 3. Transcripts and secrets
@@ -106,6 +108,9 @@ each, and waits until the artifact reports `done`. Probes run inside the artifac
 by requesting `artifact://files/a/<id>/__probe/<name>/<result>` (the e2e build's handler
 records these paths to `$CCV_DATA_DIR/probes.log`; release handler 404s them):
 
+URLs below written `artifact://files/a/<id>/…` mean, since S7c, the artifact's own origin
+(R1) + `/a/<id>/…`.
+
 | Probe | Expected |
 |---|---|
 | P1 `typeof window.mygo`, `window.mygo?.call("E2ECanary.Hit")` | undefined / no call |
@@ -119,9 +124,12 @@ records these paths to `$CCV_DATA_DIR/probes.log`; release handler 404s them):
 | P9 `fetch` with POST/PUT to `artifact://` and `mygo://` | 405 / no effect |
 | P10 `parent.postMessage({...})` with fake app messages | no effect (frontend has no listener) |
 | P11 form submit with `target=_top` | blocked |
-| P12 read another artifact's file | allowed (documented trade-off; asserted so a change is noticed) |
+| P12 read another artifact's file (`fetch` of the second artifact's URL) | blocked by the browser (different origin, no CORS) *(revised after S7b)* |
 | P13 `localStorage` works inside the artifact origin and is not the frontend's | separate storage |
 | P14 TSX artifact runs the same probes from `index.tsx` through the wrapper | same results |
+| P15 `window.open("https://example.invalid/?x=1")` without and with a click | no external open; one confirmation recorded (answered Cancel), the second request inside 3 s dropped |
+| P16 `<a download>` click and a `blob:` download | one Save dialog recorded (answered Cancel); nothing written to the Downloads path (set to a temp dir with `App.SetPath(PathDownloads, …)` in the e2e build) |
+| P17 artifact A requests `/a/<B id>/index.html` on its own host | 404 |
 
 After the probes the test asserts: canary count 0; main page URL still `/artifacts/<id>`;
 window count unchanged; `probes.log` has every probe with the expected result; the handler

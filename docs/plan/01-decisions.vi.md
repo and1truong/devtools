@@ -79,6 +79,9 @@ Ngoài review cuối, có hai review của Opus (high): **Review 1** sau S6 (n�
 ## E. Lưu ý cho chú (rủi ro và chỗ spec có thể sai)
 
 - Spec tự mâu thuẫn ở vài chỗ (giới hạn title gợi ý 100 hay 200; cost Overview "giống list" nhưng README nói sub-agent cộng vào overview). Đã chọn và ghi rõ trong `03-gap-decisions.md`.
-- Các artifact dùng chung một origin (như spec: cùng cổng 4052), nên artifact này đọc được file của artifact khác. Chấp nhận vì đều là dữ liệu của chú, và không đọc được dữ liệu app. Muốn tách thì mỗi artifact một host, sẽ đụng giới hạn 63 ký tự của nhãn DNS trên Windows.
+- *(Sửa sau S7b.)* Mỗi artifact có **origin riêng** (host = `h` + 16 ký tự hex của SHA-256(id), vừa giới hạn nhãn DNS trên Windows), nên artifact này không đọc được file hay localStorage của artifact khác.
+- *(Sau S7b.)* Artifact **vẫn ra mạng được** (fetch, ảnh, form, tự điều hướng iframe), như một trang web; chặn thì làm hỏng artifact (spec cấm CSP kiểu đó) và MyGo không thấy điều hướng trong iframe. Thứ nó gửi được chỉ là file và storage của chính nó; không đọc được dữ liệu app, transcript, artifact khác hay file máy.
+- *(Sau S7b.)* Artifact muốn mở link ra trình duyệt (`window.open`, `target=_blank`): app **hỏi xác nhận** và hiện URL; không tự mở. Lý do: MyGo không cho biết yêu cầu đến từ frame nào, và cờ "người dùng bấm" dựa vào API riêng của WebKit. Link ngoài trong giao diện app đi qua binding `AppInfo.OpenExternal`.
+- *(Sau S7b.)* Tải file từ artifact: luôn hiện hộp thoại **Save**; không lưu thẳng vào Downloads như mặc định của MyGo.
 - Spec chỉ test TSX trên Chrome; app chạy WKWebView (engine Safari). Test e2e TSX chạy ngay trong WKWebView.
 - Spec yêu cầu "browser tests with Chrome": thay bằng test trong webview của app (đúng môi trường chạy thật).

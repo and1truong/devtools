@@ -275,7 +275,11 @@ right section rail (spec 01 line 39, 02b section 9).
   the lookup/flag-check error text (redacted) or "". Cached; re-checked on demand when a
   Generate fails with "not found". *(Revised in S7.)* Pages call `Insights.Status` themselves,
   without holding up the screen; `AppInfo.Get()` does not carry it. When false
-  the UI disables Generate/Summarize buttons with the problem as tooltip.
+  the UI disables Generate/Summarize buttons with the problem as tooltip. *(Revised after
+  S7, done in S7c.)* Negative results are cached 30 s only, `Status(recheck=true)` forces a
+  lookup (window focus, "Check again"), so installing Claude Code needs no restart.
+  `Running`/`Cancel` are keyed by session id (no file access); trashing a session cancels
+  its generations, and a generation whose file disappeared saves nothing.
 
 ## G7. Projects (04 lines 1-30, missing)
 
