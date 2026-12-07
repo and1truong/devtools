@@ -177,7 +177,9 @@ right section rail (spec 01 line 39, 02b section 9).
 2. **Header**: display name (H1), sub-line `cwd · branch · started … · last active …`.
 3. **Chips row**: 3.1 tag chips with × remove and the "+ tag" input (max 40 chars, comma
    separates, suggestions from `Tags.List`, Enter adds, Backspace on empty input removes
-   last); 3.2 project chip opening a **project menu**: search box, "Automatic (from cwd: X)",
+   last); 3.2 project chip opening a **project menu**: search box, "Automatic (from cwd: X)"
+   (X = `Detail.derivedProject`, or "none" when empty; checked when `projectManual` is
+   false),
    registered + derived projects, "New project…" (in-app prompt), current one checked.
 4. **Summary block** (02b section 4, referenced by 03 line 43): shows the `summary`
    insight Markdown (TL;DR line first, bold), "outdated" badge when stale, model + date,
@@ -219,9 +221,14 @@ right section rail (spec 01 line 39, 02b section 9).
 - **Transcript content contract** (01 §4.3): plain text built from the main transcript only:
   `## User (time)` + text; `## Assistant` + text; each tool call as
   `[tool <name>: <hint>]` and its result clipped to 2,000 chars as `[result] …`; no thinking,
-  no images (`[image]` marker), no sub-agents, no system prompts. If the text exceeds
-  600,000 chars keep the first 100,000 and the last 500,000 with
-  `[… N characters omitted …]` between.
+  no images (`[image]` marker), no sub-agents, no system prompts. *(Revised after S6.)* The
+  cap is in UTF-8 **bytes**, as a conservative proxy for tokens (≈3 bytes per token or
+  fewer for English and Vietnamese alike): if the text exceeds **450,000 bytes** keep the
+  first 75,000 and the last 375,000 bytes (cut at rune boundaries, then at the nearest line
+  break) with `[… N characters omitted …]` between. That stays near or under ~150k tokens,
+  inside every model of G2 (smallest context 200k). If the CLI still reports a context
+  overflow, the error shown is "This session is too long for the model. Try a model with a
+  larger context (insight_model)." (redacted CLI text in the log).
 - **Default prompts** (written to `internal/insights/prompts.go`; shown here in short form):
   - summary: "Summarize this Claude Code session for its author. The first line must be
     `TL;DR: ` followed by one sentence. Then sections `## What was done`, `## Outcome`,
@@ -250,6 +257,21 @@ right section rail (spec 01 line 39, 02b section 9).
   version ignores `--no-session-persistence` (risk K2). On first use the runner checks
   `claude --help` for the flags of decision C1 and fails with
   "unsupported Claude Code version: missing <flag>" if one is absent.
+- *(Revised after S6.)* Flags: decision C1 (`--safe-mode` and `--system-prompt` replace
+  `--setting-sources`/`--settings`). Insight system prompt: "You turn Claude Code session
+  transcripts into the exact text format the user message asks for. Output only that text:
+  no questions, no preamble, English." The user-message prompt (instructions + transcript)
+  stays on stdin.
+- *(Added after S6.)* Progress: generation state lives in the backend (the per (session,
+  kind) lock already knows it). `Insights.Running(file)` lists running kinds;
+  `InsightProgress` events report state changes. Screens call `Running` on mount and
+  subscribe to the event, so a generation started before navigating away shows "Running…"
+  on return and its result appears when done (decision C6). Cancel = `Insights.Cancel(file,
+  kind)` (the page's AbortSignal no longer has to be the only handle).
+- *(Added after S6.)* `Insights.Status()` → `{claudeAvailable, problem}` where `problem` is
+  the lookup/flag-check error text (redacted) or "". Cached; re-checked on demand when a
+  Generate fails with "not found". `AppInfo.Get().claudeAvailable` (S7) reads it. When false
+  the UI disables Generate/Summarize buttons with the problem as tooltip.
 
 ## G7. Projects (04 lines 1-30, missing)
 
@@ -274,6 +296,9 @@ right section rail (spec 01 line 39, 02b section 9).
 - `Delete(name)`: sessions revert to automatic, aliases deleted, insights and tags unchanged
   (01 §4.2). UI: a trash icon next to the pencil on registered project rows, confirm
   "Delete project "X"? Its sessions go back to automatic."
+- `Sessions.Detail` carries `project` (effective), `projectManual` (bool: a manual
+  assignment exists), `derivedProject` (name derived from cwd, "" if none) and
+  `projectKnown`. *(Added after S6; S6b.)* List rows keep `project` and `projectDerived`.
 - `Projects.List()` → `[{name, count, registered, id?}]` sorted by count desc then name
   (02 line 51); counts use effective projects.
 - `projectKnown` (03 line 29): true if a registered project or a derived name matches

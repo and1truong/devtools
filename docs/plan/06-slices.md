@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** → S7 → **S7b (early isolation proof)** → S8 … S15 →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → S8 … S15 →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -122,6 +122,40 @@ the repo root unless shown with `cd ccviewer`.
   canned JSON, sleeps, or fails) via `claude_path`; no real CLI in tests.
 - Commit: `S6: insights backend via Claude Code CLI`
 
+### S6b — Backend follow-ups from S5/S6 (runs after Review 1's fixes, before S7)
+- Goal: settle the open points found in S5 and S6. Review 2 covers this slice.
+- Files: `internal/insights/*` (runner flags, system prompt, byte cap, `Running`, `Cancel`,
+  `Status`, `InsightProgress` event), `internal/projects/*` and `internal/app/tags.go`
+  (tag counts), `internal/sessions/*` (Detail project fields), `internal/app/*`, generated
+  client, `ccviewer/smoke/claude_smoke_test.go` (build tag `smoke`), `Makefile` (`smoke-claude`).
+- Spec/plan: decision C1 (revised), `02-architecture.md` §3.2 (tag counts) and §4, gap G5
+  item 3.2, G6 (revised cap, flags, progress, status), G7 (Detail fields).
+- Accept:
+  - runner uses exactly the C1 flags; the `--help` flag check includes `--safe-mode` and
+    `--system-prompt`; fake-CLI tests assert the argv;
+  - byte cap per G6 with tests on English and Vietnamese text (rune-safe cut);
+  - `Running`/`Cancel`/`Status`/`InsightProgress` per G6, with fake-CLI tests for start →
+    running → done/failed/canceled events and for `Running` after the caller's context ended;
+  - `Tags.List` counts only scanned sessions; orphan-only tags omitted; `Tags.Rename` still
+    rewrites orphan rows (tests);
+  - `Detail.projectManual` and `derivedProject` (tests for manual, automatic, no cwd);
+  - **one real smoke call** (named in `07-tests.md`, run once by this slice's agent):
+    `TestClaudeSmoke` (tag `smoke`, env `CCV_SMOKE_CLAUDE=1`). It uses an **invented**
+    transcript fixture `ccviewer/smoke/testdata/invented.jsonl` (a made-up two-turn session
+    about renaming a function in a toy project; no real content), the real runner and the
+    real `claude` found by the C2 lookup, model `haiku`, run with a Finder-like environment
+    (`env -i HOME=$HOME USER=$USER LOGNAME=$LOGNAME TMPDIR=$TMPDIR
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so lookup and sign-in work without the shell
+    PATH), cwd = a fresh temp dir T. Asserts: success within 120 s; the real JSON output
+    parses into result text and model (record the observed top-level keys, not values, in
+    the commit body); content's first line starts with `TL;DR:`; the `SUGGEST:` line parses.
+    No-persistence check: the **only** access to `~/.claude` allowed in any test is
+    `os.Stat` of the single path `~/.claude/projects/<T with every non-alphanumeric char
+    replaced by "-">` (a name derived from our own temp dir), before (must not exist) and
+    after (must not exist). If it exists after, the test fails and the agent reports it;
+    it does **not** delete it (the user decides). Cost: one Haiku call on ~2 KB.
+- Commit: `S6b: insights flags, progress and status; tag counts; project fields`
+
 ### S7 — Frontend shell and window policies
 - Files: `frontend/src/app/{Shell,NavRail,TopBar,SectionRail,CommandPalette,Toasts,Dialogs}.tsx`,
   `frontend/src/lib/{router,formats,storage,keys,weeks}.ts` + tests, `frontend/src/styles.css`,
@@ -209,7 +243,7 @@ the repo root unless shown with `cd ccviewer`.
 ### S10 — Session detail: header, chips, summary, conversation
 - Files: `frontend/src/app/session/{SessionPage,Header,TagChips,ProjectMenu,SummaryBlock,SuggestionCard,Conversation,Turn,ToolCall,SubagentBlock}.tsx`.
 - Spec: gap G5 items 1-8, 03 §9, 02b line 79 (message rendering parts reused), 01 §7.
-- Accept: as G5; only `inline` entries render by default, "Show all events" toggle shows the
+- Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false; project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
   rest compactly; tool calls show the result matched by id; paging of entries; Trash
   confirm text "Move this session to the Trash?";
   stale/outdated badges; suggestion Apply/Dismiss round trip; errors as 01 §7.3.
@@ -325,6 +359,11 @@ the repo root unless shown with `cd ccviewer`.
 - Do: run the full suite once (`make test-all`), build the release `.app`
   (`-tags mygo_noinspector`), confirm `nm`/`go version -m` show no automation package, no
   e2e tag; no deployment anywhere.
+- Named manual check (Finder-like launch): start the release app with
+  `open -n --env CCV_DATA_DIR=<tmp>/d --env CC_SESSIONS_DIR=<tmp>/s --env CC_TRASH_DIR=<tmp>/t --env CC_ARTIFACTS_DIR=<tmp>/a <app>`
+  where `<tmp>/s` holds only `ccviewer/smoke/testdata/invented.jsonl` under a project dir;
+  generate a summary for it through the UI (automation client) and confirm it succeeds,
+  i.e. the `claude` lookup and sign-in work under a launchd environment. One Haiku call.
 - Commit: `S21: release build and full test run`
 
 ---
@@ -347,8 +386,8 @@ timeout, cancel kills the process group, lock); parser and cost against G1-G3 an
 README lines 13/19; bound API shapes, field names, units and error strings against spec
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
-### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S7-S15)
-Covers: rules R1-R9 in code (window policies on every window, single scheme, `os.Root`
+### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
+Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R9 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens

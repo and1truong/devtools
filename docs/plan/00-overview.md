@@ -25,6 +25,6 @@ Precedence when documents disagree: user instructions > `01-decisions.vi.md` >
 `04-security.md` > `03-gap-decisions.md` > `02-architecture.md` > `06-slices.md` > `docs/spec/`.
 
 Pipeline (Sonnet high per slice, one commit each): S1-S6 → Opus (high) Review 1 → Sonnet
-fixes → S7 → S7b early real-webview isolation proof (pipeline stops if red) → S8-S15 →
+fixes → S6b (S5/S6 follow-ups, one real smoke call) → S7 → S7b early real-webview isolation proof (pipeline stops if red) → S8-S15 →
 Opus Review 2 → Sonnet fixes → S16-S21 (full suite once) → Opus final review → Sonnet
 fixes, one commit per finding → full suite once more.

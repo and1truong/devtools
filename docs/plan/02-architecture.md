@@ -143,8 +143,11 @@ Durable (user data; never cleared by a migration):
 - `artifacts(id TEXT PK, title, description, kind, entry, source, origin_name, size, files, md_preview_json NULL, created_at, updated_at, deleted_at INTEGER NOT NULL DEFAULT 0)`
 - `artifact_tags(artifact_id TEXT REFERENCES artifacts ON DELETE CASCADE, tag TEXT, PRIMARY KEY(artifact_id, tag))`
 
-The tag catalog is derived (`SELECT tag, count(*) FROM session_tags GROUP BY tag`), so
-"a tag no longer used disappears from the catalog" (spec 01 §4.2) holds by construction.
+The tag catalog is derived from `session_tags`, so "a tag no longer used disappears from the
+catalog" (spec 01 §4.2) holds by construction. *(Revised after S5.)* `Tags.List` counts only
+sessions present in the current scan (same basis as project counts); a tag whose only rows
+belong to trashed or missing sessions (orphans, G8) is omitted from `Tags.List`, while
+`Tags.Rename` still rewrites orphan rows (its effect is global, 04 line 37).
 
 Cache (rebuildable; a migration may drop it):
 
@@ -176,6 +179,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | GET /api/tags | `Tags.List()` |
 | PATCH /api/tags | `Tags.Rename(name, newName)` |
 | GET /api/insights?file= | `Insights.Get(file)` |
+| (new, S6b) | `Insights.Running(file) []kind`, `Insights.Cancel(file, kind)`, `Insights.Status() {claudeAvailable, problem}`; event `InsightProgress {file, kind, state: running|done|failed|canceled, error?}` (`mygo.NewEvent`) |
 | POST /api/insights | `Insights.Create(ctx, file, kind)` (cancel = AbortSignal from the page) |
 | DELETE /api/insights | `Insights.Delete(file, kind)` |
 | POST /api/insights/suggestion | `Insights.ApplySuggestion(req)` / `Insights.DismissSuggestion(file)` |

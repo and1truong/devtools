@@ -51,6 +51,9 @@ Conclusions:
 - Build tooling executes `main()` (`mygo generate`/`build` in generate mode): phase A of
   `02-architecture.md` §2 does no I/O, proven by `TestGenerateModeHasNoSideEffects`, and the
   Makefile runs those commands under a temp guard env.
+- Single exception, S6b's named smoke call: it runs the real `claude` (which uses the user's
+  own sign-in) on invented content, and its only access to `~/.claude` is one `os.Stat` of
+  `~/.claude/projects/<its own temp dir, encoded>`; it never reads or deletes anything there.
 - Tests and manual checks never use the real `~/.claude`, OS Trash or app data dir: every
   test sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR` to `t.TempDir()` paths. The
   e2e harness refuses to start if any of them is unset or points inside `$HOME/.claude`,
