@@ -80,8 +80,20 @@ the repo root unless shown with `cd ccviewer`.
 - Goal: scanning, summary cache, list, rename, trash, detail/entries/message APIs.
 - Files: `internal/sessions/*`, `internal/app/sessions.go` (bound `Sessions`), regenerate
   `frontend/src/mygo.ts`.
-- Spec: 01 lines 29-31, 02 §7 (line 47), gap G4, G5 (data needed by the screens).
-- Accept: G4 row fields; cache reuse by (size, mtime_ns, parser_version) and pruning; root
+- Spec: 01 lines 29-31, 02 §7 (line 47), gap G2-G5 (data needed by the screens).
+- **Changes to S3's code** (`internal/transcript`, decisions revised after S3, `03-gap-decisions.md`):
+  1. list/overview cost = `max(costMain + costSub, costRecorded)`; expose `costSub` for the
+     "of which sub-agents" line; update S3's cost tests (fixture with sub-agents and a
+     `cost-state` equal to main+sub; one without `cost-state`);
+  2. price lookup by exact id with optional `-YYYYMMDD` / `[…]` suffix (G2), `prices.json`
+     expanded to one entry per id; test that `claude-opus-5-7` and `claude-sonnet-5-5-x` are
+     unknown and `claude-opus-4-6[1m]`, `claude-haiku-4-5-20251001` are priced;
+  3. pair tool results with calls by `tool_use_id` across the session (G3), with a fixture
+     where a queued user message puts a result after the turn's last assistant message;
+  4. `inline` flag on entries (G5 item 5).
+- Accept: G4 row fields; cache reuse by the G4 cache key (main size+mtime, sub-agent
+  fingerprint, cache version incl. prices hash) via migration 002, and pruning; tests: touching
+  a sub-agent file or changing the embedded prices bytes (test hook) re-parses; root
   missing → empty list and root not created; `file` resolution rejects escapes with
   "bad file"; Trash: OS-trash mover in production, dir mover (spec naming "a 2.jsonl",
   copy+delete across volumes, 0700 dir, lock, cache row deleted) when `trash_dir` is set;
@@ -197,7 +209,9 @@ the repo root unless shown with `cd ccviewer`.
 ### S10 — Session detail: header, chips, summary, conversation
 - Files: `frontend/src/app/session/{SessionPage,Header,TagChips,ProjectMenu,SummaryBlock,SuggestionCard,Conversation,Turn,ToolCall,SubagentBlock}.tsx`.
 - Spec: gap G5 items 1-8, 03 §9, 02b line 79 (message rendering parts reused), 01 §7.
-- Accept: as G5; paging of entries; Trash confirm text "Move this session to the Trash?";
+- Accept: as G5; only `inline` entries render by default, "Show all events" toggle shows the
+  rest compactly; tool calls show the result matched by id; paging of entries; Trash
+  confirm text "Move this session to the Trash?";
   stale/outdated badges; suggestion Apply/Dismiss round trip; errors as 01 §7.3.
 - Commit: `S10: session detail conversation, summary and editing`
 
@@ -207,7 +221,7 @@ the repo root unless shown with `cd ccviewer`.
 - Spec: 01 line 39 (rail look and dock magnification, reduced motion), 02b §9-§10
   (lines 55-85), gap G5 rail order.
 - Accept: every element and string of 02b lines 55-85 except "Save as prompt" and "Copy
-  link" (dropped, C5/B); keys 1-9, Esc, j/k; panel state in `cc.rail.open`; hidden <900 px.
+  link" (dropped, C5/B); Overview total = list figure with "of which sub-agents $X" (G3); keys 1-9, Esc, j/k; panel state in `cc.rail.open`; hidden <900 px.
 - Commit: `S11: session section rail, panel sections and message page`
 
 ### S12 — Artifacts core backend

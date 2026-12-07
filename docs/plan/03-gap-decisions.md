@@ -73,10 +73,16 @@ Refinements found in S3 on real transcripts (they win over the table above):
 
 ## G2. Pricing table (USD per million tokens)
 
-Data file `ccviewer/internal/transcript/prices.json` (embedded), matched by **longest model-id
-prefix**. Values from Anthropic's published pricing (skill reference cached 2026-11-03):
+Data file `ccviewer/internal/transcript/prices.json` (embedded), one entry **per exact model
+id** (families in the table below are expanded into one entry per id). A transcript model
+matches an entry only if it equals the id, optionally followed by a dated-snapshot suffix
+`-YYYYMMDD` and/or a bracketed variant such as `[1m]` (regexp
+`^<id>(-\d{8})?(\[[^\]]*\])?$`). Anything else, e.g. a future `claude-opus-5-7`, is
+**unknown** (cost 0, `unknownPrice: true`), never priced as a neighbour. *(Revised after S3;
+longest-prefix matching is dropped.)* Values from Anthropic's published pricing (skill
+reference cached 2026-11-03):
 
-| prefix | input | output | cache read |
+| model id(s) | input | output | cache read |
 |---|---|---|---|
 | claude-fable-5-2 / claude-mythos-5-2 | 8 | 40 | 0.20 |
 | claude-fable-5-1 / claude-mythos-5-1 | 10 | 50 | 0.25 |
@@ -109,17 +115,24 @@ rows are not verified. Web search requests are not priced.
 - `costMain` = Σ over merged assistant messages of the main transcript (one usage per `message.id`).
 - `costSub` = same over all sub-agent transcripts of the session.
 - `costRecorded` = last `cost-state.totalCostUSD` in the main file, or 0.
-- **List cost** = `max(costMain, costRecorded)` — sub-agents not added (README line 19).
-- **Overview "total cost"** = the list figure (02b line 59: "the higher of the two figures …
-  same figure the session list shows"); Overview adds a second line "sub-agents $X" when
-  `costSub > 0` (README: sub-agent cost "is added to the overview").
-- **Turn totals** include the cost of sub-agents attached to tool calls in that turn.
+- **List cost** = `max(costMain + costSub, costRecorded)`. *(Revised after S3.)* S3 found
+  that `cost-state.totalCostUSD` normally already includes sub-agents (main+sub matched it in
+  134 of 152 real sessions with sub-agents, main alone in 1). The README's "sub-agent cost is
+  not added to the list" described code where the recorded figure carried them implicitly;
+  taking `max(main, recorded)` literally under-reports every session without a recorded
+  figure and makes list and overview disagree. One total everywhere is the intent of
+  02b line 59.
+- **Overview "total cost"** = the list figure (02b line 59). When `costSub > 0` a secondary
+  line under it reads **"of which sub-agents $X"** (a part of the total, never an addition).
+- **Turn totals** include the cost of sub-agents attached to tool calls in that turn (README
+  line 19); the session total is not the sum of turn totals when `costRecorded` wins.
 - A turn whose total ≥ $1.00 is **hot** (README line 19): 🔥 badge and accent border.
 - Token totals for the Models & tokens section: input, output, cache read, cache write.
-- Observed in S3: `cost-state.totalCostUSD` normally **includes** the sub-agents' cost. So
-  where it is recorded, the list figure already contains them, and the "sub-agents $X" line
-  is a part of the total rather than an addition to it. The rules above are unchanged; the
-  user decides whether to revise them before S11 shows both figures.
+- **Tool results pair with their call by `tool_use_id`**, never by position: a user message
+  queued mid-turn can put a tool-result entry after the turn's last assistant message. A
+  turn's tool calls take their status/result from the matched result wherever it sits; a
+  tool-result entry is never rendered on its own, and one whose id matches no call is counted
+  in Events as "orphan tool result". *(Added after S3.)*
 
 ## G4. Session list data (02 sections 1-6, missing)
 
@@ -132,10 +145,21 @@ hasSummary, suggestionPending (bool)`.
 
 `lastActive` = last entry timestamp, else file mtime. `started` = first timestamp.
 Scanning: walk the root (no symlink following), stat each candidate, reuse
-`summary_cache` when `(size, mtime_ns, parser_version)` match, otherwise parse with a worker
+`summary_cache` when the **cache key** matches, otherwise parse with a worker
 pool (`GOMAXPROCS`). Remove cache rows of files that disappeared. The list is re-scanned on
 every `List` call (cheap with the cache) and the UI calls it on load and on window focus.
 Root missing or unreadable → empty list, root never created (spec 01 line 5).
+
+Cache key *(revised after S3)* = main file `(size, mtime_ns)` + **sub-agent fingerprint** +
+**cache version**:
+- sub-agent fingerprint = SHA-256 (first 16 hex) over the sorted `(name, size, mtime_ns)` of
+  every `*.jsonl` directly in `<session-dir>/subagents/` ("" when the dir is absent), so a
+  changed or added sub-agent file refreshes cost and counts;
+- cache version = `"<ParserVersion>/<first 12 hex of SHA-256 of the embedded prices.json>"`,
+  so a price change invalidates the cache without a manual `ParserVersion` bump.
+`summary_cache` gets columns `sub_fp TEXT` and `cache_version TEXT` (replacing
+`parser_version`) through migration 002, which may drop and recreate the cache table
+(cache data, 01 §4.2).
 
 Rename: `Sessions.Rename(id, name)`: trim; must be one line; ≤200 chars (spec 02 line 57)
 else "name too long" / "name must be one line"; empty clears. Malformed id → "bad id".
@@ -170,7 +194,13 @@ right section rail (spec 01 line 39, 02b section 9).
    with the same components, nested one level). Turn footer: duration, tokens
    (in/out/cached), cost, hot badge. Between entries separated by ≥5 min: an idle separator
    "idle 12m". Compaction entries: a divider "Context compacted" with the summary collapsed.
-   Notifications: a small grey line with level icon. Model changes: "Model → X" line.
+   Notifications: only **inline-worthy** entries render in the conversation: compaction
+   (divider), API errors, and notifications with level `warning` or `error`. Everything else
+   (`stop_hook_summary`, `turn_duration`, `informational`, `local_command`, `bridge_status`,
+   `away_summary`, `isMeta` user lines, other `system` subtypes) is hidden by default and
+   counted in the Events section; a "Show all events" toggle in the conversation header
+   (memory only) renders them as one compact grey line each. The backend marks each entry
+   `inline: bool`. *(Added after S3.)* Model changes: "Model → X" line.
    Long sessions: entries are fetched in pages of 200 (`Sessions.Entries`) and rendered with
    an IntersectionObserver "load more"; the header metrics come from `Sessions.Detail`.
 6. Each message has a link icon to `/s/<sess>/m/<uuid>`.

@@ -148,7 +148,7 @@ The tag catalog is derived (`SELECT tag, count(*) FROM session_tags GROUP BY tag
 
 Cache (rebuildable; a migration may drop it):
 
-- `summary_cache(rel_path TEXT PK, size INTEGER, mtime_ns INTEGER, parser_version INTEGER, json TEXT)`
+- `summary_cache(rel_path TEXT PK, size INTEGER, mtime_ns INTEGER, sub_fp TEXT, cache_version TEXT, json TEXT)` (migration 002, S4; key rules in `03-gap-decisions.md` G4)
 
 WAL mode, `foreign_keys=ON`, `busy_timeout=5000`. One `*sql.DB` shared; writes in short transactions.
 
