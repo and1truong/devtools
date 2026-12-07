@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,15 @@ import (
 var (
 	ErrNoClaude = errors.New("Claude Code CLI not found. Set claude_path in config.yaml.")
 	ErrTimeout  = errors.New("Claude Code CLI timed out after 5 minutes")
+	ErrTooLong  = errors.New("This session is too long for the model. Try a model with a larger context (insight_model).")
 )
+
+// errUnsupported starts the error that names the flag a version lacks.
+var errUnsupported = errors.New("unsupported Claude Code version")
+
+// errUndecided marks a check that found no claude while a run may still: the
+// login shell did not answer and a run asks it once more.
+var errUndecided = errors.New("the login shell has not answered")
 
 const (
 	runTimeout   = 5 * time.Minute
@@ -45,21 +54,22 @@ const (
 // cliFlags are the flags every run needs; a version without one of them is not
 // used.
 var cliFlags = []string{
-	"--print", "--output-format", "--no-session-persistence", "--tools",
-	"--strict-mcp-config", "--setting-sources", "--settings", "--model",
+	"--print", "--output-format", "--no-session-persistence", "--safe-mode",
+	"--tools", "--strict-mcp-config", "--system-prompt", "--model",
 }
 
-// runArgs are the arguments of a run (decision C1): no tools, no MCP servers,
-// no hooks, no project settings and no transcript of the run.
+// runArgs are the arguments of a run (decision C1): no transcript of the run,
+// none of the user's customizations (CLAUDE.md, skills, plugins, hooks, MCP
+// servers), no tools, and our system prompt in place of the coding agent's.
 func runArgs(model string) []string {
 	return []string{
 		"-p",
 		"--output-format", "json",
 		"--no-session-persistence",
+		"--safe-mode",
 		"--tools", "",
 		"--strict-mcp-config",
-		"--setting-sources", "user",
-		"--settings", `{"disableAllHooks":true}`,
+		"--system-prompt", systemPrompt,
 		"--model", model,
 	}
 }
@@ -82,12 +92,17 @@ type runner struct {
 	// usually installed. Tests replace them.
 	systemDirs []string
 
-	// shellTurn is held while the login shell is asked, and guards shell and
-	// askedAgain. It is not mu, which flag checks need meanwhile, and a channel,
-	// so that waiting for it ends with the run.
-	shellTurn  chan struct{}
-	shell      *loginShell // what came of asking the login shell
-	askedAgain bool        // it was asked a second time, after no answer
+	// dir and observe are set by the smoke test only (build tag smoke): the
+	// working directory of a run, "" for a fresh temporary one, and who sees
+	// what a run printed.
+	dir     string
+	observe func(stdout []byte)
+
+	// shellTurn is held while the login shell is asked, and guards shell. It is
+	// not mu, which flag checks need meanwhile, and a channel, so that waiting
+	// for it ends with the run.
+	shellTurn chan struct{}
+	shell     *loginShell // what came of asking the login shell
 
 	mu      sync.Mutex
 	checked map[string]bool // executables whose flags were checked
@@ -126,12 +141,11 @@ func (r *runner) generate(ctx context.Context, prompt string) (answer, error) {
 	if err != nil {
 		return answer{}, err
 	}
-	// An empty directory: nothing of a project is read.
-	dir, err := os.MkdirTemp("", "ccviewer-insight-*")
+	dir, remove, err := r.workDir()
 	if err != nil {
 		return answer{}, err
 	}
-	defer os.RemoveAll(dir)
+	defer remove()
 	if err := r.checkFlags(ctx, bin, env, dir); err != nil {
 		return answer{}, err
 	}
@@ -139,6 +153,9 @@ func (r *runner) generate(ctx context.Context, prompt string) (answer, error) {
 	out := &capped{max: maxStdout}
 	errOut := &capped{max: maxStderr}
 	err = execute(ctx, bin, runArgs(r.model), env, dir, strings.NewReader(prompt), out, errOut)
+	if r.observe != nil {
+		r.observe(out.buf.Bytes())
+	}
 	result, parsed := parseResult(out.buf.Bytes())
 	switch {
 	case err != nil || parsed && result.failed():
@@ -148,7 +165,13 @@ func (r *runner) generate(ctx context.Context, prompt string) (answer, error) {
 		if parsed && result.failed() {
 			detail = firstOf(result.Result, result.Subtype)
 		}
-		return answer{}, cliError(firstOf(detail, errOut.String(), errorText(err), "no reason given"))
+		detail = firstOf(detail, errOut.String(), errorText(err), "no reason given")
+		if contextOverflow(detail) {
+			// The page gets advice; what the CLI said stays in the log.
+			log.Printf("the session is too long for the model: %v", cliError(detail))
+			return answer{}, ErrTooLong
+		}
+		return answer{}, cliError(detail)
 	case out.cut:
 		return answer{}, cliError("the answer is too long")
 	case !parsed:
@@ -159,6 +182,53 @@ func (r *runner) generate(ctx context.Context, prompt string) (answer, error) {
 		a.model = fmt.Sprintf("%s (%s)", r.model, id)
 	}
 	return a, nil
+}
+
+// overflowSigns are how the CLI or the API behind it say that a prompt does not
+// fit the model.
+var overflowSigns = []string{
+	"prompt is too long", "input is too long", "context window", "context limit",
+	"context length", "context_length", "maximum context",
+}
+
+func contextOverflow(detail string) bool {
+	detail = strings.ToLower(detail)
+	return slices.ContainsFunc(overflowSigns, func(sign string) bool { return strings.Contains(detail, sign) })
+}
+
+// workDir is where a run happens: an empty directory, so that nothing of a
+// project is read. remove deletes what workDir created.
+func (r *runner) workDir() (dir string, remove func(), err error) {
+	if r.dir != "" {
+		return r.dir, func() {}, nil
+	}
+	dir, err = os.MkdirTemp("", "ccviewer-insight-*")
+	if err != nil {
+		return "", nil, err
+	}
+	return dir, func() { os.RemoveAll(dir) }, nil
+}
+
+// check reports why a run could not start, nil when it could: claude is there
+// and knows the flags. It sends nothing. Unlike locate it never asks the login
+// shell a second time, which is left to a run, and says errUndecided where a
+// run's second question may still find claude. The first question can take as
+// long as shellTimeout.
+func (r *runner) check(ctx context.Context) error {
+	shell, _ := r.askShell(ctx, false)
+	bin, env, err := r.lookUp(shell)
+	if errors.Is(err, ErrNoClaude) && r.configured == "" && shell.fallback && !shell.again {
+		return errUndecided
+	}
+	if err != nil {
+		return err
+	}
+	dir, remove, err := r.workDir()
+	if err != nil {
+		return err
+	}
+	defer remove()
+	return r.checkFlags(ctx, bin, env, dir)
 }
 
 // checkFlags asks an executable once whether it knows the flags of a run.
@@ -175,7 +245,7 @@ func (r *runner) checkFlags(ctx context.Context, bin string, env []string, dir s
 		return cliError(firstOf(errOut.String(), errorText(err)))
 	}
 	if flag := missingFlag(out.String()); flag != "" {
-		return fmt.Errorf("unsupported Claude Code version: missing %s", flag)
+		return fmt.Errorf("%w: missing %s", errUnsupported, flag)
 	}
 	r.mu.Lock()
 	r.checked[bin] = true
@@ -393,8 +463,9 @@ func (r *runner) environment(bin, shellPath string) []string {
 type loginShell struct {
 	path   string // its PATH
 	claude string // the claude it would run
-	// fallback marks that the shell was asked and did not answer.
-	fallback bool
+	// fallback marks that the shell was asked and did not answer, and again that
+	// this was the second time.
+	fallback, again bool
 }
 
 // The output of a shell's profile files comes before what these mark.
@@ -421,7 +492,7 @@ func (r *runner) askShell(ctx context.Context, again bool) (answered loginShell,
 	case <-ctx.Done():
 		return loginShell{}, false
 	}
-	retry := again && r.shell != nil && r.shell.fallback && !r.askedAgain
+	retry := again && r.shell != nil && r.shell.fallback && !r.shell.again
 	if r.shell != nil && !retry {
 		return *r.shell, false
 	}
@@ -439,10 +510,9 @@ func (r *runner) askShell(ctx context.Context, again bool) (answered loginShell,
 		if ctx.Err() != nil {
 			return loginShell{}, true
 		}
-		answered = loginShell{fallback: true}
+		answered = loginShell{fallback: true, again: retry}
 	}
 	r.shell = &answered
-	r.askedAgain = r.askedAgain || retry
 	return answered, true
 }
 

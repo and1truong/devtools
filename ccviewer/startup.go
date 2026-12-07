@@ -121,6 +121,7 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 			ClaudePath: cfg.ClaudePath,
 			Model:      cfg.InsightModel,
 			Prompts:    cfg.Prompts,
+			Progress:   app.ReportInsightProgress,
 		}),
 		Locks: locks,
 	}, nil

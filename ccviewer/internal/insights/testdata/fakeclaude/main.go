@@ -2,7 +2,8 @@
 // model: it answers with what the environment tells it to.
 //
 //	FAKE_CLAUDE_RECORD  directory it records its calls in
-//	FAKE_CLAUDE_MODE    ok (default), array, fail, refuse, garbage, sleep, hold
+//	FAKE_CLAUDE_MODE    ok (default), array, fail, refuse, toolong, garbage,
+//	                    sleep, hold
 //	FAKE_CLAUDE_ANSWER  the text of the answer
 //	FAKE_CLAUDE_STDERR  what fail writes to stderr
 //	FAKE_CLAUDE_OMIT    a flag --help does not list
@@ -27,16 +28,17 @@ const help = `Usage: claude [options] [command] [prompt]
 Options:
   --allowedTools, --allowed-tools <tools...>
       Comma or space-separated list of tool names to allow
-  --bare                                Minimal mode. Auth is apiKeyHelper via
-                                        --settings. Skips --model checks.
+  --bare                                Minimal mode. Skips --model checks; see
+                                        --safe-mode and --system-prompt.
   --model <model>                       Model for the current session.
   --no-session-persistence              Don't save sessions to disk (only works
                                         with --print)
   --output-format <format>              Output format (only works with --print)
   -p, --print                           Print response and exit
-  --setting-sources <sources>           Comma-separated list of setting sources
-  --settings <file-or-json>             Settings file or JSON string
+  --safe-mode                           Start with all customizations disabled
   --strict-mcp-config                   Only use MCP servers from --mcp-config
+  --system-prompt <prompt>              System prompt to use for the session
+  --system-prompt-snapshot <on|off>     Record the system prompt once
   --tools <tools...>                    Built-in tools to make available
 `
 
@@ -93,6 +95,10 @@ func main() {
 		os.Exit(1)
 	case "refuse":
 		result["is_error"], result["result"] = true, "Not logged in"
+		emit(result)
+		os.Exit(1)
+	case "toolong":
+		result["is_error"], result["result"] = true, "API Error: Prompt is too long: 250000 tokens > 200000 maximum"
 		emit(result)
 		os.Exit(1)
 	case "garbage":

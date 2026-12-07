@@ -18,6 +18,7 @@ import (
 
 	"ccviewer/internal/config"
 	"ccviewer/internal/projects"
+	"ccviewer/internal/redact"
 	"ccviewer/internal/sessions"
 )
 
@@ -80,7 +81,36 @@ type Options struct {
 	ClaudePath string
 	Model      string
 	Prompts    config.Prompts
+	// Progress, when set, is told of every generation that starts and ends, one
+	// call at a time and in that order. It must not block or start another.
+	Progress func(InsightProgress)
 }
+
+// The states a generation goes through: running, then one of the others.
+const (
+	StateRunning  = "running"
+	StateDone     = "done"
+	StateFailed   = "failed"
+	StateCanceled = "canceled"
+)
+
+// InsightProgress is a change of state of a generation. File is the one Create
+// was given; Error says why a generation failed.
+type InsightProgress struct {
+	File  string `json:"file"`
+	Kind  string `json:"kind"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+}
+
+// ClaudeStatus says whether insights can be generated. Problem is why not.
+type ClaudeStatus struct {
+	ClaudeAvailable bool   `json:"claudeAvailable"`
+	Problem         string `json:"problem"`
+}
+
+// statusTimeout bounds looking for claude and asking it for its flags.
+const statusTimeout = 30 * time.Second
 
 // Service answers for the insights of the sessions.
 type Service struct {
@@ -89,15 +119,26 @@ type Service struct {
 	projects *projects.Service
 	prompts  config.Prompts
 	runner   *runner
+	progress func(InsightProgress)
 
 	// stopped is done once the service is closed.
 	stopped context.Context
 	stop    context.CancelFunc
 	running sync.WaitGroup
 
-	mu     sync.Mutex
-	busy   map[generation]bool
+	// reporting is held while a generation starts or ends and that is reported,
+	// so that the reports are in the order of what happened. It is taken before
+	// mu.
+	reporting sync.Mutex
+
+	mu sync.Mutex
+	// busy holds what cancels each generation under way.
+	busy   map[generation]context.CancelFunc
 	closed bool
+	// status is the cached answer of Status, nil when it has to be found out.
+	// runs counts the runs that said something about it.
+	status *ClaudeStatus
+	runs   int
 }
 
 // generation is what only one call at a time may make.
@@ -112,9 +153,10 @@ func New(db *sql.DB, list *sessions.Service, names *projects.Service, o Options)
 		projects: names,
 		prompts:  o.Prompts,
 		runner:   newRunner(o.ClaudePath, o.Model),
+		progress: o.Progress,
 		stopped:  stopped,
 		stop:     stop,
-		busy:     map[generation]bool{},
+		busy:     map[generation]context.CancelFunc{},
 	}
 }
 
@@ -142,7 +184,8 @@ func (s *Service) Get(ctx context.Context, file string) (InsightList, error) {
 }
 
 // Create has Claude Code make the insight of the kind, replacing the one there
-// is. It takes up to 5 minutes; cancelling ctx stops it and stores nothing.
+// is. It takes up to 5 minutes; cancelling ctx, or Cancel, stops it and stores
+// nothing.
 func (s *Service) Create(ctx context.Context, file, kind string) (Insight, error) {
 	var none Insight
 	// The checks are in the order of spec 03 section 8.2.
@@ -154,15 +197,25 @@ func (s *Service) Create(ctx context.Context, file, kind string) (Insight, error
 	if err != nil {
 		return none, err
 	}
-	release, err := s.begin(generation{id, kind})
-	if err != nil {
-		return none, err
-	}
-	defer release()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.stopped, cancel)()
+	finish, err := s.begin(generation{id, kind}, file, cancel)
+	if err != nil {
+		return none, err
+	}
+	// What is reported should generate panic.
+	failure := errors.New("the generation was interrupted")
+	defer func() { finish(ctx, failure) }()
 
+	made, err := s.generate(ctx, id, file, kind, instructions)
+	failure = err
+	return made, err
+}
+
+// generate is Create once it holds the lock.
+func (s *Service) generate(ctx context.Context, id, file, kind, instructions string) (Insight, error) {
+	var none Insight
 	session, err := s.sessions.Open(ctx, file)
 	if err != nil {
 		return none, err
@@ -180,6 +233,7 @@ func (s *Service) Create(ctx context.Context, file, kind string) (Insight, error
 	}
 
 	got, err := s.runner.run(ctx, prompt(instructions, content))
+	s.noteRun(err)
 	if err != nil {
 		return none, err
 	}
@@ -211,24 +265,154 @@ func (s *Service) Create(ctx context.Context, file, kind string) (Insight, error
 	return made, nil
 }
 
-// begin takes the lock of a generation and returns what releases it.
-func (s *Service) begin(g generation) (func(), error) {
+// begin takes the lock of a generation, which cancel stops, and reports it as
+// running. finish releases the lock and reports how it ended: with the context
+// it ran under and its error.
+func (s *Service) begin(g generation, file string, cancel context.CancelFunc) (finish func(context.Context, error), err error) {
+	s.reporting.Lock()
+	defer s.reporting.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return nil, errClosed
+	switch {
+	case s.closed:
+		err = errClosed
+	case s.busy[g] != nil:
+		err = ErrBusy
+	default:
+		s.busy[g] = cancel
+		s.running.Add(1)
 	}
-	if s.busy[g] {
-		return nil, ErrBusy
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
 	}
-	s.busy[g] = true
-	s.running.Add(1)
-	return func() {
+	s.report(InsightProgress{File: file, Kind: g.kind, State: StateRunning})
+	return func(ctx context.Context, failure error) {
+		defer s.running.Done()
+		s.reporting.Lock()
+		defer s.reporting.Unlock()
 		s.mu.Lock()
 		delete(s.busy, g)
 		s.mu.Unlock()
-		s.running.Done()
+		p := InsightProgress{File: file, Kind: g.kind, State: StateDone}
+		switch {
+		case failure == nil:
+		case ctx.Err() != nil:
+			p.State = StateCanceled
+		default:
+			p.State, p.Error = StateFailed, redact.String(failure.Error())
+		}
+		s.report(p)
 	}, nil
+}
+
+func (s *Service) report(p InsightProgress) {
+	if s.progress != nil {
+		s.progress(p)
+	}
+}
+
+// Running returns the kinds being generated for the session, in the order of
+// Get. The result is never nil.
+func (s *Service) Running(file string) ([]string, error) {
+	id, err := s.sessions.ID(file)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running := []string{}
+	for _, kind := range kinds() {
+		if s.busy[generation{id, kind}] != nil {
+			running = append(running, kind)
+		}
+	}
+	return running, nil
+}
+
+// Cancel stops the generation of the kind for the session, which then stores
+// nothing and is reported as canceled. When none is under way, as when it has
+// just ended, there is nothing to do.
+func (s *Service) Cancel(file, kind string) error {
+	if instruction(s.prompts, kind) == "" {
+		return ErrUnknownKind
+	}
+	id, err := s.sessions.ID(file)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	cancel := s.busy[generation{id, kind}]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+// Status reports whether claude can be run, without running a prompt. The
+// answer is kept until a run says otherwise. Finding it out the first time may
+// take seconds (the login shell is asked), so nothing a page needs in order to
+// show should wait for it.
+func (s *Service) Status(ctx context.Context) (ClaudeStatus, error) {
+	var none ClaudeStatus
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return none, errClosed
+	}
+	if s.status != nil {
+		defer s.mu.Unlock()
+		return *s.status, nil
+	}
+	runs := s.runs
+	s.running.Add(1) // Close waits for what is asked of claude
+	s.mu.Unlock()
+	defer s.running.Done()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.stopped, cancel)()
+	limited, done := context.WithTimeout(ctx, statusTimeout)
+	defer done()
+	err := s.runner.check(limited)
+	if ctx.Err() != nil {
+		return none, ctx.Err()
+	}
+	got := ClaudeStatus{ClaudeAvailable: true}
+	// Only an answer that would be the same next time is kept.
+	keep := err == nil
+	switch {
+	case err == nil:
+	case errors.Is(err, errUndecided):
+		// Not disabled: a run is what asks the shell again.
+	default:
+		got = ClaudeStatus{Problem: redact.String(err.Error())}
+		keep = errors.Is(err, ErrNoClaude) || errors.Is(err, errUnsupported)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A run that ended meanwhile knows better.
+	if keep && limited.Err() == nil && s.runs == runs {
+		s.status = &got
+	}
+	return got, nil
+}
+
+// noteRun brings the cached status in line with how a run ended.
+func (s *Service) noteRun(err error) {
+	var status *ClaudeStatus
+	switch {
+	case err == nil:
+		status = &ClaudeStatus{ClaudeAvailable: true}
+	case errors.Is(err, ErrNoClaude), errors.Is(err, errUnsupported):
+		// Status finds out again.
+	default:
+		return // nothing about whether claude can be run
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = status
+	s.runs++
 }
 
 // suggestInstruction asks for a suggestion, naming the projects and tags there

@@ -9,13 +9,18 @@ import (
 	"ccviewer/internal/transcript"
 )
 
-// The limits of the text sent for a session, in characters
-// (docs/plan/03-gap-decisions.md G6).
+// The limits of the text sent for a session (docs/plan/03-gap-decisions.md G6).
+// A result is cut in characters. The whole is capped in UTF-8 bytes, a
+// conservative measure of tokens that holds for English and Vietnamese alike.
 const (
 	maxResultChars = 2000
-	maxTextChars   = 600_000
-	headChars      = 100_000
-	tailChars      = 500_000
+	maxTextBytes   = 450_000
+	headBytes      = 75_000
+	tailBytes      = 375_000
+	// maxLineSnap is how far a cut moves to reach a line break. A clipped
+	// result of one line fits. A longer line is cut inside, which keeps the
+	// text around it.
+	maxLineSnap = 8_000
 )
 
 // transcriptText is the transcript content contract (spec 01 section 4.3): what
@@ -103,14 +108,30 @@ func clip(s string, n int) string {
 	return string([]rune(s)[:n]) + "…"
 }
 
-// limit keeps the start and the end of a text that is too long.
+// limit keeps the start and the end of a text that is too long. Each cut falls
+// between characters, and at a line break when one is near.
 func limit(s string) string {
-	if utf8.RuneCountInString(s) <= maxTextChars {
+	if len(s) <= maxTextBytes {
 		return s
 	}
-	runes := []rune(s)
-	omitted := len(runes) - headChars - tailChars
-	return string(runes[:headChars]) +
-		fmt.Sprintf("\n[… %d characters omitted …]\n", omitted) +
-		string(runes[len(runes)-tailChars:])
+	// The head ends before end, the tail starts at start.
+	end := headBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	from := max(end-maxLineSnap, 0)
+	if i := strings.LastIndexByte(s[from:end+1], '\n'); i >= 0 {
+		end = from + i
+	}
+	start := len(s) - tailBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	from = start - 1 // a break right before the tail leaves it as it is
+	if i := strings.IndexByte(s[from:min(start+maxLineSnap, len(s))], '\n'); i >= 0 {
+		start = from + i + 1
+	}
+	return s[:end] +
+		fmt.Sprintf("\n[… %d characters omitted …]\n", utf8.RuneCountInString(s[end:start])) +
+		s[start:]
 }

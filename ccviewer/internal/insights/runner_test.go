@@ -1,10 +1,12 @@
 package insights
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -169,10 +171,13 @@ func TestRun(t *testing.T) {
 	}
 
 	call := c.calls()[0]
+	// Exactly the flags of decision C1, with the system prompt of G6.
 	want := []string{
-		"-p", "--output-format", "json", "--no-session-persistence", "--tools", "",
-		"--strict-mcp-config", "--setting-sources", "user",
-		"--settings", `{"disableAllHooks":true}`, "--model", "haiku",
+		"-p", "--output-format", "json", "--no-session-persistence", "--safe-mode", "--tools", "",
+		"--strict-mcp-config", "--system-prompt",
+		"You turn Claude Code session transcripts into the exact text format the user message asks for. " +
+			"Output only that text: no questions, no preamble, English.",
+		"--model", "haiku",
 	}
 	if !slices.Equal(call.Args, want) {
 		t.Errorf("args = %q", call.Args)
@@ -238,7 +243,40 @@ func TestRunErrorIsRedactedAndCut(t *testing.T) {
 	}
 }
 
+func TestRunTooLongForTheModel(t *testing.T) {
+	c, _ := fakeClaude(t)
+	r := testRunner(c.path)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
+	want := "This session is too long for the model. Try a model with a larger context (insight_model)."
+	t.Setenv("FAKE_CLAUDE_MODE", "toolong")
+	if _, err := r.run(ctx, "x"); err == nil || err.Error() != want {
+		t.Errorf("in the result: %v", err)
+	}
+	if !strings.Contains(logged.String(), "250000 tokens > 200000 maximum") {
+		t.Errorf("log = %q", logged.String())
+	}
+
+	logged.Reset()
+	key := "sk-ant-" + "api03-notARealKey"
+	t.Setenv("FAKE_CLAUDE_MODE", "fail")
+	t.Setenv("FAKE_CLAUDE_STDERR", "input length exceeds the context limit of "+key)
+	if _, err := r.run(ctx, "x"); !errors.Is(err, ErrTooLong) {
+		t.Errorf("on stderr: %v", err)
+	}
+	if got := logged.String(); !strings.Contains(got, "context limit of ***") || strings.Contains(got, "sk-ant") {
+		t.Errorf("log = %q", got)
+	}
+}
+
 func TestMissingFlag(t *testing.T) {
+	for _, flag := range []string{"--safe-mode", "--system-prompt"} {
+		if !slices.Contains(cliFlags, flag) {
+			t.Errorf("%s is not checked", flag)
+		}
+	}
 	c, _ := fakeClaude(t)
 	// Each flag counts only where the help lists it, not where a description
 	// mentions it.

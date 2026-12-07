@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -130,19 +131,37 @@ func replaceTags(ctx context.Context, tx *sql.Tx, id string, tags []string) erro
 	return nil
 }
 
-// Tags returns the tags some session has, the most used first. The catalog is
-// what the sessions have: a tag no session has any more is not in it.
+// Tags returns the tags of the listed sessions, the most used first, counted
+// as the projects are. A tag recorded only for sessions that are not listed, as
+// trashed ones are not, is left out; what is recorded stays.
 func (s *Service) Tags(ctx context.Context) ([]TagCount, error) {
-	list := []TagCount{}
-	err := each(ctx, s.db, func(rows *sql.Rows) error {
-		var t TagCount
-		err := rows.Scan(&t.Name, &t.Count)
-		list = append(list, t)
-		return err
-	}, "SELECT tag, count(*) FROM session_tags GROUP BY tag ORDER BY count(*) DESC, tag")
+	refs, err := s.sessions(ctx)
 	if err != nil {
 		return nil, err
 	}
+	bySession := map[string][]string{}
+	err = each(ctx, s.db, func(rows *sql.Rows) error {
+		var id, tag string
+		err := rows.Scan(&id, &tag)
+		bySession[id] = append(bySession[id], tag)
+		return err
+	}, "SELECT session_id, tag FROM session_tags")
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for _, ref := range refs {
+		for _, tag := range bySession[ref.ID] {
+			counts[tag]++
+		}
+	}
+	list := make([]TagCount, 0, len(counts))
+	for name, count := range counts {
+		list = append(list, TagCount{Name: name, Count: count})
+	}
+	slices.SortFunc(list, func(a, b TagCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Name, b.Name))
+	})
 	return list, nil
 }
 

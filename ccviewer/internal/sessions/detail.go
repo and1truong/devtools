@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"ccviewer/internal/projects"
 	"ccviewer/internal/transcript"
 )
 
@@ -47,6 +48,11 @@ const (
 // repeats, and the figures of its own transcript.
 type Detail struct {
 	Row
+	// ProjectManual marks a project the user assigned. DerivedProject is the
+	// name the working directory points at, "" for none: what an automatic
+	// project comes from.
+	ProjectManual  bool   `json:"projectManual"`
+	DerivedProject string `json:"derivedProject"`
 	// StartCwd is the first working directory, Branch the last git branch.
 	StartCwd string           `json:"startCwd"`
 	Branch   string           `json:"branch"`
@@ -245,6 +251,8 @@ func (s *Service) Detail(ctx context.Context, file string) (Detail, error) {
 		BadLines:            main.BadLines,
 		UnreadableSubagents: session.UnreadableSubagents,
 	}
+	d.ProjectManual = recorded.projects.Assigned(d.ID)
+	d.DerivedProject = projects.Derive(d.Cwd)
 	for _, a := range session.Unlinked() {
 		d.Unlinked = append(d.Unlinked, subagentInfo(a))
 	}

@@ -136,6 +136,13 @@ func (r *Resolver) Effective(id, cwd string) (project string, derived bool) {
 	return name, name != ""
 }
 
+// Assigned reports whether a project was assigned to the session with the id,
+// which its working directory then does not decide.
+func (r *Resolver) Assigned(id string) bool {
+	_, ok := r.assigned[id]
+	return ok
+}
+
 // each calls scan for every row of the result.
 func each(ctx context.Context, q Querier, scan func(*sql.Rows) error, query string, args ...any) error {
 	rows, err := q.QueryContext(ctx, query, args...)

@@ -1,8 +1,10 @@
 package sessions
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"ccviewer/internal/projects"
@@ -67,6 +69,57 @@ func TestListShowsTheEffectiveProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(garden, shown{"beds", true, true})
+}
+
+func TestDetailSaysWhereTheProjectComesFrom(t *testing.T) {
+	e := newEnv(t)
+	service := projects.New(e.db, e.ProjectRefs)
+	e.write("a/one.jsonl", `{"type":"user","uuid":"u","cwd":"/w/orchard/.worktrees/x","message":{"content":"hi"}}`)
+	e.write("a/nowhere.jsonl", prompt("hi"))
+	type shown struct {
+		project, derived string
+		manual, known    bool
+	}
+	want := func(file string, w shown) {
+		t.Helper()
+		d, err := e.Detail(ctx, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (shown{d.Project, d.DerivedProject, d.ProjectManual, d.ProjectKnown}); got != w {
+			t.Errorf("%s: %+v, want %+v", file, got, w)
+		}
+		data, err := json.Marshal(d)
+		if err != nil || !strings.Contains(string(data), `"projectManual":`) || !strings.Contains(string(data), `"derivedProject":`) {
+			t.Errorf("%s, %v", data, err)
+		}
+	}
+	assign := func(id, name string) {
+		t.Helper()
+		if err := service.SetSessionProject(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Automatic.
+	want("a/one.jsonl", shown{"orchard", "orchard", false, true})
+	// Automatic through an alias: the derived name stays that of the directory.
+	if _, err := service.Rename(ctx, "orchard", "Fruit"); err != nil {
+		t.Fatal(err)
+	}
+	want("a/one.jsonl", shown{"Fruit", "orchard", false, true})
+	// Manual, also when it is what automatic would give.
+	assign("one", "Herbs")
+	want("a/one.jsonl", shown{"Herbs", "orchard", true, true})
+	assign("one", "Fruit")
+	want("a/one.jsonl", shown{"Fruit", "orchard", true, true})
+	assign("one", "")
+	want("a/one.jsonl", shown{"Fruit", "orchard", false, true})
+
+	// No working directory.
+	want("a/nowhere.jsonl", shown{})
+	assign("nowhere", "Herbs")
+	want("a/nowhere.jsonl", shown{"Herbs", "", true, true})
 }
 
 // A session the app made for an insight is not listed, so it makes no project.

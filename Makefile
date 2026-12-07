@@ -4,7 +4,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: deps vet typecheck generate web build test-go test-ts e2e test-all
+.PHONY: deps vet typecheck generate web build test-go test-ts smoke-claude e2e test-all
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -51,6 +51,11 @@ test-go:
 
 test-ts:
 	bun test ccviewer/frontend tools/tsx-artifact
+
+# Calls a model: one Haiku call with the claude of this machine, on an invented
+# session. Run only where docs/plan/07-tests.md names it; not part of test-all.
+smoke-claude:
+	cd ccviewer && CCV_SMOKE_CLAUDE=1 go test -tags smoke -count=1 -v -run TestClaudeSmoke ./smoke/
 
 e2e: web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...

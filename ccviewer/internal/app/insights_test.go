@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"ccviewer/internal/insights"
@@ -29,6 +30,9 @@ func TestInsightsService(t *testing.T) {
 			return err
 		},
 		"DismissSuggestion": func() error { _, err := service.DismissSuggestion(ctx, "one.jsonl"); return err },
+		"Running":           func() error { _, err := service.Running("one.jsonl"); return err },
+		"Cancel":            func() error { return service.Cancel("one.jsonl", "summary") },
+		"Status":            func() error { _, err := service.Status(ctx); return err },
 	} {
 		if err := call(); err == nil || err.Error() != "starting" {
 			t.Fatalf("%s before publishing: %v", name, err)
@@ -50,7 +54,12 @@ func TestInsightsService(t *testing.T) {
 	list := sessions.New(d.Sessions, db.DB(), SessionTrash(d.Trash))
 	names := projects.New(db.DB(), list.ProjectRefs)
 	// A claude that is not there: no real one may run from a test.
-	runs := insights.New(db.DB(), list, names, insights.Options{ClaudePath: filepath.Join(d.Root, "no-claude"), Model: "haiku"})
+	var states []string
+	runs := insights.New(db.DB(), list, names, insights.Options{ClaudePath: filepath.Join(d.Root, "no-claude"), Model: "haiku",
+		Progress: func(p insights.InsightProgress) {
+			states = append(states, p.State)
+			ReportInsightProgress(p) // there is no window to send it to
+		}})
 	defer runs.Close()
 	t.Setenv("SHELL", filepath.Join(d.Root, "no-shell"))
 	holder.Publish(&Deps{Store: db, Sessions: list, Projects: names, Insights: runs})
@@ -60,6 +69,18 @@ func TestInsightsService(t *testing.T) {
 	}
 	if _, err := service.Create(ctx, "one.jsonl", "summary"); !errors.Is(err, insights.ErrNoClaude) {
 		t.Errorf("create without claude: %v", err)
+	}
+	if !slices.Equal(states, []string{"running", "failed"}) {
+		t.Errorf("states = %v", states)
+	}
+	if got, err := service.Running("one.jsonl"); err != nil || len(got) != 0 {
+		t.Errorf("running = %v, %v", got, err)
+	}
+	if err := service.Cancel("one.jsonl", "summary"); err != nil {
+		t.Error(err)
+	}
+	if got, err := service.Status(ctx); err != nil || got.ClaudeAvailable || got.Problem != insights.ErrNoClaude.Error() {
+		t.Errorf("status = %+v, %v", got, err)
 	}
 	if err := service.Delete(ctx, "one.jsonl", "summary"); err != nil {
 		t.Error(err)

@@ -50,6 +50,15 @@ func TestNormalizeTags(t *testing.T) {
 	}
 }
 
+// listed are sessions of a scan.
+func listed(ids ...string) []SessionRef {
+	refs := make([]SessionRef, len(ids))
+	for i, id := range ids {
+		refs[i] = SessionRef{ID: id}
+	}
+	return refs
+}
+
 func (e *env) tag(id string, tags ...string) {
 	e.t.Helper()
 	if _, err := e.SetSessionTags(ctx, id, tags); err != nil {
@@ -81,7 +90,7 @@ func (e *env) tagsOf(id string) []string {
 }
 
 func TestSetSessionTags(t *testing.T) {
-	e := newEnv(t)
+	e := newEnv(t, listed("one", "two", "three")...)
 	// No tags is an empty array, not null.
 	if got, err := e.Tags(ctx); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("no tags = %#v, %v", got, err)
@@ -119,7 +128,7 @@ func TestSetSessionTags(t *testing.T) {
 }
 
 func TestRenameTag(t *testing.T) {
-	e := newEnv(t)
+	e := newEnv(t, listed("one", "two", "three")...)
 	e.tag("one", "bug", "wip")
 	e.tag("two", "bug")
 	e.tag("three", "defect")
@@ -156,6 +165,42 @@ func TestRenameTag(t *testing.T) {
 		}
 	}
 	e.wantTags(TagCount{"defect", 3}, TagCount{"in-progress", 1})
+}
+
+// Only the listed sessions count: a tag of trashed or missing ones is left out,
+// and a rename still reaches what is recorded about them.
+func TestTagsOfSessionsThatAreNotListed(t *testing.T) {
+	e := newEnv(t, listed("one", "two")...)
+	e.tag("one", "wip")
+	e.tag("two", "wip", "zed")
+	e.tag("trashed", "wip", "zed", "old")
+	e.wantTags(TagCount{"wip", 2}, TagCount{"zed", 1})
+
+	if _, err := e.RenameTag(ctx, "wip", "doing"); err != nil {
+		t.Fatal(err)
+	}
+	e.wantTags(TagCount{"doing", 2}, TagCount{"zed", 1})
+	if got := e.tagsOf("trashed"); !slices.Equal(got, []string{"doing", "old", "zed"}) {
+		t.Errorf("tags of the trashed one = %v", got)
+	}
+	// A tag only orphans have can be renamed too.
+	if _, err := e.RenameTag(ctx, "old", "older"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.tagsOf("trashed"); !slices.Equal(got, []string{"doing", "older", "zed"}) {
+		t.Errorf("tags of the trashed one = %v", got)
+	}
+
+	// The session comes back, and its tags with it.
+	e.refs = listed("one", "two", "trashed")
+	e.wantTags(TagCount{"doing", 3}, TagCount{"zed", 2}, TagCount{"older", 1})
+	// As the projects, per listed session: two files can have one id.
+	e.refs = listed("one", "one")
+	e.wantTags(TagCount{"doing", 2})
+	e.refs = nil
+	if got, err := e.Tags(ctx); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("without sessions = %#v, %v", got, err)
+	}
 }
 
 func TestMergeTags(t *testing.T) {

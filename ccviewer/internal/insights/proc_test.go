@@ -291,3 +291,53 @@ func TestCancelWhileTheLoginShellIsAsked(t *testing.T) {
 		t.Errorf("the shell was asked %d times", n)
 	}
 }
+
+// Status asks the login shell at most the first time: the second question is a
+// run's. Until a run has asked it, a claude only the shell knows is not ruled
+// out.
+func TestStatusLeavesTheSecondQuestionToARun(t *testing.T) {
+	e := newEnv(t)
+	asks := countedShell(t, e.dirs.Root, "exit 1")
+	e.withClaude("")
+	for range 2 {
+		e.wantStatus(available)
+	}
+	if n := asks(); n != 1 {
+		t.Errorf("after Status the shell was asked %d times", n)
+	}
+	if _, err := e.Create(ctx, file, KindSummary); !errors.Is(err, ErrNoClaude) {
+		t.Fatal(err)
+	}
+	if n := asks(); n != 2 {
+		t.Errorf("after a run the shell was asked %d times", n)
+	}
+	e.wantStatus(notFound)
+	if n := asks(); n != 2 {
+		t.Errorf("the shell was asked %d times", n)
+	}
+}
+
+// Close does not leave a flag check behind.
+func TestCloseStopsAStatusCheck(t *testing.T) {
+	e := newEnv(t)
+	started := filepath.Join(e.dirs.Root, "started")
+	e.withClaude(script(t, filepath.Join(e.dirs.Root, "hanging", "claude"), ": > '"+started+"'\nexec /bin/sleep 60"))
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.Status(ctx)
+		done <- err
+	}()
+	for range 1000 {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.Close()
+	if err := ended(t, done); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v", err)
+	}
+	if _, err := e.Status(ctx); err == nil {
+		t.Error("a closed service checked")
+	}
+}

@@ -36,6 +36,11 @@ const (
 		"and up to 6 lowercase tags. Write that line as plain text, not in a code block."
 )
 
+// systemPrompt replaces the coding agent's for a run (G6). The instructions and
+// the transcript go in the user message, on stdin.
+const systemPrompt = "You turn Claude Code session transcripts into the exact text format the user message asks for. " +
+	"Output only that text: no questions, no preamble, English."
+
 // How many known names the suggestion is told about.
 const (
 	maxKnownProjects = 40

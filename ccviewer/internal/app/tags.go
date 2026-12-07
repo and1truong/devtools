@@ -24,7 +24,7 @@ func (t *Tags) SetSessionTags(ctx context.Context, id string, tags []string) (pr
 	return d.Projects.SetSessionTags(ctx, id, tags)
 }
 
-// List returns the tags in use, the most used first.
+// List returns the tags of the listed sessions, the most used first.
 func (t *Tags) List(ctx context.Context) ([]projects.TagCount, error) {
 	d, err := t.deps.Get()
 	if err != nil {
