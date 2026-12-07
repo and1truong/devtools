@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+
+# build output
+/ccviewer/build/
+/ccviewer/frontend/dist/
+/ccviewer/.mygo/
+mygo_windows_*.syso
+
+# generated TSX vendor bundle (the placeholder stays so go:embed has a directory)
+/ccviewer/internal/tsxvendor/dist/*
+!/ccviewer/internal/tsxvendor/dist/README.md

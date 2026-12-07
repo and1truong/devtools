@@ -54,3 +54,17 @@ webview).
   of the slice within the given range; implementers record the exact resolved versions.
 - The company "internal registry" of spec 10 line 55 is replaced by the public npm
   registry; TLS settings are untouched.
+
+## Resolved in S1: transitive entries not named above
+
+"Only approved modules" means: every `require` in `ccviewer/go.mod` is named above, and
+anything else in `go list -m all` is there only because an approved module requires it.
+
+- Go module graph only, not required by `go.mod` and not linked into the app:
+  `github.com/bwesterb/go-ristretto` (via circl), `golang.org/x/term` (via x/crypto, x/net),
+  `golang.org/x/{mod,sync,tools}` (via x/text), and `github.com/stretchr/testify`,
+  `github.com/davecgh/go-spew`, `github.com/pmezard/go-difflib`, `gopkg.in/yaml.v3` (test
+  dependencies of `go.digitalxero.dev/rpm`, which the `mygo` tool imports).
+- npm: `recharts` has the peer dependency `react-is`; `sucrase` 3.35.1 uses `tinyglobby`
+  (not `glob`); `typescript` 7 ships its compiler as a per-platform package
+  (`@typescript/typescript-<os>-<arch>`).

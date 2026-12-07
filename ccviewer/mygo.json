@@ -1,0 +1,8 @@
+{
+  "name": "CC Viewer",
+  "identifier": "local.devtools.ccviewer",
+  "frontendDist": "frontend/dist",
+  "bindings": "frontend/src/mygo.ts",
+  "buildCommand": "make -C .. web",
+  "out": "build"
+}
