@@ -307,7 +307,7 @@ func TestFatalLogUnderOverriddenDataDir(t *testing.T) {
 	f := &fakeHost{}
 	holder := &app.Holder{}
 	h := f.host(t, d, holder)
-	h.logDir = nativeHost().logDir
+	h.logDir = nativeHost(app.NewWindows(true)).logDir
 	startup(context.Background(), h, holder)
 
 	logged, err := os.ReadFile(filepath.Join(d.Data, "logs", "ccviewer.log"))

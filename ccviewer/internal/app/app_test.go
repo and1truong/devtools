@@ -22,7 +22,7 @@ var fakeKey = "sk-ant-" + "api03-notARealKey"
 func TestAppInfoWaitsForStartup(t *testing.T) {
 	d := testenv.Isolate(t)
 	holder := &Holder{}
-	service := NewAppInfo(holder)
+	service := NewAppInfo(holder, NewWindows(false))
 
 	if _, err := service.Get(); err == nil || err.Error() != "starting" {
 		t.Fatalf("before publishing: %v", err)
@@ -32,8 +32,27 @@ func TestAppInfoWaitsForStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.ItemsDir != filepath.Join(d.Artifacts, "items") || info.Platform != runtime.GOOS {
+	if info.ItemsDir != filepath.Join(d.Artifacts, "items") || info.Platform != runtime.GOOS ||
+		info.FilesBase != FilesBase(runtime.GOOS) {
 		t.Errorf("info = %+v", info)
+	}
+}
+
+// Neither call reaches the application, which this test does not have.
+func TestAppInfoRefuses(t *testing.T) {
+	holder := &Holder{}
+	service := NewAppInfo(holder, NewWindows(false))
+	if err := service.OpenWindow("/"); err == nil || err.Error() != "starting" {
+		t.Errorf("a window before publishing: %v", err)
+	}
+	holder.Publish(&Deps{})
+	if err := service.OpenWindow("https://example.com/"); err == nil {
+		t.Error("a window was opened on a web page")
+	}
+	for _, u := range []string{"file:///etc/hosts", "artifact://files/a/x/", "/artifacts"} {
+		if err := service.OpenExternal(u); err == nil {
+			t.Errorf("%q was handed to the system", u)
+		}
 	}
 }
 

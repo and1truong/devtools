@@ -102,8 +102,13 @@ export interface Entry {
 
 export type EntryType = string;
 
-/** Info is what AppInfo.Get returns. */
+/**
+ * Info is what AppInfo.Get returns. Whether Claude Code can be run is not here:
+ * finding out may take seconds, so a page asks Insights.Status.
+ */
 export interface Info {
+  /** FilesBase is the base URL of the artifact files. */
+  filesBase: string;
   /** ItemsDir is the folder holding one subfolder per artifact. */
   itemsDir: string;
   /**
@@ -328,10 +333,19 @@ export interface Usage {
 
 // ---- Services ----
 
-/** AppInfo describes the running app to its pages. */
+/**
+ * AppInfo describes the running app to its pages and does for them what only
+ * the app can: windows, links, the clipboard.
+ */
 export const AppInfo = {
+  /** CopyText puts text on the clipboard. */
+  copyText: bind<[string], void>("AppInfo.CopyText", (text: string) => [text]),
   /** Get returns facts about this run of the app. */
   get: bind<[], Info>("AppInfo.Get", () => []),
+  /** OpenExternal opens an http, https or mailto link with the system. */
+  openExternal: bind<[string], void>("AppInfo.OpenExternal", (url: string) => [url]),
+  /** OpenWindow opens another app window at a route of the app. */
+  openWindow: bind<[string], void>("AppInfo.OpenWindow", (route: string) => [route]),
 } as const;
 
 /**

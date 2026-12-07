@@ -273,7 +273,8 @@ right section rail (spec 01 line 39, 02b section 9).
   kind)` (the page's AbortSignal no longer has to be the only handle).
 - *(Added after S6.)* `Insights.Status()` → `{claudeAvailable, problem}` where `problem` is
   the lookup/flag-check error text (redacted) or "". Cached; re-checked on demand when a
-  Generate fails with "not found". `AppInfo.Get().claudeAvailable` (S7) reads it. When false
+  Generate fails with "not found". *(Revised in S7.)* Pages call `Insights.Status` themselves,
+  without holding up the screen; `AppInfo.Get()` does not carry it. When false
   the UI disables Generate/Summarize buttons with the problem as tooltip.
 
 ## G7. Projects (04 lines 1-30, missing)

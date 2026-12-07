@@ -26,18 +26,22 @@ func main() {
 	// Here and not in startup: App.Run opens crash.log in PathLogs before the
 	// app is ready.
 	isolatePaths(os.Getenv, mygo.App.SetPath)
+	// The same for the webview's storage, which SetPath does not move. A value
+	// that startup is going to refuse counts too: it opens no window.
+	_, overridden, _ := config.DataDirOverride(os.Getenv)
+	windows := app.NewWindows(overridden)
 
 	mygo.Intercept(app.RedactErrors)
-	mygo.Bind(app.NewAppInfo(holder), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
+	mygo.Bind(app.NewAppInfo(holder, windows), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
 		app.NewInsights(holder))
 	// The `artifact` scheme handler is registered here from S7b; it must
 	// stay the only mygo.Protocol.Handle call.
 
-	mygo.App.OnSecondInstance(func([]string, string) { focusMainWindow() })
+	mygo.App.OnSecondInstance(func([]string, string) { windows.Focus() })
 	mygo.App.OnQuit(func() { shutdown(holder) })
 	mygo.App.WhenReady(func() {
 		// Off the main thread, which has to keep running the event loop.
-		go startup(context.Background(), nativeHost(), holder)
+		go startup(context.Background(), nativeHost(windows), holder)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
@@ -59,7 +63,7 @@ func isolatePaths(getenv func(string) string, setPath func(mygo.PathName, string
 }
 
 // nativeHost is the host of the running application.
-func nativeHost() host {
+func nativeHost(windows *app.Windows) host {
 	return host{
 		getenv:         os.Getenv,
 		home:           os.UserHomeDir,
@@ -67,7 +71,7 @@ func nativeHost() host {
 		logDir:         func() (string, error) { return mygo.App.Path(mygo.PathLogs) },
 		singleInstance: mygo.App.RequestSingleInstanceLock,
 		dialog:         nativeDialog{},
-		openMainWindow: openMainWindow,
+		openMainWindow: windows.OpenMain,
 		quit:           mygo.App.Quit,
 		exit:           os.Exit,
 	}
@@ -80,35 +84,6 @@ func (nativeDialog) ShowError(title, detail string) {
 	if err != nil {
 		log.Printf("cannot show the error dialog: %v", err)
 	}
-}
-
-// openMainWindow opens the window at "/". The navigation and window-open
-// policies are applied to it from S7.
-func openMainWindow() {
-	mygo.NewWindow(mygo.WindowOptions{
-		Title:     "CC Viewer",
-		Width:     1200,
-		Height:    800,
-		MinWidth:  480,
-		MinHeight: 360,
-		URL:       "/",
-	})
-}
-
-// focusMainWindow brings the oldest window forward, for a second launch. There
-// is none yet while the first instance is still starting.
-func focusMainWindow() {
-	windows := mygo.Windows()
-	if len(windows) == 0 {
-		return
-	}
-	w := windows[0]
-	if w.IsMinimized() {
-		w.Restore()
-	}
-	w.Show()
-	w.Focus()
-	mygo.App.Focus()
 }
 
 // shutdown stops the insight runs, whose processes would outlive the app, and

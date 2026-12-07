@@ -109,7 +109,11 @@ Single instance via `mygo.App.RequestSingleInstanceLock` (Unix domain socket in 
 
 Not moved by `SetPath`: the webview's own storage (localStorage, caches), which the system keys
 by the app's identity (macOS `~/Library/WebKit`; on Windows MyGo uses `%LOCALAPPDATA%`
-directly).
+directly). *(Added in S7.)* So when `CCV_DATA_DIR` is set, every app window shares one
+`mygo.NewEphemeralSession()` (`PageOptions.Session`; macOS `nonPersistentDataStore`): its
+storage stays in memory and goes with the run. A session changes only the website data store:
+scheme handlers, bridge, trust and policies are per window. Artifact windows (S15) must take
+the same session.
 
 **Other ways `main()` or package code executes, and how each is covered:**
 
@@ -216,7 +220,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | DELETE /api/artifacts/{id} | `Artifacts.Delete(id)` |
 | (new) | `Artifacts.PickFiles(ctx, mode)` native open dialog (file / folder) returning paths |
 | (new) | `Artifacts.OpenWindow(id)` untrusted artifact window |
-| (new) | `AppInfo.Get()` → filesBase, itemsDir, platform, version, claudeAvailable |
+| (new) | `AppInfo.Get()` → filesBase, itemsDir, platform, version (no `claudeAvailable`: the first check can take seconds, so pages call `Insights.Status`; revised in S7) |
 | (new) | `AppInfo.OpenWindow(route)` new trusted app window (Cmd+click) |
 | (new) | `AppInfo.OpenExternal(url)` http/https/mailto only |
 | (new) | `AppInfo.CopyText(text)` clipboard |
