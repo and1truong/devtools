@@ -45,9 +45,12 @@ Conclusions:
   after scan/detail calls on fixture copies in `t.TempDir()`.
 - No code reads `~/bin/claude-base`, `profiles.toml`, keychain or any credential file. No
   env var holding a token is read by the app (the `claude` child inherits the env as-is).
-- `internal/redact` masks `sk-ant-[A-Za-z0-9_-]+`, `Bearer \S+`, `(?i)(token|key|secret)["'=: ]+\S{8,}`
-  and any run of ≥32 base64/hex chars as `***`; applied to every error crossing the binding
-  boundary (an `mygo.Intercept` middleware) and to logs.
+- `internal/redact` masks as `***`: `sk-ant-…`; URL userinfo; what follows `Bearer`/`Basic`
+  (any case); the value (≥8 chars) after `password|passwd|pwd|secret|token|key|credential|auth`;
+  runs of ≥32 base64/hex chars (paths are judged per segment: ≥32, or ≥20 mixing upper, lower
+  and digits). Words, paths and readable names in ordinary messages stay. Best effort: it
+  recognizes shapes, not every secret. Applied to every error crossing the binding boundary
+  (an `mygo.Intercept` middleware) and to logs.
 - Build tooling executes `main()` (`mygo generate`/`build` in generate mode): phase A of
   `02-architecture.md` §2 does no I/O, proven by `TestGenerateModeHasNoSideEffects`, and the
   Makefile runs those commands under a temp guard env.

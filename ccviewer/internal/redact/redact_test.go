@@ -17,6 +17,12 @@ var (
 	fakeBase64    = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldY" + "WVphYmNkZWY+Zw=="
 	fakeSlashed   = "wJalrXUtnFEMI/K7MDENGbPxRfiCYEXAMPLEKEYabc"
 	fakeURLSafe   = "ya29-A0ARrdaM_9xQmZ2pLw8" + "-Tn4VbK7sHcJ3fDgE1"
+	// Public example strings.
+	fakeAWS      = "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"
+	fakePassword = "hunter2" + "hunter2"
+	fakeBearer   = "abcdefghijklmnopqrstu" + "1234"
+	fakeBasic    = "dXNlcjpw" + "YXNzd29yZA"
+	fakeSegment  = "Zq3vN8rT" + "k2LmP9xWb4Yc"
 )
 
 func TestStringMasksSecrets(t *testing.T) {
@@ -31,6 +37,20 @@ func TestStringMasksSecrets(t *testing.T) {
 		{"base64 with one slash", "got " + fakeSlashed + " here", "got *** here", "wJalrXUtnFEMI"},
 		{"url-safe base64", "got " + fakeURLSafe + " here", "got *** here", "A0ARrdaM"},
 		{"long path segment", "open /tmp/" + fakeHex + "/f: denied", "open /tmp/***/f: denied", fakeHex},
+		{"base64 with slashes", "got " + fakeAWS + " from env", "got *** from env", "wJalrXUtnFEMI"},
+		{"credential", "credential: " + fakeAWS, "credential: ***", "wJalrXUtnFEMI"},
+		{"bearer, upper case", "AUTHORIZATION: BEARER " + fakeBearer, "AUTHORIZATION: BEARER ***", "abcdefgh"},
+		{"bearer, lower case", "sent bearer " + fakeBearer + " twice", "sent bearer *** twice", "abcdefgh"},
+		{"letters in a header", "authorization: bearer abcdefgh", "authorization: bearer ***", "abcdefgh"},
+		{"basic", "header Authorization: Basic " + fakeBasic + "= rejected", "header Authorization: Basic *** rejected", "dXNlcjpw"},
+		{"password", "password=" + fakePassword, "password=***", "hunter2"},
+		{"password of letters", "passwd: correcthorse", "passwd: ***", "correct"},
+		{"pwd", "login failed, pwd=" + fakePassword, "login failed, pwd=***", "hunter2"},
+		{"auth", "auth " + fakePassword + " refused", "auth *** refused", "hunter2"},
+		{"keyword after a keyword", "auth password: " + fakePassword, "auth password: ***", "hunter2"},
+		{"url password", "get https://user:s3cretP4ssw0rd@example.com/x: timeout", "get https://***@example.com/x: timeout", "s3cretP4"},
+		{"url user only", "clone https://" + fakePassword + "@example.com/r", "clone https://***@example.com/r", "hunter2"},
+		{"random path segment", "open /tmp/uploads/" + fakeSegment + "/f: denied", "open /tmp/uploads/***/f: denied", fakeSegment},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -56,6 +76,27 @@ func TestStringKeepsOrdinaryText(t *testing.T) {
 		"yaml: unmarshal errors:\n  line 3: field sesions_dir not found in type config.File",
 		"line 1: field api_token not found in type config.File",
 		"already generating",
+		"authentication failed",
+		"auth failed: authentication required",
+		"auth token expiration",
+		"token expiration is in the past",
+		"bearer token expired",
+		"basic authentication is not supported",
+		"Basic usage: ccviewer [flags]",
+		"load key: permission denied",
+		"parse token: unexpected end of JSON input",
+		`unknown key "sessions_dir"`,
+		"read private key /Users/someone/.ssh/id_ed25519: permission denied",
+		"PWD=/Users/someone/project",
+		"auth: https://example.com/login unreachable",
+		"get https://example.com/users/@someone: not found",
+		"mail someone@example.com about it",
+		"open /Users/someone/.claude/projects/-Users-someone-dev-MyApp2-frontend-service/1b4e28ba-2fa1-11d2-883f-0016d3cca427.jsonl: denied",
+		"open /Users/someone/.claude/projects/-Users-someone-Dev-app--claude-worktrees-brave-turing-a1b2c3/x.jsonl: denied",
+		"open ~/Projects/WebClient2/internal/components/session/detail.tsx: denied",
+		"open ./Sources/App2/ViewModels/SessionList/header.swift: denied",
+		"open src/components/sessions/detail/Header2.tsx: denied",
+		"mkdir /Users/someone/Library/Application Support/CC Viewer/artifacts/items/report2024: denied",
 	} {
 		if got := String(s); got != s {
 			t.Errorf("String(%q) = %q, want it unchanged", s, got)
