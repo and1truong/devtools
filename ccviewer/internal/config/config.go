@@ -55,16 +55,31 @@ type Prompts struct {
 	Suggest   string `yaml:"suggest"`
 }
 
+// DataDirOverride returns the directory CCV_DATA_DIR names, cleaned, and
+// whether the variable is set (a blank value is not). It must be absolute: a
+// relative one would depend on where the app was started from, and is an
+// error. It does no I/O, so main() may call it.
+func DataDirOverride(getenv func(string) string) (dir string, set bool, err error) {
+	dir = getenv("CCV_DATA_DIR")
+	if blank(dir) {
+		return "", false, nil
+	}
+	if !filepath.IsAbs(dir) {
+		return "", true, fmt.Errorf("data directory: CCV_DATA_DIR must be an absolute path, not %q", dir)
+	}
+	return filepath.Clean(dir), true, nil
+}
+
 // ResolveDataDir returns CCV_DATA_DIR, or else what userData returns. userData
 // is only called without the override, as asking the system for the directory
 // creates it.
 func ResolveDataDir(getenv func(string) string, userData func() (string, error)) (string, error) {
-	dir := getenv("CCV_DATA_DIR")
-	if blank(dir) {
-		var err error
-		if dir, err = userData(); err != nil {
-			return "", fmt.Errorf("data directory: %w", err)
-		}
+	if dir, set, err := DataDirOverride(getenv); set {
+		return dir, err
+	}
+	dir, err := userData()
+	if err != nil {
+		return "", fmt.Errorf("data directory: %w", err)
 	}
 	return filepath.Abs(dir)
 }

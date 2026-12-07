@@ -7,6 +7,7 @@ package app
 
 import (
 	"errors"
+	"io"
 	"sync/atomic"
 
 	"ccviewer/internal/config"
@@ -24,6 +25,8 @@ type Deps struct {
 	Sessions *sessions.Service
 	Projects *projects.Service // projects and session tags
 	Insights *insights.Service
+	// Locks keeps other processes off the data this one uses, until closed.
+	Locks io.Closer
 }
 
 // Holder hands Deps from the startup sequence to the services. Its zero value

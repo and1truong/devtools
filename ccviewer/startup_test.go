@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
+
 	"ccviewer/internal/app"
 	"ccviewer/internal/testenv"
 )
@@ -109,7 +111,8 @@ func TestStartup(t *testing.T) {
 	f := &fakeHost{}
 	holder := run(t, d, f)
 
-	if want := []string{"lock", "window"}; !slices.Equal(f.events, want) {
+	// No single-instance lock: the data directory is overridden.
+	if want := []string{"window"}; !slices.Equal(f.events, want) {
 		t.Fatalf("events = %v (%s), want %v", f.events, f.detail, want)
 	}
 	deps, err := holder.Get()
@@ -173,6 +176,8 @@ func TestStartupDefaultLocations(t *testing.T) {
 
 func TestStartupSecondInstance(t *testing.T) {
 	d := testenv.Isolate(t)
+	// Only the default data directory has a single instance.
+	t.Setenv("CCV_DATA_DIR", "")
 	f := &fakeHost{second: true}
 	holder := run(t, d, f)
 
@@ -182,7 +187,7 @@ func TestStartupSecondInstance(t *testing.T) {
 	if _, err := holder.Get(); err == nil {
 		t.Error("dependencies were published")
 	}
-	if _, err := os.Stat(d.Data); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(d.Root, "system-data")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the second instance touched the data directory: %v", err)
 	}
 }
@@ -194,6 +199,15 @@ func TestStartupFatal(t *testing.T) {
 		arrange func(t *testing.T, d testenv.Dirs)
 		want    []string
 	}{
+		{
+			name: "relative data directory",
+			arrange: func(t *testing.T, d testenv.Dirs) {
+				// Should it be accepted after all, it lands in a temp dir.
+				t.Chdir(d.Root)
+				t.Setenv("CCV_DATA_DIR", "data")
+			},
+			want: []string{"CCV_DATA_DIR must be an absolute path"},
+		},
 		{
 			name: "unknown config key",
 			arrange: func(t *testing.T, d testenv.Dirs) {
@@ -240,7 +254,7 @@ func TestStartupFatal(t *testing.T) {
 			f := &fakeHost{}
 			holder := run(t, d, f)
 
-			if want := []string{"lock", "dialog", "exit"}; !slices.Equal(f.events, want) {
+			if want := []string{"dialog", "exit"}; !slices.Equal(f.events, want) {
 				t.Fatalf("events = %v, want %v", f.events, want)
 			}
 			if _, err := holder.Get(); err == nil {
@@ -264,5 +278,134 @@ func TestStartupFatal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The real MyGo paths, as main() sets them: the fatal log of a run with
+// CCV_DATA_DIR goes under it, not to the app's log directory.
+func TestFatalLogUnderOverriddenDataDir(t *testing.T) {
+	d := testenv.Isolate(t) // HOME too, should the override not take
+	write(t, d.Config, "unknown_key: 1\n")
+	isolatePaths(os.Getenv, mygo.App.SetPath)
+	t.Cleanup(func() {
+		for _, name := range []mygo.PathName{mygo.PathUserData, mygo.PathLogs, mygo.PathCache} {
+			mygo.App.SetPath(name, "")
+		}
+	})
+	for name, want := range map[mygo.PathName]string{
+		mygo.PathUserData: d.Data,
+		mygo.PathLogs:     filepath.Join(d.Data, "logs"),
+		mygo.PathCache:    filepath.Join(d.Data, "cache"),
+	} {
+		if got, err := mygo.App.Path(name); err != nil || got != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	f := &fakeHost{}
+	holder := &app.Holder{}
+	h := f.host(t, d, holder)
+	h.logDir = nativeHost().logDir
+	startup(context.Background(), h, holder)
+
+	logged, err := os.ReadFile(filepath.Join(d.Data, "logs", "ccviewer.log"))
+	if err != nil || !strings.Contains(string(logged), "unknown_key") {
+		t.Errorf("log = %q, %v", logged, err)
+	}
+}
+
+func TestIsolatePathsKeepsDefaults(t *testing.T) {
+	for _, value := range []string{"", "  ", filepath.Join("relative", "data")} {
+		isolatePaths(func(string) string { return value }, func(name mygo.PathName, path string) {
+			t.Errorf("CCV_DATA_DIR=%q moved %s to %q", value, name, path)
+		})
+	}
+}
+
+// dataDirHost is a host whose data directory is dir, with the database and the
+// artifacts inside it.
+func dataDirHost(t *testing.T, d testenv.Dirs, dir string, env map[string]string) host {
+	t.Helper()
+	h := (&fakeHost{}).host(t, d, &app.Holder{})
+	h.getenv = func(name string) string {
+		if value, ok := env[name]; ok {
+			return value
+		}
+		switch name {
+		case "CCV_DATA_DIR":
+			return dir
+		case "CC_VIEWER_DB", "CC_ARTIFACTS_DIR":
+			return ""
+		}
+		return os.Getenv(name)
+	}
+	return h
+}
+
+func mustPrepare(t *testing.T, h host) *app.Deps {
+	t.Helper()
+	deps, err := prepare(context.Background(), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := &app.Holder{}
+	holder.Publish(deps)
+	t.Cleanup(func() { shutdown(holder) })
+	return deps
+}
+
+func wantInUse(t *testing.T, h host, what string) {
+	t.Helper()
+	deps, err := prepare(context.Background(), h)
+	if err == nil {
+		deps.Store.Close()
+		deps.Locks.Close()
+		t.Fatalf("a shared %s was accepted", what)
+	}
+	if !strings.Contains(err.Error(), what) || !strings.Contains(err.Error(), "in use by another CC Viewer") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestPrepareLocksTheDataDir(t *testing.T) {
+	d := testenv.Isolate(t)
+	h := dataDirHost(t, d, d.Data, nil)
+	first := mustPrepare(t, h)
+
+	// Staging of a running instance must survive a second one.
+	importing := filepath.Join(first.Config.ArtifactsDir, "staging", "half", "index.html")
+	write(t, importing, "x")
+	wantInUse(t, h, "data directory")
+	if _, err := os.Stat(importing); err != nil {
+		t.Error(err)
+	}
+
+	// Released on shutdown; the lock file stays and means nothing.
+	holder := &app.Holder{}
+	holder.Publish(first)
+	shutdown(holder)
+	mustPrepare(t, h)
+}
+
+func TestPrepareTwoDataDirs(t *testing.T) {
+	d := testenv.Isolate(t)
+	mustPrepare(t, dataDirHost(t, d, d.Data, nil))
+	mustPrepare(t, dataDirHost(t, d, filepath.Join(d.Root, "other"), nil))
+}
+
+// Two data directories must not share a database or artifacts either.
+func TestPrepareLocksSharedLocations(t *testing.T) {
+	d := testenv.Isolate(t)
+	first := mustPrepare(t, dataDirHost(t, d, d.Data, nil))
+	for _, c := range []struct{ name, value, what string }{
+		{"CC_VIEWER_DB", first.Config.DBPath, "database"},
+		{"CC_ARTIFACTS_DIR", first.Config.ArtifactsDir, "artifact directory"},
+	} {
+		other := filepath.Join(d.Root, c.name)
+		wantInUse(t, dataDirHost(t, d, other, map[string]string{c.name: c.value}), c.what)
+		// The failed attempt holds nothing.
+		mustPrepare(t, dataDirHost(t, d, other, nil))
 	}
 }

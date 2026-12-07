@@ -187,7 +187,14 @@ func TestResolveDataDir(t *testing.T) {
 		t.Errorf("with CCV_DATA_DIR: %q, %v, asked the system: %v", got, err, asked)
 	}
 
-	t.Setenv("CCV_DATA_DIR", "")
+	// A relative override is refused, not resolved against the working
+	// directory, and the system is not asked instead.
+	t.Setenv("CCV_DATA_DIR", filepath.Join("relative", "data"))
+	if got, err := ResolveDataDir(os.Getenv, userData); err == nil || asked {
+		t.Errorf("relative CCV_DATA_DIR: %q, %v, asked the system: %v", got, err, asked)
+	}
+
+	t.Setenv("CCV_DATA_DIR", "  ")
 	got, err = ResolveDataDir(os.Getenv, userData)
 	if err != nil || got != filepath.Join(d.Root, "system") {
 		t.Errorf("without CCV_DATA_DIR: %q, %v", got, err)

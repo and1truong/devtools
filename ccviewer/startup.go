@@ -34,7 +34,8 @@ type host struct {
 	userData func() (string, error)
 	logDir   func() (string, error)
 	// singleInstance reports whether this is the only instance; otherwise
-	// the other one has been asked to come forward.
+	// the other one has been asked to come forward. It is one per user,
+	// whatever the data directory.
 	singleInstance func() bool
 	dialog         errorDialog
 	openMainWindow func()
@@ -45,8 +46,11 @@ type host struct {
 // startup runs the sequence and either publishes the dependencies and opens
 // the main window, or reports why it cannot and exits.
 func startup(ctx context.Context, h host, holder *app.Holder) {
-	// 0. Nothing below may run in two processes at once.
-	if !h.singleInstance() {
+	// 0. A second launch of the app brings the first one forward. With an
+	// overridden data directory this is a separate run (sandbox, test), which
+	// must neither hand over to the user's app nor receive its launches. The
+	// locks of prepare keep two processes off the same data either way.
+	if _, overridden, _ := config.DataDirOverride(h.getenv); !overridden && !h.singleInstance() {
 		h.quit()
 		return
 	}
@@ -61,8 +65,8 @@ func startup(ctx context.Context, h host, holder *app.Holder) {
 	h.openMainWindow()
 }
 
-// prepare runs steps 1 to 5.
-func prepare(ctx context.Context, h host) (*app.Deps, error) {
+// prepare runs steps 1 to 5. The caller owns the locks of the result.
+func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 	// 1. Data directory.
 	dataDir, err := config.ResolveDataDir(h.getenv, h.userData)
 	if err != nil {
@@ -71,10 +75,28 @@ func prepare(ctx context.Context, h host) (*app.Deps, error) {
 	if err := config.PrivateDir(dataDir); err != nil {
 		return nil, fmt.Errorf("data directory: %w", err)
 	}
+	locks := &fileLocks{}
+	defer func() {
+		if err != nil {
+			locks.Close()
+		}
+	}()
+	if err := locks.lock(filepath.Join(dataDir, "ccviewer.lock")); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
+	}
 	// 2. Configuration.
 	cfg, err := config.Load(dataDir, h.getenv, h.home)
 	if err != nil {
 		return nil, err
+	}
+	// The database and the artifacts can be outside the data directory
+	// (CC_VIEWER_DB, CC_ARTIFACTS_DIR) and so shared between two of them:
+	// each has its own lock, taken before anything touches it.
+	if err := locks.lock(cfg.DBPath + ".lock"); err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	if err := locks.lock(filepath.Join(cfg.ArtifactsDir, ".lock")); err != nil {
+		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
 	// 3. Database.
 	db, err := store.Open(ctx, cfg.DBPath)
@@ -100,6 +122,7 @@ func prepare(ctx context.Context, h host) (*app.Deps, error) {
 			Model:      cfg.InsightModel,
 			Prompts:    cfg.Prompts,
 		}),
+		Locks: locks,
 	}, nil
 }
 

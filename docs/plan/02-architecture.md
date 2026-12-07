@@ -70,6 +70,10 @@ DB, config, log, dialog, network or subprocess access; no `App.Path` call; no
   practice: windows open after B).
 - `mygo.Protocol.Handle("artifact", h)` where `h` reads its deps from the same pointer and
   answers 503 until ready. This must remain the only `Protocol.Handle` call.
+- When `CCV_DATA_DIR` is set (absolute), `mygo.App.SetPath` moves `PathUserData` (the dir
+  itself), `PathLogs` (`<dir>/logs`) and `PathCache` (`<dir>/cache`): MyGo writes window state
+  there and opens `crash.log` inside `App.Run`, before `WhenReady`. Env reads and `SetPath` do
+  no I/O.
 - `mygo.Intercept` (redaction middleware), `mygo.App.WhenReady(startup)`, then `App.Run()`.
 - In generate mode (`MYGO_GENERATE` set) this is exactly what MyGo needs to write the client,
   and nothing else happens.
@@ -80,8 +84,14 @@ I/O either (they run in `go test` and in generate mode).
 **Phase B — `startup()` from `App.WhenReady`** (it starts a goroutine so the main thread is
 not blocked), in order (spec 01 §1 adapted):
 
-0. `RequestSingleInstanceLock()`; if another instance runs, it is focused and we quit.
-1. Resolve the data dir (`CCV_DATA_DIR` or `mygo.App.Path(mygo.PathUserData)`), then chmod 0700.
+0. Default data dir only: `RequestSingleInstanceLock()`; if another instance runs, it is
+   focused and we quit. MyGo's lock is one per user and app, so a run with `CCV_DATA_DIR`
+   (sandbox, e2e) does not take it: it would hand over to the user's app, or receive its launches.
+1. Resolve the data dir (`CCV_DATA_DIR`, which must be absolute, or
+   `mygo.App.Path(mygo.PathUserData)`), chmod 0700, then take an exclusive lock (`flock`,
+   `LockFileEx` on Windows) on `<data>/ccviewer.lock`; held by another process is fatal. After
+   step 2, likewise `<db>.lock` and `<artifacts>/.lock`, as `CC_VIEWER_DB` and
+   `CC_ARTIFACTS_DIR` can be shared between data dirs. Released after the DB closes.
 2. Load `config.yaml` (strict). Missing file means defaults. Syntax error or unknown key is fatal.
 3. Open the DB (`CC_VIEWER_DB` or `<data>/ccviewer.sqlite`), run migrations. DB `user_version`
    newer than the app is fatal. No downgrade.
@@ -95,6 +105,10 @@ Fatal (phase B only) = log to `mygo.PathLogs` + `mygo.Dialog.Message` (the app i
 this is legal) + `os.Exit(1)`. The redaction helper is applied to every fatal message.
 
 Single instance via `mygo.App.RequestSingleInstanceLock` (Unix domain socket in MyGo, never TCP).
+
+Not moved by `SetPath`: the webview's own storage (localStorage, caches), which the system keys
+by the app's identity (macOS `~/Library/WebKit`; on Windows MyGo uses `%LOCALAPPDATA%`
+directly).
 
 **Other ways `main()` or package code executes, and how each is covered:**
 
