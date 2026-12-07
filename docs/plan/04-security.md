@@ -66,7 +66,12 @@ Fast (every run of the touched packages):
 - `frontend/src/lib/security.test.ts`: R7 scan + CSP meta present and exact.
 - `ccviewer/nolisten_test.go`: R9 static check.
 
-Real webview (named, slow; slice S19, slice S20's TSX run, and the final run only):
+Real webview, early subset (slice S7b, `TestIsolationSpike`): minimal handler, the production
+`ArtifactFrame`, one hostile page, probes P1-P5 and P7-P11, the same canary, positive control
+and post-conditions as below. If it fails the pipeline stops and this design is revised
+before S8 (see `06-slices.md` S7b). It is re-run at S15 and on isolation-touching review fixes.
+
+Real webview, full (named, slow; slice S19, slice S20's TSX run, and the final run only):
 `ccviewer/e2e/isolation_test.go` (tag `e2e`, `CCV_E2E=1`). It builds the app with
 `-tags e2e`, which adds the MyGo automation plugin (Unix socket from `MYGO_AUTOMATION`) and a
 bound `E2ECanary` service whose every method increments a counter written to

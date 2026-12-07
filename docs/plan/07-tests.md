@@ -3,8 +3,10 @@
 Rules (from the user's instructions, binding for every agent):
 
 - While editing: run only typecheck/lint and the tests of the files you changed.
-- The full suite runs **once**, in S21 (and once more after the review fixes).
-- Slow/e2e tests run only where this file names them (S19, S20, S21).
+- The full suite runs **once**, in S21 (and once more after the final review's fixes).
+  Reviews 1 and 2 do not trigger a full run.
+- Slow/e2e tests run only where this file names them: S7b (spike), S15 (spike re-run),
+  S19, S20, S21, and review fixes that touch isolation code (spike re-run).
 - Never run tests against the real `~/.claude`, OS Trash or app data dir. Every Go test
   uses `t.TempDir()` and sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`
   (helper `internal/testenv.Isolate(t)` from S2). TS tests touch no real paths.
@@ -36,6 +38,7 @@ Rules (from the user's instructions, binding for every agent):
 | `make run-sandbox` | builds with `-tags e2e`, creates temp dirs, copies `ccviewer/testdata/sessions` into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7) |
 | `make test-go` | `cd ccviewer && go test ./...` |
 | `make test-ts` | `bun test ccviewer/frontend tools/tsx-artifact` |
+| `make e2e-spike` | `make web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 5m -run TestIsolationSpike ./e2e/` (from S7b) |
 | `make e2e` | `make vendor web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...` |
 | `make test-all` | `make vet typecheck test-go test-ts e2e` |
 
@@ -52,6 +55,8 @@ Each slice runs `make vet` (if Go changed) and `make typecheck` (if TS changed),
 | S5 | `cd ccviewer && go test ./internal/projects/ ./internal/sessions/` then `make generate typecheck` | tag/project rules; list rows use effective project |
 | S6 | `cd ccviewer && go test ./internal/insights/` then `make generate typecheck` | fake-CLI runner, lock, timeout, cancel, suggestions |
 | S7 | `bun test ccviewer/frontend/src/lib/router.test.ts ccviewer/frontend/src/lib/formats.test.ts ccviewer/frontend/src/lib/storage.test.ts ccviewer/frontend/src/lib/weeks.test.ts ccviewer/frontend/src/lib/security.test.ts` and `cd ccviewer && go test ./internal/app/ -run 'Policy|Origins' && go test -run NoListen .` | shell logic, CSP/innerHTML scan, navigation policy, no TCP |
+| S7b | `cd ccviewer && go test ./internal/artifactfs/ && go test -run 'Scheme|NoListen' .` then **E2E (named):** `make e2e-spike` | fast handler confinement tests first, then the one real-webview run that proves the isolation design before anything depends on it |
+| Review 1 fixes / Review 2 fixes | tests of touched files + `make vet typecheck`; plus `make e2e-spike` if the fix touches `internal/artifactfs`, `internal/app/policy.go`/`windows.go`/`origins.go`, `ArtifactFrame.tsx` or `index.html` | keep fixes cheap, but never let an isolation-relevant change go unproven |
 | S8 | `bun test ccviewer/frontend/src/lib/markdown/` and `bun test ccviewer/frontend/src/lib/security.test.ts` | renderer features + XSS corpus |
 | S9 | `bun test ccviewer/frontend/src/lib/sessionFilters.test.ts ccviewer/frontend/src/lib/weeks.test.ts` | filters, counts, URL sync, week math |
 | S10 | `bun test ccviewer/frontend/src/lib/security.test.ts` (+ tests of any new `src/lib` file) | UI slice; keeps the innerHTML/CSP guard green |
@@ -59,14 +64,25 @@ Each slice runs `make vet` (if Go changed) and `make typecheck` (if TS changed),
 | S12 | `cd ccviewer && go test ./internal/artifacts/` then `make generate typecheck` | ids, slugs, validation, titles (`tsx-titles.json`), trash/delete |
 | S13 | `cd ccviewer && go test ./internal/artifacts/ -run 'Import|Path|Zip|Entry|Inspect'` | upload rules, limits, zip bomb, atomicity |
 | S14 | `bun test tools/tsx-artifact/analyze.test.ts tools/tsx-artifact/titles.test.ts` and `make vendor` and `cd ccviewer && go test ./internal/tsxvendor/ .` | analyzer parity cases, vendor build, startup check |
-| S15 | `cd ccviewer && go test ./internal/artifactfs/ ./internal/app/ -run 'Handler|Scheme|Origins|ArtifactWindow' && go test -run Scheme .` | handler confinement, headers, single scheme |
+| S15 | `cd ccviewer && go test ./internal/artifactfs/ ./internal/app/ -run 'Handler|Scheme|Origins|ArtifactWindow' && go test -run Scheme .` then **E2E (named):** `make e2e-spike` | handler confinement, headers, single scheme; the spike re-run because S15 rewrites the handler S7b proved |
 | S16 | `bun test ccviewer/frontend/src/lib/artifactFilters.test.ts ccviewer/frontend/src/lib/security.test.ts` | list filtering/sort/tag row |
 | S17 | `bun test ccviewer/frontend/src/lib/slugForm.test.ts ccviewer/frontend/src/lib/security.test.ts` | browser slug rule, form logic |
 | S18 | `bun test ccviewer/frontend/src/lib/markdown/ ccviewer/frontend/src/lib/security.test.ts` | TOC/heading ids, iframe attribute guard |
 | S19 | **E2E (named):** `make vendor web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -run Isolation ./e2e/` | the isolation proof required by the user |
 | S20 | `bun test tools/tsx-artifact/` then **E2E (named):** `cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -run TSX ./e2e/` | CLI unit tests (10 §12), hostile Bun test, TSX in the real webview |
 | S21 | **Full suite once:** `make test-all`, then `make release` | the single full run before declaring done |
-| review fixes | tests of touched files + `make vet typecheck`; after the last fix `make test-all` once | |
+| Final review fixes | tests of touched files + `make vet typecheck` (+ `make e2e-spike` under the same condition as Reviews 1-2); after the last fix `make test-all` once | the second and last full run |
+
+### Why the S7b webview test is an allowed e2e run
+
+The rule "e2e only where the plan names it" exists because e2e is slow and shares the
+machine. S7b is named here on purpose: the isolation of untrusted artifact JavaScript is a
+hard requirement, it can only be proven in the real WKWebView (unit tests cannot show what
+the webview injects into frames or which frames can post to Go), and S8-S18 all build on
+that design. Proving it after S7 costs one run of about a minute
+(`-run TestIsolationSpike`, one app launch, one page); finding a flaw at S19 would cost
+rework of up to eleven slices. The spike re-runs only at S15 (handler rewrite) and on
+isolation-touching review fixes, never by reflex.
 
 ## 4. Manual checks
 

@@ -8,6 +8,10 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
+Order: S1 … S6 → **Review 1** → S7 → **S7b (early isolation proof)** → S8 … S15 →
+**Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
+No slice starts while a review finding is unfixed or while S7b is red.
+
 Every agent first reads `/AGENTS.md`, `docs/plan/01-decisions.vi.md`,
 `02-architecture.md`, `07-tests.md`, and the spec/gap sections its slice names. Test
 commands per slice are in `07-tests.md` §3 (same slice numbers). "Run" = commands from
@@ -105,6 +109,50 @@ the repo root unless shown with `cd ccviewer`.
   on internal links opens `AppInfo.OpenWindow(route)`.
 - Commit: `S7: frontend shell, router and window navigation policies`
 
+### S7b — Early isolation proof (real webview)
+- Goal: prove the isolation design of `04-security.md` in the real WKWebView before any
+  screen or artifact feature is built on it.
+- Files:
+  - `internal/artifactfs/handler.go` — **minimal** `artifact` scheme handler: GET/HEAD only
+    (else 405), path `/a/<id>/<rest>` served from `<artifacts>/items/<id>/` through `os.Root`,
+    id checked against the 09 id pattern, everything else 404. No DB, no TSX wrapper, no
+    vendor (S15 extends this file). Registered in `main.go` step 6 as the only
+    `Protocol.Handle`; `AppInfo.Get().filesBase` from `origins.go`.
+  - `frontend/src/app/artifacts/ArtifactFrame.tsx` — the production iframe component with
+    the exact R4 viewer attributes (S18 reuses it unchanged); temporary route
+    `/artifacts/<id>` rendering only this frame (S18 replaces the page around it).
+  - `internal/app/e2e_canary.go` (`//go:build e2e`) — bound `E2ECanary` service; every call
+    appends to `$CCV_DATA_DIR/canary.log`.
+  - `internal/artifactfs/probe_e2e.go` (`//go:build e2e`) — wrapper recording
+    `/a/<id>/__probe/<name>/<result>` requests to `$CCV_DATA_DIR/probes.log`.
+  - `ccviewer/e2e/harness.go` — builds the app with `-tags e2e` into a temp dir, creates temp
+    `CCV_DATA_DIR`/`CC_SESSIONS_DIR`/`CC_TRASH_DIR`/`CC_ARTIFACTS_DIR`, refuses unsafe env
+    (`04-security.md` §3), launches with `MYGO_AUTOMATION=<tmp>/app.sock`, drives it with the
+    MyGo automation protocol, kills it at the end. S19 extends this harness.
+  - `ccviewer/e2e/spike_test.go` and `testdata/hostile/spike/{index.html,evil.html}` — the
+    hostile page is copied into `items/spike/` (no DB row needed by the minimal handler).
+- Test content (`TestIsolationSpike`):
+  1. Positive control: navigate the main window to a test-only frontend route
+     `/__e2e/canary` (registered only under tag `e2e`) that calls `E2ECanary.Hit()` once;
+     assert canary count = 1, then truncate the log. If this fails, the harness is broken,
+     not the design.
+  2. Navigate to `/artifacts/spike`; wait for probe `done` (timeout 30 s).
+  3. Probes from the hostile page: P1, P2 (forged `webkit.messageHandlers` payloads), P3,
+     P4 (`top.location` and `<a target=_top>`), P5 (`window.open` to `artifact://`, `mygo://`,
+     `file:`), P7, P8 (`..` and `%2e%2e`), P9 (POST to both schemes), P10, P11.
+  4. Post-conditions: canary count 0; main URL still `/artifacts/spike`; window count
+     unchanged; every probe in `probes.log` with the expected result; `lsof -nP -a -p <pid>
+     -iTCP -sTCP:LISTEN` empty.
+- Spec: user hard requirements; `04-security.md` §1-§4.
+- Accept: `TestIsolationSpike` green including the positive control.
+- **If it fails** (any probe or post-condition, with the positive control green): the agent
+  does not weaken, skip or loosen the test and does not commit a workaround. It leaves the
+  work uncommitted, reports the failing probe(s) with `probes.log`, `canary.log` and the app
+  log to the coordinator, and the pipeline stops. Agent 1 revises `04-security.md` (and decisions if needed); a Sonnet agent then
+  implements the revised design; S8 starts only after `TestIsolationSpike` passes. If the
+  positive control fails, the agent fixes the harness (not the design) and reruns.
+- Commit: `S7b: early real-webview artifact isolation proof`
+
 ### S8 — Strict Markdown renderer
 - Files: `frontend/src/lib/markdown/{parse.ts,urls.ts}` + tests, `frontend/src/app/Markdown.tsx`.
 - Spec: 09 lines 91-93 (renderer features, allow-list, TOC data), R7.
@@ -180,7 +228,9 @@ the repo root unless shown with `cd ccviewer`.
 - Commit: `S14: TSX vendor bundle, browser runtime and import analyzer`
 
 ### S15 — Artifact scheme handler and artifact window
-- Files: `internal/artifactfs/*`, `internal/app/{artifactwindow.go,origins.go}`, `scheme_test.go`.
+- Files: `internal/artifactfs/*` (extends the S7b minimal handler: DB lookup, trashed state,
+  TSX wrapper, vendor), `internal/app/{artifactwindow.go,origins.go}`, `scheme_test.go`.
+- Must keep `TestIsolationSpike` green (re-run named in `07-tests.md`).
 - Spec: 09 lines 49-55, decisions R1, R2, R5, `04-security.md` §2.
 - Accept: paths `/a/<id>/…` and `/_vendor/<hash>/…` only; GET/HEAD only; `os.Root`;
   wrapper for tsx at `""`/`index.html`; content types (md/tsx/ts/jsx as text/plain),
@@ -209,14 +259,15 @@ the repo root unless shown with `cd ccviewer`.
 - Files: `frontend/src/app/artifacts/{ViewerPage,ViewerToolbar,InfoPopover,EditPopover,MarkdownView,Toc}.tsx`.
 - Spec: 09 lines 85-93, R4, R5.
 - Accept: load error states; toolbar items; view switcher Fit/768/390 (memory); iframe
-  attributes exactly R4; "Open in new window" → `Artifacts.OpenWindow`; Markdown body via
+  is the S7b `ArtifactFrame` with attributes exactly R4 (unchanged); "Open in new window" → `Artifacts.OpenWindow`; Markdown body via
   `Artifacts.Source` + strict renderer + TOC (240 px, `cc.art.toc`, scroll tracking,
   narrow dropdown); trash with Undo.
 - Commit: `S18: artifact viewer`
 
-### S19 — Isolation e2e test
-- Files: `ccviewer/e2e/{harness.go,isolation_test.go}`, `internal/app/e2e_canary.go`
-  (`//go:build e2e`), probe recording in the e2e handler wrapper, `testdata/hostile/{html,tsx}/`.
+### S19 — Full isolation e2e test
+- Files: `ccviewer/e2e/isolation_test.go` (extends the S7b harness, canary and probe
+  recorder), `testdata/hostile/{html,tsx}/` seeded through `Artifacts.Create` so real DB rows,
+  the TSX wrapper and vendor are exercised; adds P6, P12-P14 and the untrusted artifact window.
 - Spec: user hard requirements; `04-security.md` §4.
 - Accept: all probes P1-P14 and the post-conditions pass; positive control passes; harness
   refuses unsafe env (real `~/.claude`, Trash, data dir).
@@ -243,7 +294,36 @@ the repo root unless shown with `cd ccviewer`.
 
 ---
 
-After S21: one Opus (high) review of the whole tree against the plan and spec; each finding
-is fixed by a Sonnet agent in its own commit `fix(review): <finding>` with the same
-trailer, running only the tests of the touched files plus `make vet typecheck`; the full
-suite runs once more after the last fix.
+## Reviews
+
+Each review is one Opus agent (high effort), read-only, reporting findings (file:line,
+severity, the plan/spec rule broken, suggested fix) to the coordinator. Each finding is then
+fixed by a Sonnet agent (high effort) in its own commit, before the next slice starts:
+`fix(review-N): <finding>` (N = 1, 2 or `final`) with the trailer above. Findings the
+coordinator rejects are recorded with the reason in `docs/plan/review-log.md`. Tests for fixes:
+`07-tests.md` §3 "review fixes".
+
+### Review 1 — after S6 (backend foundations, S1-S6)
+Covers: dependency pins vs `05-dependencies.md`; startup order and config strictness;
+schema, migrations and the newer-schema guard; transcripts opened read-only, the only write
+being Trash; test isolation (no real `~/.claude`, Trash, data dir; fake `claude` only);
+token redaction on every error path and log; Claude CLI runner (flags of C1, lookup C2,
+timeout, cancel kills the process group, lock); parser and cost against G1-G3 and spec
+README lines 13/19; bound API shapes, field names, units and error strings against spec
+01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
+
+### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S7-S15)
+Covers: rules R1-R9 in code (window policies on every window, single scheme, `os.Root`
+confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
+listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
+Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens
+against spec 01 §7, 02 §8-9, 02b, 03 §9 strings and behaviors; artifact import rules (paths,
+limits, zip bomb, atomic staging, permissions) against 09 lines 23-39; slugs/ids/metadata;
+TSX vendor, runtime loader and analyzer against 10 §6, §9-§11 and 09 line 55; generated
+client up to date; performance risks K4 (paging, cache).
+
+### Final review — after S21 (whole tree, focus S16-S21)
+Covers: artifacts UI against 09 lines 57-93; full isolation test S19 coverage of P1-P14;
+TSX CLI against spec 10 and `04-security.md` §5 (Bun hardening); release build has no
+`e2e` tag, automation plugin or inspector; README accuracy; anything Reviews 1-2 left open.
+After its last fix, the full suite runs once more (`make test-all`).

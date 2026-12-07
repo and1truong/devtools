@@ -10,7 +10,7 @@ Linux later. No web server, no TCP listener, no deployment.
 | `03-gap-decisions.md` | Fills for the parts of the spec missing from the capture (each labelled "gap decision") |
 | `04-security.md` | MyGo trust model as verified in source, artifact isolation rules R1-R9, isolation tests, Bun handling |
 | `05-dependencies.md` | Every third-party dependency, source and reason (approve before S1) |
-| `06-slices.md` | Ordered slices S1-S21, each: goal, files, spec sections, acceptance, commit subject |
+| `06-slices.md` | Ordered slices S1-S7, S7b, S8-S21 (goal, files, spec sections, acceptance, commit subject) and the three Opus reviews |
 | `07-tests.md` | **Tests**: what runs at which step and why, exact command per slice |
 | `08-risks.md` | Risks and mitigations |
 
@@ -24,5 +24,7 @@ open-questions module (resolved in `03-gap-decisions.md` G8).
 Precedence when documents disagree: user instructions > `01-decisions.vi.md` >
 `04-security.md` > `03-gap-decisions.md` > `02-architecture.md` > `06-slices.md` > `docs/spec/`.
 
-Pipeline: S1…S21 by Sonnet (high), one commit each → Opus (high) review → Sonnet fixes,
-one commit per finding → full suite once.
+Pipeline (Sonnet high per slice, one commit each): S1-S6 → Opus (high) Review 1 → Sonnet
+fixes → S7 → S7b early real-webview isolation proof (pipeline stops if red) → S8-S15 →
+Opus Review 2 → Sonnet fixes → S16-S21 (full suite once) → Opus final review → Sonnet
+fixes, one commit per finding → full suite once more.

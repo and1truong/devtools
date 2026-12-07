@@ -70,6 +70,11 @@ Chi tiết và bằng chứng từ mã nguồn MyGo ở `04-security.md`. Tóm t
 6. Frontend có CSP chặt; không có `dangerouslySetInnerHTML`/`innerHTML` và không nghe `message` event (có test tự động kiểm tra).
 7. Handler scheme dùng `os.Root` giới hạn trong `items/<id>/`; không đọc file nào khác.
 8. Có **test e2e** chạy WKWebView thật với artifact độc hại (HTML và TSX) thử 14 đường tấn công; test chứng minh không có lời gọi Go nào, không điều hướng, không mở cửa sổ, không đọc được file ngoài, và tiến trình không có cổng TCP LISTEN.
+9. Chứng minh **sớm**: ngay sau khung giao diện (S7), slice S7b chạy một test WKWebView thật nhỏ (handler `artifact://` tối giản, một trang độc hại, có kiểm chứng dương). Test đỏ thì dừng pipeline và sửa thiết kế trước khi làm tiếp. S19 vẫn là test đầy đủ.
+
+## F. Review giữa chừng
+
+Ngoài review cuối, có hai review của Opus (high): **Review 1** sau S6 (nền backend) và **Review 2** sau S15 (UI, backend artifact, runtime TSX, scheme). Mỗi lỗi tìm được do một agent Sonnet (high) sửa, một commit mỗi lỗi, xong hết mới làm slice tiếp theo. Phạm vi từng review ghi ở `06-slices.md` mục "Reviews".
 
 ## E. Lưu ý cho chú (rủi ro và chỗ spec có thể sai)
 
