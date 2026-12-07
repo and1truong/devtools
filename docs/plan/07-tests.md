@@ -49,7 +49,7 @@ Each slice runs `make vet` (if Go changed) and `make typecheck` (if TS changed),
 | Slice | Exact test command(s) | Why |
 |---|---|---|
 | S1 | `make deps web build && make vet typecheck` | proves toolchain, pins and packaging work before any code |
-| S2 | `cd ccviewer && go test ./internal/config/ ./internal/store/ ./internal/redact/ .` (includes `TestGenerateModeHasNoSideEffects`, which builds and runs the binary in generate mode, about 30 s) then `make generate` | config strictness, migrations/version guard, redaction, startup with fake dialog; proves build-time execution of `main()` touches no real data; `make generate` exercises the Makefile guard |
+| S2 | `cd ccviewer && go test ./internal/config/ ./internal/store/ ./internal/redact/ ./internal/app/ .` (includes `TestGenerateModeHasNoSideEffects`, which builds and runs the binary in generate mode, about 30 s) then `make generate typecheck` | config strictness, migrations/version guard, redaction (incl. the binding middleware in `internal/app`), startup with fake dialog; proves build-time execution of `main()` touches no real data; `make generate` exercises the Makefile guard and writes the first client |
 | S3 | `cd ccviewer && go test ./internal/transcript/` | parser, dedupe, turns, cost, read-only guarantee |
 | S4 | `cd ccviewer && go test ./internal/sessions/ ./internal/app/` then `make generate typecheck` | scan/cache/trash/detail; client regenerated |
 | S5 | `cd ccviewer && go test ./internal/projects/ ./internal/sessions/` then `make generate typecheck` | tag/project rules; list rows use effective project |

@@ -6,6 +6,26 @@ export CGO_ENABLED := 0
 
 .PHONY: deps vet typecheck generate web build test-go test-ts e2e test-all
 
+# `mygo generate` and `mygo build` execute main() in generate mode. main() does
+# no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
+# ccviewer/ with every data location inside a fresh temporary directory, never
+# the real ones, and fails if anything was created in it. rmdir only removes an
+# empty directory: one with files in it stays for inspection. S21's release
+# target uses this too.
+define guarded
+	@guard="$$(mktemp -d)" || exit 1; \
+	echo "$(1) (data locations in $$guard)"; \
+	( cd ccviewer && \
+	  CCV_DATA_DIR="$$guard/data" CC_SESSIONS_DIR="$$guard/sessions" \
+	  CC_TRASH_DIR="$$guard/trash" CC_ARTIFACTS_DIR="$$guard/artifacts" \
+	  CC_VIEWER_DB="$$guard/ccviewer.sqlite" CCV_CONFIG="$$guard/config.yaml" \
+	  $(1) ); status=$$?; \
+	if ! rmdir "$$guard"; then \
+	  echo "error: the app created files in generate mode, see $$guard" >&2; exit 1; \
+	fi; \
+	exit $$status
+endef
+
 deps:
 	bun install --frozen-lockfile && cd ccviewer && go mod download
 
@@ -16,7 +36,7 @@ typecheck:
 	bunx --no-install tsc --noEmit -p tsconfig.json
 
 generate:
-	cd ccviewer && go tool mygo generate
+	$(call guarded,go tool mygo generate)
 
 web:
 	rm -rf ccviewer/frontend/dist
@@ -24,7 +44,7 @@ web:
 	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
 
 build: web generate
-	cd ccviewer && go tool mygo build
+	$(call guarded,go tool mygo build)
 
 test-go:
 	cd ccviewer && go test ./...

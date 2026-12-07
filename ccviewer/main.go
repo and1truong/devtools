@@ -1,24 +1,102 @@
 // Command ccviewer is the CC Viewer desktop app.
+//
+// Startup has two phases (docs/plan/02-architecture.md section 2). `mygo
+// generate` and `mygo build` execute main() to write the TypeScript client, so
+// main(), init() functions and package-level variables do no I/O: they only
+// register. Everything else is startup(), run once the application is ready.
 package main
 
 import (
+	"context"
 	"log"
+	"os"
 
 	"github.com/egoist/mygo"
+
+	"ccviewer/internal/app"
+	"ccviewer/internal/redact"
 )
 
 func main() {
+	// Phase A: registration only.
+	log.SetOutput(redact.Writer(os.Stderr))
+	holder := &app.Holder{}
+
+	mygo.Intercept(app.RedactErrors)
+	mygo.Bind(app.NewAppInfo(holder))
+	// The `artifact` scheme handler is registered here from S7b; it must
+	// stay the only mygo.Protocol.Handle call.
+
+	mygo.App.OnSecondInstance(func([]string, string) { focusMainWindow() })
+	mygo.App.OnQuit(func() { closeStore(holder) })
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "CC Viewer",
-			Width:     1200,
-			Height:    800,
-			MinWidth:  480,
-			MinHeight: 360,
-			URL:       "/",
-		})
+		// Off the main thread, which has to keep running the event loop.
+		go startup(context.Background(), nativeHost(), holder)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// nativeHost is the host of the running application.
+func nativeHost() host {
+	return host{
+		getenv:         os.Getenv,
+		home:           os.UserHomeDir,
+		userData:       func() (string, error) { return mygo.App.Path(mygo.PathUserData) },
+		logDir:         func() (string, error) { return mygo.App.Path(mygo.PathLogs) },
+		singleInstance: mygo.App.RequestSingleInstanceLock,
+		dialog:         nativeDialog{},
+		openMainWindow: openMainWindow,
+		quit:           mygo.App.Quit,
+		exit:           os.Exit,
+	}
+}
+
+type nativeDialog struct{}
+
+func (nativeDialog) ShowError(title, detail string) {
+	_, err := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError, Message: title, Detail: detail})
+	if err != nil {
+		log.Printf("cannot show the error dialog: %v", err)
+	}
+}
+
+// openMainWindow opens the window at "/". The navigation and window-open
+// policies are applied to it from S7.
+func openMainWindow() {
+	mygo.NewWindow(mygo.WindowOptions{
+		Title:     "CC Viewer",
+		Width:     1200,
+		Height:    800,
+		MinWidth:  480,
+		MinHeight: 360,
+		URL:       "/",
+	})
+}
+
+// focusMainWindow brings the oldest window forward, for a second launch. There
+// is none yet while the first instance is still starting.
+func focusMainWindow() {
+	windows := mygo.Windows()
+	if len(windows) == 0 {
+		return
+	}
+	w := windows[0]
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+	mygo.App.Focus()
+}
+
+func closeStore(holder *app.Holder) {
+	deps, err := holder.Get()
+	if err != nil {
+		return // quit before startup finished
+	}
+	if err := deps.Store.Close(); err != nil {
+		log.Printf("closing the database: %v", err)
 	}
 }

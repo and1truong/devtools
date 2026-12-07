@@ -68,3 +68,13 @@ anything else in `go list -m all` is there only because an approved module requi
 - npm: `recharts` has the peer dependency `react-is`; `sucrase` 3.35.1 uses `tinyglobby`
   (not `glob`); `typescript` 7 ships its compiler as a per-platform package
   (`@typescript/typescript-<os>-<arch>`).
+
+## Resolved in S2
+
+- `modernc.org/sqlite` v1.64.0 (latest v1.x), `go.yaml.in/yaml/v3` v3.0.4. SQLite requires
+  `golang.org/x/sys` v0.49.0, which replaces MyGo's v0.48.0.
+- Go module graph only, not required by `go.mod` and not linked into the app:
+  `gopkg.in/check.v1` (test dependency of the YAML module, so it is not literally free of
+  transitive entries), `github.com/google/pprof`, `github.com/hashicorp/golang-lru/v2`,
+  `modernc.org/{cc/v4, ccgo/v4, fileutil, gc/v2, gc/v3, goabi0, opt, sortutil, strutil, token}`
+  (all via SQLite and its C-to-Go tooling).

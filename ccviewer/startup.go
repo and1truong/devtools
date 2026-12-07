@@ -1,0 +1,137 @@
+package main
+
+// Phase B of the startup sequence (docs/plan/02-architecture.md section 2):
+// everything that does I/O, run once the application is ready.
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"ccviewer/internal/app"
+	"ccviewer/internal/config"
+	"ccviewer/internal/redact"
+	"ccviewer/internal/store"
+)
+
+// errorDialog shows the reason the app cannot start.
+type errorDialog interface {
+	ShowError(title, detail string)
+}
+
+// host is what the startup sequence needs from the system, so that tests can
+// run it without an application, a window or the real directories.
+type host struct {
+	getenv func(string) string
+	home   func() (string, error)
+	// userData is the system's data directory for the app.
+	userData func() (string, error)
+	logDir   func() (string, error)
+	// singleInstance reports whether this is the only instance; otherwise
+	// the other one has been asked to come forward.
+	singleInstance func() bool
+	dialog         errorDialog
+	openMainWindow func()
+	quit           func()
+	exit           func(code int)
+}
+
+// startup runs the sequence and either publishes the dependencies and opens
+// the main window, or reports why it cannot and exits.
+func startup(ctx context.Context, h host, holder *app.Holder) {
+	// 0. Nothing below may run in two processes at once.
+	if !h.singleInstance() {
+		h.quit()
+		return
+	}
+	deps, err := prepare(ctx, h)
+	if err != nil {
+		fatal(h, err)
+		return
+	}
+	// 6. Bindings (and, from S7b, the artifact scheme) become live.
+	holder.Publish(deps)
+	// 7.
+	h.openMainWindow()
+}
+
+// prepare runs steps 1 to 5.
+func prepare(ctx context.Context, h host) (*app.Deps, error) {
+	// 1. Data directory.
+	dataDir, err := config.ResolveDataDir(h.getenv, h.userData)
+	if err != nil {
+		return nil, err
+	}
+	if err := config.PrivateDir(dataDir); err != nil {
+		return nil, fmt.Errorf("data directory: %w", err)
+	}
+	// 2. Configuration.
+	cfg, err := config.Load(dataDir, h.getenv, h.home)
+	if err != nil {
+		return nil, err
+	}
+	// 3. Database.
+	db, err := store.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	// 4. Artifact directory.
+	if err := prepareArtifactDir(cfg.ArtifactsDir); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("artifact directory: %w", err)
+	}
+	// 5. The check of the embedded TSX vendor bundle comes here (S14).
+	return &app.Deps{Config: cfg, Store: db}, nil
+}
+
+// prepareArtifactDir creates items/ and an empty staging/ under dir.
+func prepareArtifactDir(dir string) error {
+	staging := filepath.Join(dir, "staging")
+	// Leftovers of an interrupted import. RemoveAll does not follow
+	// symlinks, even when staging is one.
+	if err := os.RemoveAll(staging); err != nil {
+		return err
+	}
+	for _, d := range []string{dir, filepath.Join(dir, "items"), staging} {
+		if err := config.PrivateDir(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fatal logs the reason, shows it in a dialog and exits. Only phase B may use
+// it: dialogs need the running application.
+func fatal(h host, cause error) {
+	msg := redact.String(cause.Error())
+	log.Printf("cannot start: %s", msg)
+	if err := appendLog(h.logDir, "cannot start: "+msg); err != nil {
+		log.Printf("cannot write the log file: %v", err)
+	}
+	h.dialog.ShowError("CC Viewer could not start", msg)
+	h.exit(1)
+}
+
+// appendLog adds a line, already redacted, to ccviewer.log in the log
+// directory.
+func appendLog(logDir func() (string, error), line string) error {
+	dir, err := logDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "ccviewer.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), line)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

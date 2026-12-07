@@ -38,8 +38,12 @@ the repo root unless shown with `cd ccviewer`.
   I/O) and phase B steps 0-4, 6, 7 in `App.WhenReady` (vendor check comes in S14, the
   `artifact` handler in S7b; leave hooks).
 - Files: `internal/config/*`, `internal/store/*` (+ `migrations/001_init.sql`),
-  `internal/redact/*`, `internal/app/deps.go`, `main.go`, `generate_test.go`, `Makefile`
-  (guard env + created-files check on `generate`/`build`/`release`).
+  `internal/redact/*`, `internal/testenv/*`, `internal/app/{deps.go,middleware.go,appinfo.go}`,
+  `main.go`, `startup.go`, `generate_test.go`, `frontend/src/mygo.ts` (generated), `Makefile`
+  (guard env + created-files check on `generate`/`build`; S21's `release` reuses it).
+- `AppInfo.Get()` is bound here with `itemsDir`, `platform`, `version` (S7 adds `filesBase`,
+  S6 or later `claudeAvailable`): MyGo v0.11.1 writes no client for an app that binds nothing
+  (`typescript.go`, `writeClient`), so the generate-mode test needs a real service.
 - Spec: 01 §1-§4 (lines 3-15), decisions A10-A14, B (home/in-memory row), `02-architecture.md` §3.
 - Accept: strict YAML (unknown key at any level → error naming the key); env > yaml >
   default; DB created with schema v1; newer `user_version` → error "database schema N is

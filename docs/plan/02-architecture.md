@@ -124,7 +124,7 @@ data). `HOME` is not changed (Go's build cache and codesign need it).
 | Artifacts | `<data>/artifacts/{items,staging}` | `CC_ARTIFACTS_DIR` |
 | Session trash | OS trash | `CC_TRASH_DIR` / `trash_dir` (directory move, spec behavior) |
 | Config | `<data>/config.yaml` | `CCV_CONFIG` |
-| Claude CLI | auto-detect | `CCV_CLAUDE_PATH` / `claude_path` |
+| Claude CLI | auto-detect | `claude_path` / `CCV_CLAUDE_PATH` (config first: decision C2) |
 | Insight model | `haiku` | `CC_INSIGHT_MODEL` / `insight_model` |
 
 `config.yaml` keys (all optional): `sessions_dir`, `trash_dir`, `insight_model`, `claude_path`,
