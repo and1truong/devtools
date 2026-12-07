@@ -14,6 +14,7 @@ import (
 	"ccviewer/internal/app"
 	"ccviewer/internal/config"
 	"ccviewer/internal/redact"
+	"ccviewer/internal/sessions"
 	"ccviewer/internal/store"
 )
 
@@ -84,7 +85,11 @@ func prepare(ctx context.Context, h host) (*app.Deps, error) {
 		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
 	// 5. The check of the embedded TSX vendor bundle comes here (S14).
-	return &app.Deps{Config: cfg, Store: db}, nil
+	return &app.Deps{
+		Config:   cfg,
+		Store:    db,
+		Sessions: sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir)),
+	}, nil
 }
 
 // prepareArtifactDir creates items/ and an empty staging/ under dir.

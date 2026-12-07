@@ -58,12 +58,12 @@ func columns(t *testing.T, db *sql.DB, table string) []string {
 	return out
 }
 
-func TestCreatesSchemaV1(t *testing.T) {
+func TestCreatesSchema(t *testing.T) {
 	d := testenv.Isolate(t)
 	s := openT(t, d.DB)
 	db := s.DB()
 
-	if v := query[int](t, db, "PRAGMA user_version"); v != 1 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
 		t.Errorf("user_version = %d", v)
 	}
 	if v := query[string](t, db, "PRAGMA journal_mode"); v != "wal" {
@@ -84,7 +84,7 @@ func TestCreatesSchemaV1(t *testing.T) {
 		"insights":        "content created_at kind model session_id src_mod src_size suggest_json suggest_state",
 		"artifacts":       "created_at deleted_at description entry files id kind md_preview_json origin_name size source title updated_at",
 		"artifact_tags":   "artifact_id tag",
-		"summary_cache":   "json mtime_ns parser_version rel_path size",
+		"summary_cache":   "cache_version json mtime_ns rel_path size sub_fp",
 	} {
 		if got := strings.Join(columns(t, db, table), " "); got != want {
 			t.Errorf("%s columns = %q, want %q", table, got, want)
@@ -135,6 +135,38 @@ func TestReopenKeepsData(t *testing.T) {
 	}
 }
 
+func TestUpgradeFromV1KeepsUserData(t *testing.T) {
+	d := testenv.Isolate(t)
+	path := filepath.Join(d.Root, "v1.sqlite")
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(context.Background(), raw, migrations[:1]); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, raw, "INSERT INTO session_meta (id, name) VALUES ('s1', 'kept')")
+	exec(t, raw, "INSERT INTO summary_cache (rel_path, size, mtime_ns, parser_version, json) VALUES ('a.jsonl', 1, 2, 1, '{}')")
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db := openT(t, path).DB()
+	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
+		t.Errorf("user_version = %d", v)
+	}
+	if v := query[string](t, db, "SELECT name FROM session_meta WHERE id = 's1'"); v != "kept" {
+		t.Errorf("name = %q", v)
+	}
+	if n := query[int](t, db, "SELECT count(*) FROM summary_cache"); n != 0 {
+		t.Errorf("cache rows = %d", n)
+	}
+}
+
 func TestNewerSchemaIsRefusedAndUntouched(t *testing.T) {
 	d := testenv.Isolate(t)
 	path := filepath.Join(d.Root, "newer.sqlite")
@@ -157,7 +189,7 @@ func TestNewerSchemaIsRefusedAndUntouched(t *testing.T) {
 	if !errors.As(err, &newer) {
 		t.Fatalf("error = %v", err)
 	}
-	if got, want := err.Error(), "database schema 7 is newer than this app (1)"; got != want {
+	if got, want := err.Error(), "database schema 7 is newer than this app (2)"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
 	}
 	after, err := os.ReadFile(path)
@@ -180,7 +212,7 @@ func TestFailedMigrationChangesNothing(t *testing.T) {
 	if err := migrate(context.Background(), db, broken); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
-	if v := query[int](t, db, "PRAGMA user_version"); v != 1 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
 		t.Errorf("user_version = %d", v)
 	}
 	if n := query[int](t, db, "SELECT count(*) FROM sqlite_master WHERE name = 'half'"); n != 0 {

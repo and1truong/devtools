@@ -10,14 +10,16 @@ import (
 	"sync/atomic"
 
 	"ccviewer/internal/config"
+	"ccviewer/internal/sessions"
 	"ccviewer/internal/store"
 )
 
 // Deps is what the startup sequence prepares for the services. It does not
 // change once published.
 type Deps struct {
-	Config config.Config
-	Store  *store.Store
+	Config   config.Config
+	Store    *store.Store
+	Sessions *sessions.Service
 }
 
 // Holder hands Deps from the startup sequence to the services. Its zero value

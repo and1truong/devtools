@@ -1,9 +1,12 @@
 package transcript
 
 import (
+	"bytes"
+	"crypto/sha256"
 	_ "embed" // the price table
 	"encoding/json"
-	"strings"
+	"fmt"
+	"regexp"
 	"sync"
 )
 
@@ -37,7 +40,7 @@ type rates struct {
 }
 
 type modelPrice struct {
-	Prefix string `json:"prefix"`
+	ID string `json:"id"`
 	rates
 	// Long applies to a message whose prompt (input and cache tokens) is
 	// longer than Above.
@@ -52,10 +55,13 @@ type priceTable struct {
 	CacheWrite5m float64      `json:"cacheWrite5m"`
 	CacheWrite1h float64      `json:"cacheWrite1h"`
 	Models       []modelPrice `json:"models"`
+
+	byID map[string]*modelPrice
 }
 
 // The price table is data: update prices.json when prices change
-// (docs/plan/03-gap-decisions.md G2), and raise ParserVersion with it.
+// (docs/plan/03-gap-decisions.md G2). Cached summaries notice by themselves:
+// CacheVersion includes a hash of the table.
 //
 //go:embed prices.json
 var pricesJSON []byte
@@ -65,20 +71,36 @@ var prices = sync.OnceValue(func() priceTable {
 	if err := json.Unmarshal(pricesJSON, &t); err != nil {
 		panic("prices.json: " + err.Error())
 	}
+	t.byID = make(map[string]*modelPrice, len(t.Models))
+	for i := range t.Models {
+		t.byID[t.Models[i].ID] = &t.Models[i]
+	}
 	return t
 })
 
-// Price returns the cost in USD of one message's usage. The model is matched by
-// the longest prefix in the table; known is false, and the cost 0, when none
-// matches.
+// PriceData returns a copy of the embedded price table.
+func PriceData() []byte { return bytes.Clone(pricesJSON) }
+
+// CacheVersion identifies what a cached summary was computed with: the parser
+// and the price table, given as the content of prices.json.
+func CacheVersion(priceData []byte) string {
+	sum := sha256.Sum256(priceData)
+	return fmt.Sprintf("%d/%x", ParserVersion, sum[:6])
+}
+
+// modelName splits off what may follow a model id in a transcript: the date of
+// a snapshot and a variant in brackets, as in "[1m]".
+var modelName = regexp.MustCompile(`^(.*?)(-\d{8})?(\[[^\]]*\])?$`)
+
+// Price returns the cost in USD of one message's usage. The model has to be an
+// id of the table, optionally followed by a snapshot date and a variant; known
+// is false, and the cost 0, for any other, so that a new model is never priced
+// as its neighbour.
 func Price(model string, u Usage) (cost float64, known bool) {
 	table := prices()
 	var found *modelPrice
-	for i := range table.Models {
-		p := &table.Models[i]
-		if strings.HasPrefix(model, p.Prefix) && (found == nil || len(p.Prefix) > len(found.Prefix)) {
-			found = p
-		}
+	if m := modelName.FindStringSubmatch(model); m != nil {
+		found = table.byID[m[1]]
 	}
 	if found == nil {
 		return 0, false

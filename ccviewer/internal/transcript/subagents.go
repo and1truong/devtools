@@ -60,7 +60,7 @@ type Costs struct {
 	Sub      float64 `json:"sub"`
 	Recorded float64 `json:"recorded"`
 	// List is the figure of the session list and of the overview: the higher
-	// of Main and Recorded. Sub-agents are not added to it.
+	// of Main+Sub and Recorded. Sub is a part of it, never an addition.
 	List         float64 `json:"list"`
 	UnknownPrice bool    `json:"unknownPrice"`
 }
@@ -138,7 +138,6 @@ func (s *Session) link() {
 		byAgent[a.AgentID] = a
 	}
 	attach := func(parentID string, t *Transcript) {
-		calls := map[string]*Block{}
 		for i := range t.Entries {
 			m := t.Entries[i].Message
 			if m == nil {
@@ -146,17 +145,14 @@ func (s *Session) link() {
 			}
 			for j := range m.Blocks {
 				x := &m.Blocks[j]
-				switch x.Type {
-				case BlockToolUse:
-					calls[x.ToolUseID] = x
-				case BlockToolResult:
+				if x.Type == BlockToolResult {
 					a := byAgent[x.AgentID]
 					if a == nil || a.ToolUseID != "" || a.AgentID == parentID || x.ToolUseID == "" || s.byToolUse[x.ToolUseID] != nil {
 						continue
 					}
 					a.ToolUseID, a.ParentID = x.ToolUseID, parentID
 					s.byToolUse[x.ToolUseID] = a
-					if call := calls[x.ToolUseID]; call != nil {
+					if call := t.Call(x.ToolUseID); call != nil {
 						var input struct {
 							Type        string `json:"subagent_type"`
 							Description string `json:"description"`
@@ -204,7 +200,7 @@ func (s *Session) price() {
 	s.Costs.Main = main
 	s.Costs.UnknownPrice = s.Costs.UnknownPrice || unknown
 	s.Costs.Recorded = s.Main.RecordedCost
-	s.Costs.List = max(s.Costs.Main, s.Costs.Recorded)
+	s.Costs.List = max(s.Costs.Main+s.Costs.Sub, s.Costs.Recorded)
 }
 
 func cost(entries []Entry) (sum float64, unknown bool) {

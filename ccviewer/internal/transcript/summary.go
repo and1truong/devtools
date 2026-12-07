@@ -9,6 +9,15 @@ import (
 // titleRunes is the longest title taken from a message.
 const titleRunes = 120
 
+// eventOrphanResult is the event counted for a tool result that no call of the
+// transcript asked for.
+const eventOrphanResult = "orphan tool result"
+
+// InsightMarker is the first line of every prompt the app sends for an insight.
+// A session starting with it is one of the app's own runs, not the user's
+// (docs/plan/03-gap-decisions.md G6).
+const InsightMarker = "<!-- ccviewer-insight -->"
+
 // Summary is what the transcript contributes to a session list row
 // (docs/plan/03-gap-decisions.md G4).
 type Summary struct {
@@ -16,11 +25,14 @@ type Summary struct {
 	Title string `json:"title"`
 	// FirstPrompt is the first line of the first user message. The app's own
 	// insight runs are recognized by it.
-	FirstPrompt  string  `json:"firstPrompt"`
-	Cwd          string  `json:"cwd"`
-	Model        string  `json:"model"`
-	Msgs         int     `json:"msgs"`
+	FirstPrompt string `json:"firstPrompt"`
+	Cwd         string `json:"cwd"`
+	Model       string `json:"model"`
+	Msgs        int    `json:"msgs"`
+	// Cost is the list figure; CostSub is the part of the computed cost that
+	// the sub-agents account for.
 	Cost         float64 `json:"cost"`
+	CostSub      float64 `json:"costSub"`
 	UnknownPrice bool    `json:"unknownPrice"`
 	// Times are in Unix milliseconds. Started is 0 without timestamps, where
 	// LastActive is the file's modification time.
@@ -42,6 +54,7 @@ func (s *Session) Summary() Summary {
 		Cwd:          s.Main.Cwd,
 		Msgs:         stats.Messages,
 		Cost:         s.Costs.List,
+		CostSub:      s.Costs.Sub,
 		UnknownPrice: s.Costs.UnknownPrice,
 		Started:      stats.Started,
 		LastActive:   stats.LastActive,
@@ -155,6 +168,9 @@ func (t *Transcript) Stats() Stats {
 			case BlockToolResult:
 				if x.IsError {
 					s.ToolErrors++
+				}
+				if t.calls[x.ToolUseID] == nil {
+					events[eventOrphanResult]++
 				}
 			case BlockThinking:
 				s.ThinkingBlocks++

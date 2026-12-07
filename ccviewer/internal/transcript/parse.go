@@ -22,7 +22,7 @@ import (
 
 // ParserVersion changes whenever the same file would give a different result,
 // so that cached summaries are rebuilt.
-const ParserVersion = 1
+const ParserVersion = 2
 
 // maxLineBytes is the longest line that is parsed; a longer one is skipped and
 // counted as bad.
@@ -46,6 +46,11 @@ type Transcript struct {
 	BadLines int
 	// LineEvents counts the lines that are events without being entries.
 	LineEvents map[string]int
+
+	// calls and results hold the tool_use and tool_result blocks by tool use
+	// id. A result is not always next to its call.
+	calls   map[string]*Block
+	results map[string]*Block
 }
 
 // rawLine holds the fields that are read from a line, whatever its type.

@@ -4,6 +4,86 @@ import { bind } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface Block {
+  type: string;
+  text?: string;
+  toolUseId?: string;
+  name?: string;
+  hint?: string;
+  input?: unknown;
+  result?: ToolResult;
+  subagent?: SubagentInfo;
+}
+
+export interface Compaction {
+  summary?: string;
+  trigger?: string;
+  preTokens?: number;
+  postTokens?: number;
+}
+
+export interface Count {
+  name: string;
+  count: number;
+}
+
+export interface Detail {
+  file: string;
+  id: string;
+  name: string;
+  title: string;
+  cwd: string;
+  project: string;
+  projectDerived: boolean;
+  projectKnown: boolean;
+  tags: string[];
+  model: string;
+  msgs: number;
+  cost: number;
+  costSub: number;
+  unknownPrice: boolean;
+  started: number;
+  lastActive: number;
+  fileMod: number;
+  size: number;
+  subagents: number;
+  tldr: string;
+  summaryStale: boolean;
+  hasSummary: boolean;
+  suggestionPending: boolean;
+  startCwd: string;
+  branch: string;
+  stats: Stats;
+  entryCount: number;
+  turns: Turn[];
+  userMessages: MessageRef[];
+  unlinked: SubagentInfo[];
+  badLines: number;
+  unreadableSubagents: number;
+}
+
+export interface EntriesResult {
+  from: number;
+  total: number;
+  entries: Entry[];
+}
+
+export interface Entry {
+  index: number;
+  type: EntryType;
+  id: string;
+  parentId: string;
+  time: number;
+  endTime: number;
+  inline: boolean;
+  message?: Message;
+  modelChange?: ModelChange;
+  compaction?: Compaction;
+  notification?: Notification;
+}
+
+export type EntryType = string;
+
 /** Info is what AppInfo.Get returns. */
 export interface Info {
   /** ItemsDir is the folder holding one subfolder per artifact. */
@@ -16,10 +96,186 @@ export interface Info {
   version: string;
 }
 
+export interface ListResult {
+  sessions: Row[];
+  now: number;
+}
+
+export interface Message {
+  role: Role;
+  blocks: Block[];
+  model: string;
+  effort: string;
+  stopReason: string;
+  usage?: Usage;
+  cost: number;
+  unknownPrice: boolean;
+  apiError: boolean;
+}
+
+export interface MessagePage {
+  sessionId: string;
+  name: string;
+  title: string;
+  found: boolean;
+  position: number;
+  total: number;
+  entry?: Entry;
+  previous?: MessageRef;
+  next?: MessageRef;
+  nav: MessageRef[];
+  userMessages: MessageRef[];
+}
+
+export interface MessageRef {
+  id: string;
+  role: Role;
+  time: number;
+  preview: string;
+}
+
+export interface ModelChange {
+  from: string;
+  to: string;
+}
+
+export interface ModelStats {
+  name: string;
+  switches: number;
+  messages: number;
+  usage: Usage;
+  cost: number;
+}
+
+export interface Notification {
+  kind: string;
+  level?: string;
+  text?: string;
+  durationMs?: number;
+}
+
+export type Role = string;
+
+export interface Row {
+  file: string;
+  id: string;
+  name: string;
+  title: string;
+  cwd: string;
+  project: string;
+  projectDerived: boolean;
+  projectKnown: boolean;
+  tags: string[];
+  model: string;
+  msgs: number;
+  cost: number;
+  costSub: number;
+  unknownPrice: boolean;
+  started: number;
+  lastActive: number;
+  fileMod: number;
+  size: number;
+  subagents: number;
+  tldr: string;
+  summaryStale: boolean;
+  hasSummary: boolean;
+  suggestionPending: boolean;
+}
+
+export interface Stats {
+  messages: number;
+  toolCalls: number;
+  toolErrors: number;
+  failedRequests: number;
+  thinkingBlocks: number;
+  started: number;
+  lastActive: number;
+  activeMs: number;
+  wallMs: number;
+  usage: Usage;
+  tools: Count[];
+  models: ModelStats[];
+  efforts: Count[];
+  stopReasons: Count[];
+  events: Count[];
+}
+
+export interface SubagentInfo {
+  agentId: string;
+  toolUseId: string;
+  agentType: string;
+  description: string;
+  cost: number;
+  unknownPrice: boolean;
+}
+
+export interface SubagentResult {
+  subagent: SubagentInfo;
+  entries: Entry[];
+  turns: Turn[];
+}
+
+export interface ToolResult {
+  isError: boolean;
+  text: string;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+}
+
+export interface Turn {
+  user: number;
+  first: number;
+  last: number;
+  start: number;
+  end: number;
+  durationMs: number;
+  usage: Usage;
+  cost: number;
+  subagentCost: number;
+  unknownPrice?: boolean;
+  hot: boolean;
+}
+
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cacheWrite5m?: number;
+  cacheWrite1h?: number;
+}
+
 // ---- Services ----
 
 /** AppInfo describes the running app to its pages. */
 export const AppInfo = {
   /** Get returns facts about this run of the app. */
   get: bind<[], Info>("AppInfo.Get", () => []),
+} as const;
+
+/**
+ * Sessions gives the pages the session list and the sessions in it. A file is
+ * the path of a transcript relative to the sessions root.
+ */
+export const Sessions = {
+  /** Detail returns a session without its entries. */
+  detail: bind<[string], Detail>("Sessions.Detail", (file: string) => [file]),
+  /** Entries returns up to count entries, 200 at most, from the index from. */
+  entries: bind<[string, number, number], EntriesResult>("Sessions.Entries", (file: string, from: number, count: number) => [file, from, count]),
+  /** List scans the sessions and returns them, the last active first. */
+  list: bind<[], ListResult>("Sessions.List", () => []),
+  /** Message returns one message with its place in the session. */
+  message: bind<[string, string], MessagePage>("Sessions.Message", (file: string, messageID: string) => [file, messageID]),
+  /** Rename sets the name of the session with the id; "" clears it. */
+  rename: bind<[string, string], void>("Sessions.Rename", (id: string, name: string) => [id, name]),
+  /**
+   * Subagent returns the conversation of the sub-agent a tool call ran. For an
+   * unlinked sub-agent the id is its agent id.
+   */
+  subagent: bind<[string, string], SubagentResult>("Sessions.Subagent", (file: string, toolUseID: string) => [file, toolUseID]),
+  /** ToolResult returns the whole result of a tool call. */
+  toolResult: bind<[string, string], ToolResult>("Sessions.ToolResult", (file: string, toolUseID: string) => [file, toolUseID]),
+  /** Trash moves the session file to the Trash. */
+  trash: bind<[string], void>("Sessions.Trash", (file: string) => [file]),
 } as const;

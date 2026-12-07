@@ -1,6 +1,9 @@
 package transcript
 
-import "testing"
+import (
+	"regexp"
+	"testing"
+)
 
 func TestPriceTable(t *testing.T) {
 	// A million tokens of input, output and cache reads each, per model
@@ -21,6 +24,8 @@ func TestPriceTable(t *testing.T) {
 		{"claude-opus-4-8", 5, 25, 0.50},
 		{"claude-opus-4-7", 5, 25, 0.50},
 		{"claude-opus-4-6", 5, 25, 0.50},
+		{"claude-opus-4-6[1m]", 5, 25, 0.50},
+		{"claude-sonnet-5-5-20260901[1m]", 2, 10, 0.10},
 		{"claude-sonnet-5-5", 2, 10, 0.10},
 		{"claude-sonnet-5", 2, 10, 0.20},
 		{"claude-sonnet-4-6", 3, 15, 0.30},
@@ -36,7 +41,12 @@ func TestPriceTable(t *testing.T) {
 			}
 		}
 	}
-	for _, model := range []string{"", "claude", "claude-opus-3", "gpt-x", syntheticModel} {
+	// A model is priced only under its own id: never as a neighbour.
+	for _, model := range []string{
+		"", "claude", "claude-opus-3", "gpt-x", syntheticModel,
+		"claude-opus-5-7", "claude-sonnet-5-5-x", "claude-sonnet-5-5-2026090",
+		"claude-sonnet-5-5[1m]-x", "xclaude-sonnet-5-5",
+	} {
 		if got, known := Price(model, Usage{Input: 1e6}); known || got != 0 {
 			t.Errorf("%q = %v, known %v", model, got, known)
 		}
@@ -112,5 +122,20 @@ func TestIdleGapIsNotActive(t *testing.T) {
 	active, wall := activity(at(1000, 1000+gap, 1000+2*gap-1, 0, 500))
 	if active != 500+gap-1 || wall != 2*gap+499 {
 		t.Errorf("active %d, wall %d", active, wall)
+	}
+}
+
+func TestCacheVersion(t *testing.T) {
+	data := PriceData()
+	version := CacheVersion(data)
+	if !regexp.MustCompile(`^\d+/[0-9a-f]{12}$`).MatchString(version) || version != CacheVersion(PriceData()) {
+		t.Errorf("version = %q", version)
+	}
+	data[0] = ' '
+	if CacheVersion(data) == version {
+		t.Error("other prices have the same version")
+	}
+	if PriceData()[0] != '{' {
+		t.Error("the embedded table was changed through its copy")
 	}
 }

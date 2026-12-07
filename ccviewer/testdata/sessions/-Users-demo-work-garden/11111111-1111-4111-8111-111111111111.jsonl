@@ -25,6 +25,6 @@
 {"type":"custom-title","customTitle":"Herb watering","sessionId":"11111111-1111-4111-8111-111111111111"}
 {"type":"ai-title","aiTitle":"Watering plan","sessionId":"11111111-1111-4111-8111-111111111111"}
 {"type":"cost-state","totalCostUSD":0.01,"sessionId":"11111111-1111-4111-8111-111111111111"}
-{"type":"cost-state","totalCostUSD":0.05,"sessionId":"11111111-1111-4111-8111-111111111111"}
+{"type":"cost-state","totalCostUSD":1.302,"sessionId":"11111111-1111-4111-8111-111111111111"}
 {"type":"user","uuid":"a-u3","timestamp":"2026-03-02T10:22:00.000Z","origin":{"kind":"human"},"message":{"role":"user","content":"Thanks."}}
 {"type":"assistant","uuid":"a-a6","parentUuid":"a-u3","timestamp":"2026-03-02T10:22:05.000Z","isApiErrorMessage":true,"message":{"id":"msg_6","role":"assistant","model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: overloaded"}],"usage":{"input_tokens":0,"output_tokens":0}}}

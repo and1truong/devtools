@@ -18,6 +18,7 @@ import (
 const (
 	gardenID = "11111111-1111-4111-8111-111111111111"
 	seedsID  = "22222222-2222-4222-8222-222222222222"
+	queuedID = "33333333-3333-4333-8333-333333333333"
 	project  = "-Users-demo-work-garden"
 )
 
@@ -178,10 +179,10 @@ func TestStats(t *testing.T) {
 func TestSummary(t *testing.T) {
 	s := load(t, gardenID)
 	got := s.Summary()
-	if !near(got.Cost, 0.6) {
-		t.Errorf("cost = %v, want 0.6", got.Cost)
+	if !near(got.Cost, 1.302) || !near(got.CostSub, 0.702) {
+		t.Errorf("cost = %v (sub %v), want 1.302 (0.702)", got.Cost, got.CostSub)
 	}
-	got.Cost = 0
+	got.Cost, got.CostSub = 0, 0
 	if got.Size == 0 || got.FileMod == 0 {
 		t.Errorf("file state = %d %d", got.Size, got.FileMod)
 	}
@@ -230,11 +231,84 @@ func TestSubagentsAndCosts(t *testing.T) {
 	if !near(linked.Cost, 0.5) || !near(linked.TotalCost, 0.7) || !near(nested.TotalCost, 0.2) || !near(unlinked[0].Cost, 0.002) {
 		t.Errorf("costs: linked %v/%v, nested %v, unlinked %v", linked.Cost, linked.TotalCost, nested.TotalCost, unlinked[0].Cost)
 	}
-	// The list figure leaves the sub-agents out, and takes the computed cost
-	// over a lower recorded one.
+	// The recorded figure carries the sub-agents; they are not added twice.
 	c := s.Costs
-	if !near(c.Main, 0.6) || !near(c.Sub, 0.702) || !near(c.Recorded, 0.05) || !near(c.List, 0.6) || c.UnknownPrice {
+	if !near(c.Main, 0.6) || !near(c.Sub, 0.702) || !near(c.Recorded, 1.302) || !near(c.List, 1.302) || c.UnknownPrice {
 		t.Errorf("costs = %+v", c)
+	}
+}
+
+// Without a recorded figure, or with a lower one, the list figure is what the
+// session and its sub-agents add up to.
+func TestListCostAddsSubagents(t *testing.T) {
+	reply := func(uuid string) string {
+		return `{"type":"assistant","uuid":"` + uuid + `","message":{"id":"` + uuid + `","model":"claude-sonnet-5-5","content":[],"usage":{"output_tokens":100000}}}`
+	}
+	for name, recorded := range map[string]string{
+		"no cost-state": "",
+		"lower":         `{"type":"cost-state","totalCostUSD":0.5}`,
+	} {
+		dir := testenv.Isolate(t).Sessions
+		write(t, filepath.Join(dir, "one.jsonl"), reply("main"), recorded)
+		write(t, filepath.Join(dir, "one", "subagents", "agent-a.jsonl"), reply("sub"))
+		s, err := Load(filepath.Join(dir, "one.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Summary(); !near(got.Cost, 2) || !near(got.CostSub, 1) || !near(s.Costs.Main, 1) {
+			t.Errorf("%s: %+v", name, s.Costs)
+		}
+	}
+}
+
+// A message typed while a tool runs puts the result after the turn that made
+// the call.
+func TestResultsArePairedByID(t *testing.T) {
+	s := load(t, queuedID)
+	entries := s.Main.Entries
+	want := []string{
+		"user", "assistant", "user", "tool-result", "assistant", "tool-result",
+		"note:api_error", "note:stop_hook_summary", "note:informational",
+	}
+	if got := outline(entries); !slices.Equal(got, want) {
+		t.Fatalf("entries\n got %v\nwant %v", got, want)
+	}
+	turns := s.Turns(s.Main)
+	if len(turns) != 2 || turns[0].First != 1 || turns[0].Last != 1 || turns[1].User != 2 {
+		t.Fatalf("turns = %+v", turns)
+	}
+	if call, result := s.Main.Call("toolu_slow"), s.Main.Result("toolu_slow"); call == nil || call.Name != "Bash" ||
+		result == nil || result.Text != "3 of 4 ran" || result.Stdout != "3 of 4 ran" {
+		t.Errorf("call %+v, result %+v", call, result)
+	}
+	if s.Main.Call("toolu_lost") == nil || s.Main.Result("toolu_lost") != nil {
+		t.Error("a call without a result")
+	}
+	events := s.Main.Stats().Events
+	if !slices.Contains(events, Count{"orphan tool result", 1}) {
+		t.Errorf("events = %v", events)
+	}
+}
+
+func TestInline(t *testing.T) {
+	for id, want := range map[string]map[string]bool{
+		queuedID: {
+			"user": true, "assistant": true, "tool-result": false,
+			"note:api_error": true, "note:stop_hook_summary": false, "note:informational": false,
+		},
+		gardenID: {
+			"system-prompt": false, "user": true, "assistant": true, "tool-result": false,
+			"model_change": true, "compaction": true, "note:turn_duration": false,
+			// A warning shows whatever its kind.
+			"note:informational": true, "note:meta": false, "note:task_notification": false,
+		},
+	} {
+		entries := load(t, id).Main.Entries
+		for i, name := range outline(entries) {
+			if entries[i].Inline != want[name] {
+				t.Errorf("%s: entry %d (%s) inline = %v", id[:1], i, name, entries[i].Inline)
+			}
+		}
 	}
 }
 
@@ -522,5 +596,24 @@ func TestParseIgnoresTrailingCarriageReturns(t *testing.T) {
 	}
 	if got.AITitle != "CRLF" || got.BadLines != 0 {
 		t.Errorf("title %q, bad %d", got.AITitle, got.BadLines)
+	}
+}
+
+func TestHint(t *testing.T) {
+	long := strings.Repeat("é", 130)
+	for input, want := range map[string]string{
+		`{"description":"List beds","command":"  ls beds\nrm nothing"}`: "ls beds",
+		`{"path":"/a","pattern":"mint"}`:                                "mint",
+		`{"prompt":"long text","description":"Check soil"}`:             "Check soil",
+		`{"command":"","file_path":"/a/b"}`:                             "/a/b",
+		`{"file_path":7}`:                                               "",
+		`{"other":"x"}`:                                                 "",
+		`[1]`:                                                           "",
+		``:                                                              "",
+		`{"query":"` + long + `"}`:                                      strings.Repeat("é", 120),
+	} {
+		if got := Hint([]byte(input)); got != want {
+			t.Errorf("%s = %q, want %q", input, got, want)
+		}
 	}
 }

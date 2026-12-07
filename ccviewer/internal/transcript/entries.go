@@ -69,6 +69,11 @@ type Entry struct {
 	// last line of an assistant message.
 	Time    int64 `json:"time,omitempty"`
 	EndTime int64 `json:"endTime,omitempty"`
+	// Inline marks what the conversation shows by default
+	// (docs/plan/03-gap-decisions.md G5): user and assistant messages, model
+	// changes, compactions, API errors, and notifications of level warning or
+	// error.
+	Inline bool `json:"inline"`
 
 	Message      *Message      `json:"message,omitempty"`
 	ModelChange  *ModelChange  `json:"modelChange,omitempty"`
@@ -80,6 +85,17 @@ type Entry struct {
 func (e *Entry) end() int64 { return max(e.Time, e.EndTime) }
 
 func (e *Entry) isRole(r Role) bool { return e.Message != nil && e.Message.Role == r }
+
+func (e *Entry) inline() bool {
+	switch e.Type {
+	case EntryMessage:
+		return e.isRole(RoleUser) || e.isRole(RoleAssistant)
+	case EntryNotification:
+		n := e.Notification
+		return n.Kind == "api_error" || n.Level == "warning" || n.Level == "error"
+	}
+	return true
+}
 
 // Message is a message entry. The fields after Blocks are those of an
 // assistant message.
@@ -617,9 +633,13 @@ func (b *builder) attachment(e Entry, l *rawLine) {
 	}
 }
 
-// finish prices the assistant messages, whose usage is final only now.
+// finish does what needs the entries to be complete: it marks the inline ones,
+// pairs tool calls with their results and prices the assistant messages, whose
+// usage is final only now.
 func (b *builder) finish() *Transcript {
+	b.t.pair()
 	for i := range b.t.Entries {
+		b.t.Entries[i].Inline = b.t.Entries[i].inline()
 		m := b.t.Entries[i].Message
 		if m == nil || m.Usage == nil || m.Model == syntheticModel {
 			continue
