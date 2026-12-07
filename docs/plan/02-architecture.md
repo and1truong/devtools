@@ -92,7 +92,8 @@ not blocked), in order (spec 01 §1 adapted):
    `LockFileEx` on Windows) on `<data>/ccviewer.lock`; held by another process is fatal. After
    step 2, likewise `<db>.lock` and `<artifacts>/.lock`, as `CC_VIEWER_DB` and
    `CC_ARTIFACTS_DIR` can be shared between data dirs. Released after the DB closes.
-2. Load `config.yaml` (strict). Missing file means defaults. Syntax error or unknown key is fatal.
+2. Load `config.yaml` (strict). Missing file means defaults. Syntax error, unknown key or a
+   relative path (§3.1) is fatal.
 3. Open the DB (`CC_VIEWER_DB` or `<data>/ccviewer.sqlite`), run migrations. DB `user_version`
    newer than the app is fatal. No downgrade.
 4. Prepare the artifact dir (`CC_ARTIFACTS_DIR` or `<data>/artifacts`): create `items/` and
@@ -144,6 +145,14 @@ data). `HOME` is not changed (Go's build cache and codesign need it).
 `config.yaml` keys (all optional): `sessions_dir`, `trash_dir`, `insight_model`, `claude_path`,
 `prompts: {summary, learnings, suggest}`. Anything else is a startup error. Empty or
 whitespace-only prompt means default (spec 01 §3).
+
+Paths (`sessions_dir`, `trash_dir`, `claude_path`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`,
+`CC_VIEWER_DB`, `CC_ARTIFACTS_DIR`, `CCV_CLAUDE_PATH`, `CCV_CONFIG`): a leading `~` or `~/` is
+the home directory; nothing else is expanded. What is then not absolute is a startup error
+naming the key or variable, also when another value overrides it, as with `CCV_DATA_DIR`
+(which takes no `~`): a relative path would depend on the process's working directory (`/`
+from the Finder). So `claude_path` is a file, not a command name to look up on a `PATH`. In
+YAML a bare `~` is null (unset).
 
 ### 3.2 SQLite schema v1 (one migration file per version, embedded)
 

@@ -21,8 +21,7 @@ import (
 // DefaultInsightModel is the Claude Code model alias used for insights.
 const DefaultInsightModel = "haiku"
 
-// Config is the effective configuration of one run. Every path is absolute,
-// except ClaudePath, which is used as written.
+// Config is the effective configuration of one run. Every path is absolute.
 type Config struct {
 	DataDir      string
 	ConfigPath   string
@@ -96,47 +95,82 @@ func PrivateDir(dir string) error {
 // Load reads CCV_CONFIG or <dataDir>/config.yaml and merges it with the
 // environment and the defaults. A missing file means defaults. The
 // environment wins over the file, except for the claude path, where the file
-// comes first (decision C2).
+// comes first (decision C2). dataDir must be absolute. Every path of the file
+// and of the environment goes through userPath, also one that another value
+// overrides: a mistake must not be silently ignored.
 func Load(dataDir string, getenv func(string) string, home func() (string, error)) (Config, error) {
-	path := first(getenv("CCV_CONFIG"), filepath.Join(dataDir, "config.yaml"))
+	path, err := userPath("CCV_CONFIG", getenv("CCV_CONFIG"), home)
+	if err != nil {
+		return Config{}, err
+	}
+	path = first(path, filepath.Join(dataDir, "config.yaml"))
 	file, err := readFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("config file %s: %w", path, err)
 	}
-
-	sessions := first(getenv("CC_SESSIONS_DIR"), file.SessionsDir)
-	if sessions == "" {
-		h, err := home()
-		if err != nil {
-			return Config{}, fmt.Errorf("home directory: %w", err)
+	for _, key := range []struct {
+		name  string
+		value *string
+	}{
+		{"sessions_dir", &file.SessionsDir},
+		{"trash_dir", &file.TrashDir},
+		{"claude_path", &file.ClaudePath},
+	} {
+		if *key.value, err = userPath(key.name, *key.value, home); err != nil {
+			return Config{}, fmt.Errorf("config file %s: %w", path, err)
 		}
-		sessions = filepath.Join(h, ".claude", "projects")
+	}
+	env := map[string]string{}
+	for _, name := range []string{"CC_SESSIONS_DIR", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
+		if env[name], err = userPath(name, getenv(name), home); err != nil {
+			return Config{}, err
+		}
 	}
 
-	c := Config{
+	sessions := first(env["CC_SESSIONS_DIR"], file.SessionsDir)
+	if sessions == "" {
+		if sessions, err = userPath("default sessions directory", "~/.claude/projects", home); err != nil {
+			return Config{}, err
+		}
+	}
+
+	return Config{
 		DataDir:      dataDir,
 		ConfigPath:   path,
 		SessionsDir:  sessions,
-		DBPath:       first(getenv("CC_VIEWER_DB"), filepath.Join(dataDir, "ccviewer.sqlite")),
-		ArtifactsDir: first(getenv("CC_ARTIFACTS_DIR"), filepath.Join(dataDir, "artifacts")),
-		TrashDir:     first(getenv("CC_TRASH_DIR"), file.TrashDir),
-		ClaudePath:   first(file.ClaudePath, getenv("CCV_CLAUDE_PATH")),
+		DBPath:       first(env["CC_VIEWER_DB"], filepath.Join(dataDir, "ccviewer.sqlite")),
+		ArtifactsDir: first(env["CC_ARTIFACTS_DIR"], filepath.Join(dataDir, "artifacts")),
+		TrashDir:     first(env["CC_TRASH_DIR"], file.TrashDir),
+		ClaudePath:   first(file.ClaudePath, env["CCV_CLAUDE_PATH"]),
 		InsightModel: first(getenv("CC_INSIGHT_MODEL"), file.InsightModel, DefaultInsightModel),
 		Prompts: Prompts{
 			Summary:   first(file.Prompts.Summary),
 			Learnings: first(file.Prompts.Learnings),
 			Suggest:   first(file.Prompts.Suggest),
 		},
+	}, nil
+}
+
+// userPath normalizes a path the user wrote under name, a key of config.yaml or
+// a variable. A leading ~ stands for the home directory (no shell expands it
+// here). What is then not absolute is refused, as CCV_DATA_DIR is: it would
+// depend on where the app was started from. A blank value is "".
+func userPath(name, value string, home func() (string, error)) (string, error) {
+	if blank(value) {
+		return "", nil
 	}
-	for _, p := range []*string{&c.ConfigPath, &c.SessionsDir, &c.DBPath, &c.ArtifactsDir, &c.TrashDir} {
-		if *p == "" {
-			continue
+	path := value
+	if path == "~" || len(path) > 1 && path[0] == '~' && os.IsPathSeparator(path[1]) {
+		h, err := home()
+		if err != nil {
+			return "", fmt.Errorf("%s: home directory: %w", name, err)
 		}
-		if *p, err = filepath.Abs(*p); err != nil {
-			return Config{}, err
-		}
+		path = filepath.Join(h, path[1:])
 	}
-	return c, nil
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s: must be an absolute path or start with ~/, not %q", name, value)
+	}
+	return filepath.Clean(path), nil
 }
 
 // readFile decodes the config file at path. Unknown keys at any level,

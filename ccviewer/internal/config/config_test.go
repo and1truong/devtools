@@ -67,10 +67,12 @@ func TestPrecedence(t *testing.T) {
 	d := testenv.Isolate(t)
 	fromFile := filepath.Join(d.Root, "from-file")
 	fromEnv := filepath.Join(d.Root, "from-env")
+	fileClaude := filepath.Join(d.Root, "file-claude")
+	envClaude := filepath.Join(d.Root, "env-claude")
 	yaml := "sessions_dir: " + fromFile + "\n" +
 		"trash_dir: " + fromFile + "\n" +
 		"insight_model: file-model\n" +
-		"claude_path: /file/claude\n" +
+		"claude_path: " + fileClaude + "\n" +
 		"prompts:\n  summary: Sum it up.\n  learnings: '  '\n  suggest: |\n    Suggest.\n"
 
 	t.Run("file over default", func(t *testing.T) {
@@ -78,7 +80,7 @@ func TestPrecedence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.SessionsDir != fromFile || c.TrashDir != fromFile || c.InsightModel != "file-model" || c.ClaudePath != "/file/claude" {
+		if c.SessionsDir != fromFile || c.TrashDir != fromFile || c.InsightModel != "file-model" || c.ClaudePath != fileClaude {
 			t.Errorf("%+v", c)
 		}
 		if want := (Prompts{Summary: "Sum it up.", Suggest: "Suggest.\n"}); c.Prompts != want {
@@ -91,7 +93,7 @@ func TestPrecedence(t *testing.T) {
 			"CC_SESSIONS_DIR":  fromEnv,
 			"CC_TRASH_DIR":     fromEnv,
 			"CC_INSIGHT_MODEL": "env-model",
-			"CCV_CLAUDE_PATH":  "/env/claude",
+			"CCV_CLAUDE_PATH":  envClaude,
 			"CC_VIEWER_DB":     filepath.Join(fromEnv, "db.sqlite"),
 			"CC_ARTIFACTS_DIR": fromEnv,
 		})
@@ -103,17 +105,17 @@ func TestPrecedence(t *testing.T) {
 			t.Errorf("%+v", c)
 		}
 		// Decision C2: the claude path of the file comes before the variable.
-		if c.ClaudePath != "/file/claude" {
+		if c.ClaudePath != fileClaude {
 			t.Errorf("claude path = %q", c.ClaudePath)
 		}
 	})
 
 	t.Run("claude path from the environment without a file key", func(t *testing.T) {
-		c, err := load(t, d, "", map[string]string{"CCV_CLAUDE_PATH": "/env/claude"})
+		c, err := load(t, d, "", map[string]string{"CCV_CLAUDE_PATH": envClaude})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.ClaudePath != "/env/claude" {
+		if c.ClaudePath != envClaude {
 			t.Errorf("claude path = %q", c.ClaudePath)
 		}
 	})
@@ -127,16 +129,104 @@ func TestPrecedence(t *testing.T) {
 			t.Errorf("%+v", c)
 		}
 	})
+}
 
-	t.Run("relative paths become absolute", func(t *testing.T) {
-		c, err := load(t, d, "", map[string]string{"CC_SESSIONS_DIR": "rel", "CC_TRASH_DIR": "bin"})
+func TestTildeIsTheHomeDirectory(t *testing.T) {
+	d := testenv.Isolate(t)
+	x := filepath.Join(d.Home, "x")
+
+	// In YAML a ~ on its own is null, so only a quoted one is a path.
+	for value, want := range map[string]string{"'~'": d.Home, "~/x": x, "~/x/": x, "~": ""} {
+		c, err := load(t, d, "trash_dir: "+value+"\n", nil)
+		if err != nil || c.TrashDir != want {
+			t.Errorf("trash_dir: %s = %q, %v, want %q", value, c.TrashDir, err, want)
+		}
+	}
+	c, err := load(t, d, "sessions_dir: ~/x\nclaude_path: ~/x\n", nil)
+	if err != nil || c.SessionsDir != x || c.ClaudePath != x {
+		t.Errorf("file: %+v, %v", c, err)
+	}
+
+	for value, want := range map[string]string{"~": d.Home, "~/x": x} {
+		c, err := load(t, d, "", map[string]string{
+			"CC_SESSIONS_DIR":  value,
+			"CC_TRASH_DIR":     value,
+			"CC_VIEWER_DB":     value,
+			"CC_ARTIFACTS_DIR": value,
+			"CCV_CLAUDE_PATH":  value,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !filepath.IsAbs(c.SessionsDir) || !filepath.IsAbs(c.TrashDir) {
-			t.Errorf("%+v", c)
+		for _, got := range []string{c.SessionsDir, c.TrashDir, c.DBPath, c.ArtifactsDir, c.ClaudePath} {
+			if got != want {
+				t.Errorf("environment %q = %q, want %q", value, got, want)
+			}
 		}
-	})
+	}
+
+	if err := os.WriteFile(filepath.Join(d.Home, "mine.yaml"), []byte("insight_model: mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	home := func() (string, error) { return d.Home, nil }
+	getenv := func(name string) string {
+		if name == "CCV_CONFIG" {
+			return "~/mine.yaml"
+		}
+		return ""
+	}
+	c, err = Load(d.Data, getenv, home)
+	if err != nil || c.ConfigPath != filepath.Join(d.Home, "mine.yaml") || c.InsightModel != "mine" {
+		t.Errorf("CCV_CONFIG: %+v, %v", c, err)
+	}
+
+	// Without a home directory a ~ cannot be read.
+	boom := errors.New("no home")
+	if _, err := Load(d.Data, getenv, func() (string, error) { return "", boom }); !errors.Is(err, boom) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// A relative path would depend on where the app was started from.
+func TestRelativePathsAreRefused(t *testing.T) {
+	d := testenv.Isolate(t)
+	t.Chdir(d.Root) // should one be accepted after all, it points into a temp dir
+
+	for _, key := range []string{"sessions_dir", "trash_dir", "claude_path"} {
+		for _, value := range []string{"rel", "./rel", "claude", "~other/x", "$HOME/x"} {
+			_, err := load(t, d, key+": "+value+"\n", nil)
+			want := key + ": must be an absolute path or start with ~/"
+			if err == nil || !strings.Contains(err.Error(), "config file "+filepath.Join(d.Root, "config.yaml")+": "+want) {
+				t.Errorf("%s: %s: error = %v", key, value, err)
+			}
+		}
+	}
+
+	// Also where another value wins over it.
+	abs := filepath.Join(d.Root, "abs")
+	if _, err := load(t, d, "trash_dir: rel\n", map[string]string{"CC_TRASH_DIR": abs}); err == nil {
+		t.Error("an overridden trash_dir was accepted")
+	}
+	if _, err := load(t, d, "claude_path: "+abs+"\n", map[string]string{"CCV_CLAUDE_PATH": "claude"}); err == nil {
+		t.Error("an overridden CCV_CLAUDE_PATH was accepted")
+	}
+
+	for _, name := range []string{"CC_SESSIONS_DIR", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
+		_, err := load(t, d, "", map[string]string{name: "rel"})
+		if err == nil || !strings.HasPrefix(err.Error(), name+": must be an absolute path") {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	getenv := func(name string) string {
+		if name == "CCV_CONFIG" {
+			return "config.yaml"
+		}
+		return ""
+	}
+	_, err := Load(d.Data, getenv, func() (string, error) { return d.Home, nil })
+	if err == nil || !strings.HasPrefix(err.Error(), "CCV_CONFIG: must be an absolute path") {
+		t.Errorf("CCV_CONFIG: error = %v", err)
+	}
 }
 
 func TestStrict(t *testing.T) {
