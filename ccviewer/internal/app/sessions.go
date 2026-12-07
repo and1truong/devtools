@@ -46,25 +46,35 @@ func (s *Sessions) Detail(ctx context.Context, file string) (sessions.Detail, er
 	return with(s, func(v *sessions.Service) (sessions.Detail, error) { return v.Detail(ctx, file) })
 }
 
-// Entries returns up to count entries, 200 at most, from the index from.
+// Entries returns a page of up to count entries, 200 at most, from the index
+// from, with long content cut. A large page ends early: the next one starts at
+// from plus the number of entries.
 func (s *Sessions) Entries(ctx context.Context, file string, from, count int) (sessions.EntriesResult, error) {
 	return with(s, func(v *sessions.Service) (sessions.EntriesResult, error) {
 		return v.Entries(ctx, file, from, count)
 	})
 }
 
-// Subagent returns the conversation of the sub-agent a tool call ran. For an
-// unlinked sub-agent the id is its agent id.
-func (s *Sessions) Subagent(ctx context.Context, file, toolUseID string) (sessions.SubagentResult, error) {
+// Subagent returns a page, as Entries does, of the conversation of the
+// sub-agent a tool call ran. For an unlinked sub-agent the id is its agent id.
+func (s *Sessions) Subagent(ctx context.Context, file, toolUseID string, from, count int) (sessions.SubagentResult, error) {
 	return with(s, func(v *sessions.Service) (sessions.SubagentResult, error) {
-		return v.Subagent(ctx, file, toolUseID)
+		return v.Subagent(ctx, file, toolUseID, from, count)
 	})
 }
 
-// ToolResult returns the whole result of a tool call.
-func (s *Sessions) ToolResult(ctx context.Context, file, toolUseID string) (sessions.ToolResult, error) {
-	return with(s, func(v *sessions.Service) (sessions.ToolResult, error) {
-		return v.ToolResult(ctx, file, toolUseID)
+// ToolCall returns a tool call with its whole arguments and result.
+func (s *Sessions) ToolCall(ctx context.Context, file, toolUseID string) (sessions.Block, error) {
+	return with(s, func(v *sessions.Service) (sessions.Block, error) {
+		return v.ToolCall(ctx, file, toolUseID)
+	})
+}
+
+// Block returns one block of an entry with nothing cut; agentID is "" outside
+// sub-agents.
+func (s *Sessions) Block(ctx context.Context, file, agentID string, entryIndex, blockIndex int) (sessions.Block, error) {
+	return with(s, func(v *sessions.Service) (sessions.Block, error) {
+		return v.Block(ctx, file, agentID, entryIndex, blockIndex)
 	})
 }
 

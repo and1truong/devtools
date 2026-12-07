@@ -12,12 +12,15 @@ export interface ApplyRequest {
 }
 
 export interface Block {
+  index: number;
   type: string;
   text?: string;
+  truncated?: boolean;
   toolUseId?: string;
   name?: string;
   hint?: string;
   input?: unknown;
+  inputTruncated?: boolean;
   result?: ToolResult;
   subagent?: SubagentInfo;
 }
@@ -83,6 +86,7 @@ export interface Entry {
   time: number;
   endTime: number;
   inline: boolean;
+  truncated?: boolean;
   message?: Message;
   modelChange?: ModelChange;
   compaction?: Compaction;
@@ -127,6 +131,7 @@ export interface ListResult {
 export interface Message {
   role: Role;
   blocks: Block[];
+  omittedBlocks?: number;
   model: string;
   effort: string;
   stopReason: string;
@@ -249,6 +254,8 @@ export interface SubagentInfo {
 
 export interface SubagentResult {
   subagent: SubagentInfo;
+  from: number;
+  total: number;
   entries: Entry[];
   turns: Turn[];
 }
@@ -318,9 +325,18 @@ export const AppInfo = {
  * the path of a transcript relative to the sessions root.
  */
 export const Sessions = {
+  /**
+   * Block returns one block of an entry with nothing cut; agentID is "" outside
+   * sub-agents.
+   */
+  block: bind<[string, string, number, number], Block>("Sessions.Block", (file: string, agentID: string, entryIndex: number, blockIndex: number) => [file, agentID, entryIndex, blockIndex]),
   /** Detail returns a session without its entries. */
   detail: bind<[string], Detail>("Sessions.Detail", (file: string) => [file]),
-  /** Entries returns up to count entries, 200 at most, from the index from. */
+  /**
+   * Entries returns a page of up to count entries, 200 at most, from the index
+   * from, with long content cut. A large page ends early: the next one starts at
+   * from plus the number of entries.
+   */
   entries: bind<[string, number, number], EntriesResult>("Sessions.Entries", (file: string, from: number, count: number) => [file, from, count]),
   /** List scans the sessions and returns them, the last active first. */
   list: bind<[], ListResult>("Sessions.List", () => []),
@@ -329,12 +345,12 @@ export const Sessions = {
   /** Rename sets the name of the session with the id; "" clears it. */
   rename: bind<[string, string], void>("Sessions.Rename", (id: string, name: string) => [id, name]),
   /**
-   * Subagent returns the conversation of the sub-agent a tool call ran. For an
-   * unlinked sub-agent the id is its agent id.
+   * Subagent returns a page, as Entries does, of the conversation of the
+   * sub-agent a tool call ran. For an unlinked sub-agent the id is its agent id.
    */
-  subagent: bind<[string, string], SubagentResult>("Sessions.Subagent", (file: string, toolUseID: string) => [file, toolUseID]),
-  /** ToolResult returns the whole result of a tool call. */
-  toolResult: bind<[string, string], ToolResult>("Sessions.ToolResult", (file: string, toolUseID: string) => [file, toolUseID]),
+  subagent: bind<[string, string, number, number], SubagentResult>("Sessions.Subagent", (file: string, toolUseID: string, from: number, count: number) => [file, toolUseID, from, count]),
+  /** ToolCall returns a tool call with its whole arguments and result. */
+  toolCall: bind<[string, string], Block>("Sessions.ToolCall", (file: string, toolUseID: string) => [file, toolUseID]),
   /** Trash moves the session file to the Trash. */
   trash: bind<[string], void>("Sessions.Trash", (file: string) => [file]),
 } as const;

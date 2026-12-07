@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io/fs"
 	"slices"
@@ -13,11 +14,29 @@ import (
 	"ccviewer/internal/transcript"
 )
 
+// A page of entries is bounded in bytes as well as in entries: a transcript
+// holds file bodies, pasted logs and repeated system prompts, and a reply of
+// tens of megabytes stalls the screen. What a page leaves out is there for the
+// asking: Block, ToolCall and Message.
 const (
-	// PageSize is the most entries one call of Entries returns.
+	// PageSize is the most entries one page holds.
 	PageSize = 200
-	// maxResultRunes is where a tool result is cut; ToolResult has the rest.
-	maxResultRunes = 20000
+	// maxTextRunes is where a page cuts a string: the text of a block, of a
+	// compaction or of a notification, each string in the arguments of a tool
+	// call, and each of the three texts of its result.
+	maxTextRunes = 20000
+	// maxInputBytes is the longest the arguments of a call can be after their
+	// strings are cut; longer ones, of very many values, are left out whole.
+	maxInputBytes = 256 << 10
+	// maxEntryBytes bounds the content of the blocks of one entry, and
+	// maxEntryBlocks their number. A block of its own always fits.
+	maxEntryBytes  = 1 << 20
+	maxEntryBlocks = 500
+	// maxPageBytes bounds the encoded entries of a page, which ends early
+	// rather than pass it. It holds one entry at least.
+	maxPageBytes = 4 << 20
+	// maxLabelRunes is where the type and description of a sub-agent are cut.
+	maxLabelRunes = 500
 	// Lengths of the one-line previews of a message (spec 02b sections 9.6
 	// and 10).
 	listPreviewRunes     = 140
@@ -57,6 +76,9 @@ type Entry struct {
 	EndTime int64 `json:"endTime"`
 	// Inline marks what the conversation shows by default.
 	Inline bool `json:"inline"`
+	// Truncated reports that the summary of the compaction or the text of the
+	// notification was cut; Block 0 of the entry has all of it.
+	Truncated bool `json:"truncated,omitempty"`
 
 	Message      *Message                 `json:"message,omitempty"`
 	ModelChange  *transcript.ModelChange  `json:"modelChange,omitempty"`
@@ -70,25 +92,35 @@ type Message struct {
 	Role transcript.Role `json:"role"`
 	// Blocks is empty for a tool result, whose content is shown with the call
 	// it answers.
-	Blocks       []Block           `json:"blocks"`
-	Model        string            `json:"model"`
-	Effort       string            `json:"effort"`
-	StopReason   string            `json:"stopReason"`
-	Usage        *transcript.Usage `json:"usage,omitempty"`
-	Cost         float64           `json:"cost"`
-	UnknownPrice bool              `json:"unknownPrice"`
-	APIError     bool              `json:"apiError"`
+	Blocks []Block `json:"blocks"`
+	// OmittedBlocks counts the blocks after the last of Blocks that a page left
+	// out.
+	OmittedBlocks int               `json:"omittedBlocks,omitempty"`
+	Model         string            `json:"model"`
+	Effort        string            `json:"effort"`
+	StopReason    string            `json:"stopReason"`
+	Usage         *transcript.Usage `json:"usage,omitempty"`
+	Cost          float64           `json:"cost"`
+	UnknownPrice  bool              `json:"unknownPrice"`
+	APIError      bool              `json:"apiError"`
 }
 
 // Block is one content block: text, thinking, an image or a tool call.
 type Block struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	// Index is the position among the blocks of the message in the transcript.
+	Index int    `json:"index"`
+	Type  string `json:"type"`
+	Text  string `json:"text,omitempty"`
+	// Truncated reports that Text was cut.
+	Truncated bool `json:"truncated,omitempty"`
 	// The rest belongs to a tool call. Hint says in one line what it is about.
 	ToolUseID string          `json:"toolUseId,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Hint      string          `json:"hint,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
+	// InputTruncated reports that strings of Input were cut, or that Input was
+	// left out.
+	InputTruncated bool `json:"inputTruncated,omitempty"`
 	// Result is absent when the call has none.
 	Result   *ToolResult   `json:"result,omitempty"`
 	Subagent *SubagentInfo `json:"subagent,omitempty"`
@@ -116,17 +148,22 @@ type SubagentInfo struct {
 	UnknownPrice bool    `json:"unknownPrice"`
 }
 
-// EntriesResult is one page of the entries of a session.
+// EntriesResult is one page of the entries of a session. It can hold fewer
+// entries than asked for before the end is reached: the next page starts at
+// From plus the number of Entries.
 type EntriesResult struct {
 	From    int     `json:"from"`
 	Total   int     `json:"total"`
 	Entries []Entry `json:"entries"`
 }
 
-// SubagentResult is the conversation of a sub-agent. The indexes of Turns
-// refer to Entries.
+// SubagentResult is one page of the conversation of a sub-agent, paged as
+// EntriesResult is. Turns are those of the whole conversation; their indexes
+// are the Index of its entries.
 type SubagentResult struct {
 	Subagent SubagentInfo      `json:"subagent"`
+	From     int               `json:"from"`
+	Total    int               `json:"total"`
 	Entries  []Entry           `json:"entries"`
 	Turns    []transcript.Turn `json:"turns"`
 }
@@ -215,27 +252,25 @@ func (s *Service) Detail(ctx context.Context, file string) (Detail, error) {
 }
 
 // Entries returns up to count entries of a session from the index from. A
-// count that is not between 1 and PageSize means PageSize.
+// count that is not between 1 and PageSize means PageSize. Long content is cut
+// and the page ends early when it grows too large (see the limits above).
 func (s *Service) Entries(ctx context.Context, file string, from, count int) (EntriesResult, error) {
 	_, session, err := s.open(ctx, file)
 	if err != nil {
 		return EntriesResult{}, err
 	}
-	total := len(session.Main.Entries)
-	if count <= 0 || count > PageSize {
-		count = PageSize
-	}
-	from = min(max(from, 0), total)
-	result := EntriesResult{From: from, Total: total, Entries: []Entry{}}
-	for i := from; i < min(from+count, total); i++ {
-		result.Entries = append(result.Entries, entryView(session, session.Main, i))
+	result := EntriesResult{Total: len(session.Main.Entries)}
+	result.From, result.Entries, err = page(session, session.Main, from, count)
+	if err != nil {
+		return EntriesResult{}, err
 	}
 	return result, nil
 }
 
-// Subagent returns the conversation of a sub-agent of the session. id is the
-// tool use id of the call that ran it, or the agent id of an unlinked one.
-func (s *Service) Subagent(ctx context.Context, file, id string) (SubagentResult, error) {
+// Subagent returns a page of the conversation of a sub-agent of the session,
+// from and count as for Entries. id is the tool use id of the call that ran it,
+// or the agent id of an unlinked one.
+func (s *Service) Subagent(ctx context.Context, file, id string, from, count int) (SubagentResult, error) {
 	_, session, err := s.open(ctx, file)
 	if err != nil {
 		return SubagentResult{}, err
@@ -252,36 +287,79 @@ func (s *Service) Subagent(ctx context.Context, file, id string) (SubagentResult
 	}
 	result := SubagentResult{
 		Subagent: subagentInfo(agent),
-		Entries:  []Entry{},
+		Total:    len(agent.Transcript.Entries),
 		Turns:    session.Turns(agent.Transcript),
 	}
-	for i := range agent.Transcript.Entries {
-		result.Entries = append(result.Entries, entryView(session, agent.Transcript, i))
+	result.From, result.Entries, err = page(session, agent.Transcript, from, count)
+	if err != nil {
+		return SubagentResult{}, err
 	}
 	return result, nil
 }
 
-// ToolResult returns the whole result of a tool call of the session or of one
-// of its sub-agents.
-func (s *Service) ToolResult(ctx context.Context, file, toolUseID string) (ToolResult, error) {
+// ToolCall returns a tool call of the session or of one of its sub-agents with
+// its whole arguments and result.
+func (s *Service) ToolCall(ctx context.Context, file, toolUseID string) (Block, error) {
 	_, session, err := s.open(ctx, file)
 	if err != nil {
-		return ToolResult{}, err
+		return Block{}, err
 	}
 	transcripts := []*transcript.Transcript{session.Main}
 	for _, a := range session.Subagents {
 		transcripts = append(transcripts, a.Transcript)
 	}
 	for _, t := range transcripts {
-		if x := t.Result(toolUseID); x != nil && t.Call(toolUseID) != nil {
-			return ToolResult{IsError: x.IsError, Text: x.Text, Stdout: x.Stdout, Stderr: x.Stderr}, nil
+		call := t.Call(toolUseID)
+		if call == nil {
+			continue
+		}
+		for i := range t.Entries {
+			if m := t.Entries[i].Message; m != nil {
+				for j := range m.Blocks {
+					if &m.Blocks[j] == call {
+						return blockView(session, t, m, j), nil
+					}
+				}
+			}
 		}
 	}
-	return ToolResult{}, ErrNotFound
+	return Block{}, ErrNotFound
 }
 
-// Message returns one message of a session with its place among the others. An
-// id the session does not have is not an error: Found is false (spec 02b
+// Block returns one block of an entry with nothing cut. agentID is "" for the
+// session's own transcript and the agent id of a sub-agent for one of its
+// entries. blockIndex is the Index of the block; 0 of a compaction or of a
+// notification is its text.
+func (s *Service) Block(ctx context.Context, file, agentID string, entryIndex, blockIndex int) (Block, error) {
+	_, session, err := s.open(ctx, file)
+	if err != nil {
+		return Block{}, err
+	}
+	t := session.Main
+	if agentID != "" {
+		i := slices.IndexFunc(session.Subagents, func(a *transcript.Subagent) bool { return a.AgentID == agentID })
+		if i < 0 {
+			return Block{}, ErrNotFound
+		}
+		t = session.Subagents[i].Transcript
+	}
+	if entryIndex < 0 || entryIndex >= len(t.Entries) || blockIndex < 0 {
+		return Block{}, ErrNotFound
+	}
+	switch e := &t.Entries[entryIndex]; {
+	case e.Compaction != nil && blockIndex == 0:
+		return Block{Type: transcript.BlockText, Text: e.Compaction.Summary}, nil
+	case e.Notification != nil && blockIndex == 0:
+		return Block{Type: transcript.BlockText, Text: e.Notification.Text}, nil
+	case e.Message != nil && blockIndex < len(e.Message.Blocks) && e.Message.Blocks[blockIndex].Type != transcript.BlockToolResult:
+		return blockView(session, t, e.Message, blockIndex), nil
+	}
+	return Block{}, ErrNotFound
+}
+
+// Message returns one message of a session with its place among the others. Its
+// blocks are all there with their text and arguments whole; results are cut as
+// on a page. An id the session does not have is not an error: Found is false (spec 02b
 // section 10).
 func (s *Service) Message(ctx context.Context, file, messageID string) (MessagePage, error) {
 	at, session, err := s.open(ctx, file)
@@ -322,6 +400,13 @@ func (s *Service) Message(ctx context.Context, file, messageID string) (MessageP
 		return &ref
 	}
 	entry := entryView(session, main, indexes[current])
+	if m := entry.Message; m != nil {
+		for i := range m.Blocks {
+			if r := m.Blocks[i].Result; r != nil {
+				m.Blocks[i].Result = clippedResult(*r)
+			}
+		}
+	}
 	page.Found, page.Position, page.Entry = true, current+1, &entry
 	page.Previous, page.Next = neighbor(current-1), neighbor(current+1)
 	return page, nil
@@ -353,15 +438,100 @@ func subagentInfo(a *transcript.Subagent) SubagentInfo {
 	return SubagentInfo{
 		AgentID:      a.AgentID,
 		ToolUseID:    a.ToolUseID,
-		AgentType:    a.AgentType,
-		Description:  a.Description,
+		AgentType:    label(a.AgentType),
+		Description:  label(a.Description),
 		Cost:         a.TotalCost,
 		UnknownPrice: a.UnknownPrice,
 	}
 }
 
-// entryView copies entry i of t, a transcript of the session, which stays as it
-// is: it is shared between calls.
+func label(s string) string {
+	s, _ = clip(s, maxLabelRunes)
+	return s
+}
+
+// page returns the entries of t, a transcript of the session, that a page from
+// the index from holds, and where it starts.
+func page(session *transcript.Session, t *transcript.Transcript, from, count int) (int, []Entry, error) {
+	total := len(t.Entries)
+	if count <= 0 || count > PageSize {
+		count = PageSize
+	}
+	from = min(max(from, 0), total)
+	entries, size := []Entry{}, 0
+	for i := from; i < min(from+count, total); i++ {
+		view := pageEntry(session, t, i)
+		encoded, err := jsonv2.Marshal(view)
+		if err != nil {
+			return 0, nil, err
+		}
+		if size += len(encoded); size > maxPageBytes && len(entries) > 0 {
+			break
+		}
+		entries = append(entries, view)
+	}
+	return from, entries, nil
+}
+
+// pageEntry is entry i of t as a page shows it: with long content cut.
+func pageEntry(session *transcript.Session, t *transcript.Transcript, i int) Entry {
+	view := entryView(session, t, i)
+	if view.Compaction != nil {
+		c := *view.Compaction
+		c.Summary, view.Truncated = clip(c.Summary, maxTextRunes)
+		view.Compaction = &c
+	}
+	if view.Notification != nil {
+		n := *view.Notification
+		n.Text, view.Truncated = clip(n.Text, maxTextRunes)
+		view.Notification = &n
+	}
+	m := view.Message
+	if m == nil {
+		return view
+	}
+	if n := len(m.Blocks); n > maxEntryBlocks {
+		m.Blocks, m.OmittedBlocks = m.Blocks[:maxEntryBlocks], n-maxEntryBlocks
+	}
+	left := maxEntryBytes
+	for i := range m.Blocks {
+		x := &m.Blocks[i]
+		x.Text, x.Truncated = clip(x.Text, maxTextRunes)
+		x.Input, x.InputTruncated = clippedInput(x.Input)
+		if x.Result != nil {
+			x.Result = clippedResult(*x.Result)
+		}
+		if size := contentBytes(x); size <= left {
+			left -= size
+		} else {
+			empty(x)
+		}
+	}
+	return view
+}
+
+// contentBytes is the size of what a block holds that can be long.
+func contentBytes(x *Block) int {
+	n := len(x.Text) + len(x.Input)
+	if r := x.Result; r != nil {
+		n += len(r.Text) + len(r.Stdout) + len(r.Stderr)
+	}
+	return n
+}
+
+// empty takes the content out of a block of a page that has no room for it.
+func empty(x *Block) {
+	x.Truncated = x.Truncated || x.Text != ""
+	x.InputTruncated = x.InputTruncated || len(x.Input) > 0
+	x.Text, x.Input = "", nil
+	if r := x.Result; r != nil {
+		r.Truncated = r.Truncated || r.Text != "" || r.Stdout != "" || r.Stderr != ""
+		r.Text, r.Stdout, r.Stderr = "", "", ""
+	}
+}
+
+// entryView copies entry i of t, a transcript of the session, with nothing cut.
+// The transcript stays as it is: it is shared between calls.
 func entryView(session *transcript.Session, t *transcript.Transcript, i int) Entry {
 	e := &t.Entries[i]
 	view := Entry{
@@ -391,40 +561,97 @@ func entryView(session *transcript.Session, t *transcript.Transcript, i int) Ent
 		UnknownPrice: m.UnknownPrice,
 		APIError:     m.APIError,
 	}
-	for _, x := range m.Blocks {
+	for j := range m.Blocks {
 		// A result is shown with the call it answers, never on its own.
-		if x.Type == transcript.BlockToolResult {
-			continue
+		if m.Blocks[j].Type != transcript.BlockToolResult {
+			view.Message.Blocks = append(view.Message.Blocks, blockView(session, t, m, j))
 		}
-		block := Block{Type: x.Type, Text: x.Text}
-		if x.Type == transcript.BlockToolUse {
-			block.ToolUseID, block.Name = x.ToolUseID, x.Name
-			block.Hint = transcript.Hint(x.Input)
-			block.Input = encodable(x.Input)
-			if r := t.Result(x.ToolUseID); r != nil {
-				block.Result = clippedResult(r)
-			}
-			if a := session.Subagent(x.ToolUseID); a != nil {
-				info := subagentInfo(a)
-				block.Subagent = &info
-			}
-		}
-		view.Message.Blocks = append(view.Message.Blocks, block)
 	}
 	return view
 }
 
-func clippedResult(x *transcript.Block) *ToolResult {
-	text, cutText := clip(x.Text, maxResultRunes)
-	stdout, cutOut := clip(x.Stdout, maxResultRunes)
-	stderr, cutErr := clip(x.Stderr, maxResultRunes)
-	return &ToolResult{
-		IsError:   x.IsError,
-		Text:      text,
-		Stdout:    stdout,
-		Stderr:    stderr,
-		Truncated: cutText || cutOut || cutErr,
+// blockView copies block j of a message of t, with nothing cut.
+func blockView(session *transcript.Session, t *transcript.Transcript, m *transcript.Message, j int) Block {
+	x := &m.Blocks[j]
+	block := Block{Index: j, Type: x.Type, Text: x.Text}
+	if x.Type != transcript.BlockToolUse {
+		return block
 	}
+	block.ToolUseID, block.Name = x.ToolUseID, x.Name
+	block.Hint = transcript.Hint(x.Input)
+	block.Input = encodable(x.Input)
+	if r := t.Result(x.ToolUseID); r != nil {
+		block.Result = &ToolResult{IsError: r.IsError, Text: r.Text, Stdout: r.Stdout, Stderr: r.Stderr}
+	}
+	if a := session.Subagent(x.ToolUseID); a != nil {
+		info := subagentInfo(a)
+		block.Subagent = &info
+	}
+	return block
+}
+
+func clippedResult(r ToolResult) *ToolResult {
+	var cutText, cutOut, cutErr bool
+	r.Text, cutText = clip(r.Text, maxTextRunes)
+	r.Stdout, cutOut = clip(r.Stdout, maxTextRunes)
+	r.Stderr, cutErr = clip(r.Stderr, maxTextRunes)
+	r.Truncated = cutText || cutOut || cutErr
+	return &r
+}
+
+// clippedInput returns the arguments of a call, in the form encodable gave
+// them, as a page shows them: with every long string value cut, and left out
+// when that is not enough. It reports whether anything is missing.
+func clippedInput(input json.RawMessage) (json.RawMessage, bool) {
+	// Arguments this short hold no string that is too long.
+	if len(input) <= maxTextRunes {
+		return input, false
+	}
+	value, err := decodeValue(input)
+	if err != nil {
+		return nil, true
+	}
+	value, cut := clipStrings(value)
+	if cut {
+		if input, err = json.Marshal(value); err != nil {
+			return nil, true
+		}
+	}
+	if len(input) > maxInputBytes {
+		return nil, true
+	}
+	return input, cut
+}
+
+// clipStrings cuts the strings of a decoded JSON value, in place where it can,
+// and reports whether it cut any.
+func clipStrings(value any) (any, bool) {
+	cut := false
+	switch v := value.(type) {
+	case string:
+		return clip(v, maxTextRunes)
+	case []any:
+		for i := range v {
+			var c bool
+			v[i], c = clipStrings(v[i])
+			cut = cut || c
+		}
+	case map[string]any:
+		for key := range v {
+			var c bool
+			v[key], c = clipStrings(v[key])
+			cut = cut || c
+		}
+	}
+	return value, cut
+}
+
+// decodeValue decodes JSON keeping numbers as written.
+func decodeValue(data []byte) (value any, err error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	err = decoder.Decode(&value)
+	return value, err
 }
 
 // clip cuts s after max characters and reports whether it did.
@@ -448,10 +675,8 @@ func encodable(input json.RawMessage) json.RawMessage {
 	if len(input) == 0 || jsontext.Value(input).IsValid() {
 		return input
 	}
-	decoder := json.NewDecoder(bytes.NewReader(input))
-	decoder.UseNumber()
-	var value any
-	if decoder.Decode(&value) != nil {
+	value, err := decodeValue(input)
+	if err != nil {
 		return nil
 	}
 	rewritten, err := json.Marshal(value)

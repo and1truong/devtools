@@ -244,7 +244,12 @@ the repo root unless shown with `cd ccviewer`.
 - Files: `frontend/src/app/session/{SessionPage,Header,TagChips,ProjectMenu,SummaryBlock,SuggestionCard,Conversation,Turn,ToolCall,SubagentBlock}.tsx`.
 - Spec: gap G5 items 1-8, 03 §9, 02b line 79 (message rendering parts reused), 01 §7.
 - Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false; project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
-  rest compactly; tool calls show the result matched by id; paging of entries; Trash
+  rest compactly; tool calls show the result matched by id; paging of entries and of
+  sub-agent blocks by `from + entries.length` up to `total` (never assume 200 per page);
+  every flag of `02-architecture.md` §4.1 (`truncated`, `inputTruncated`, `omittedBlocks`,
+  also on compaction and notification entries) is visible and offers the full content
+  through `Sessions.ToolCall` / `Sessions.Block`, fetched only on request; an input left out
+  whole still shows the call's name and hint; Trash
   confirm text "Move this session to the Trash?";
   stale/outdated badges; suggestion Apply/Dismiss round trip; errors as 01 §7.3.
 - Commit: `S10: session detail conversation, summary and editing`

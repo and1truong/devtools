@@ -64,9 +64,13 @@ func TestSessionsService(t *testing.T) {
 	if page, err := service.Message(ctx, "one.jsonl", "u1"); err != nil || !page.Found {
 		t.Errorf("message = %+v, %v", page, err)
 	}
+	if block, err := service.Block(ctx, "one.jsonl", "", 0, 0); err != nil || block.Text != "hello" {
+		t.Errorf("block = %+v, %v", block, err)
+	}
 	for name, call := range map[string]func() error{
-		"Subagent":   func() error { _, err := service.Subagent(ctx, "one.jsonl", "none"); return err },
-		"ToolResult": func() error { _, err := service.ToolResult(ctx, "one.jsonl", "none"); return err },
+		"Subagent": func() error { _, err := service.Subagent(ctx, "one.jsonl", "none", 0, 0); return err },
+		"ToolCall": func() error { _, err := service.ToolCall(ctx, "one.jsonl", "none"); return err },
+		"Block":    func() error { _, err := service.Block(ctx, "one.jsonl", "", 0, 9); return err },
 	} {
 		if err := call(); err == nil || err.Error() != "not found" {
 			t.Errorf("%s: %v", name, err)

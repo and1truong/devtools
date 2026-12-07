@@ -192,9 +192,11 @@ right section rail (spec 01 line 39, 02b section 9).
    assistant messages: Markdown text, thinking collapsed ("Thinking"), tool calls as rows
    `name · hint · ok|error|no result` expandable (Bash shows a terminal block with command,
    stdout, stderr; others show "arguments" JSON collapsed then "result"/"error result",
-   result text clipped at 20,000 chars with "Show full" → `Sessions.ToolResult`),
-   sub-agent block (agent type/description, cost, expandable → `Sessions.Subagent`, rendered
-   with the same components, nested one level). Turn footer: duration, tokens
+   long content clipped by the backend with "Show full" on whatever is flagged → arguments
+   and results `Sessions.ToolCall`, text and thinking `Sessions.Block`; bounds in
+   `02-architecture.md` §4.1),
+   sub-agent block (agent type/description, cost, expandable → `Sessions.Subagent`, paged
+   like the conversation, rendered with the same components, nested one level). Turn footer: duration, tokens
    (in/out/cached), cost, hot badge. Between entries separated by ≥5 min: an idle separator
    "idle 12m". Compaction entries: a divider "Context compacted" with the summary collapsed.
    Notifications: only **inline-worthy** entries render in the conversation: compaction
@@ -204,7 +206,8 @@ right section rail (spec 01 line 39, 02b section 9).
    counted in the Events section; a "Show all events" toggle in the conversation header
    (memory only) renders them as one compact grey line each. The backend marks each entry
    `inline: bool`. *(Added after S3.)* Model changes: "Model → X" line.
-   Long sessions: entries are fetched in pages of 200 (`Sessions.Entries`) and rendered with
+   Long sessions: entries are fetched in pages of at most 200 (`Sessions.Entries`; a page can
+   end early, so the next starts at `from + entries.length` until `total`) and rendered with
    an IntersectionObserver "load more"; the header metrics come from `Sessions.Detail`.
 6. Each message has a link icon to `/s/<sess>/m/<uuid>`.
 7. Errors: load error → `Error: <message>` (spec 01 §7.3). Missing file → "Session not found".

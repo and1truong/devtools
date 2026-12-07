@@ -192,7 +192,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | Spec endpoint (HTTP) | Bound method |
 |---|---|
 | (02, missing) list sessions | `Sessions.List() (ListResult)` rows + filters metadata (see gap G4) |
-| (02, missing) session detail | `Sessions.Detail(file) (Detail)`; `Sessions.Entries(file, fromIdx, count)`; `Sessions.Subagent(file, toolUseID)`; `Sessions.ToolResult(file, toolUseID)` (full text) |
+| (02, missing) session detail | `Sessions.Detail(file) (Detail)`; `Sessions.Entries(file, from, count)` and `Sessions.Subagent(file, toolUseID, from, count)` (bounded pages, §4.1); `Sessions.ToolCall(file, toolUseID)` (full arguments and result); `Sessions.Block(file, agentID, entryIndex, blockIndex)` (one full block) |
 | (02, missing) single message | `Sessions.Message(file, messageID)` |
 | (02, missing) rename | `Sessions.Rename(id, name)` |
 | DELETE /api/session?file= | `Sessions.Trash(file)` |
@@ -225,6 +225,30 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 (spec 01 line 31). Resolution: clean the path, join under the root, require the result
 to stay under the root (the spec resolves `..` inside the root without error; we do the
 same with `filepath.Clean` + prefix check, and reject paths escaping it with "bad file").
+
+### 4.1 Size bounds of session pages *(added after Review 1)*
+
+A transcript holds file bodies, pasted logs and repeated system prompts, so paging by entry
+count alone lets one reply grow to tens of MB and stall the screen. `Entries` and `Subagent`
+therefore bound bytes too (constants in `internal/sessions/detail.go`):
+
+| Level | Bound | What shows it | Full content |
+|---|---|---|---|
+| text, thinking, system-prompt block | 20,000 chars | `block.truncated` | `Block` |
+| compaction summary, notification text | 20,000 chars | `entry.truncated` | `Block` with block 0 |
+| each string value in a tool input | 20,000 chars; the whole input is left out if still over 256 KiB | `block.inputTruncated` | `ToolCall` or `Block` |
+| result text, stdout, stderr | 20,000 chars each | `result.truncated` | `ToolCall` or `Block` |
+| content of one entry | 1 MiB; blocks without room are listed empty | the flags above | `Block` |
+| blocks of one entry | 500 | `message.omittedBlocks` | `Block` |
+| one page | 200 entries and 4 MiB encoded, at least one entry | fewer entries than asked | next page at `from + entries.length` |
+| sub-agent type and description | 500 chars | none | `ToolCall` on the call |
+
+`block.index` is the block's position in the transcript's message; `agentID` is "" for the
+session's own transcript, else `subagent.agentId`. Both paged replies carry `from` and
+`total`; `Subagent.turns` covers the whole sub-agent and its indexes are `entry.index`.
+`Message` shows one message and keeps its text and inputs whole (results are cut as above).
+`ToolCall`, `Block` and `Message` answer an explicit request and have no byte bound;
+`Detail` grows with the number of turns, user messages and unlinked sub-agents.
 
 ## 5. Frontend
 

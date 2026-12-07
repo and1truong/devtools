@@ -184,16 +184,210 @@ func TestLongResultsAreCut(t *testing.T) {
 	}
 	// Cutting the page leaves the whole text for the one that asks.
 	for id, want := range map[string]ToolResult{"t1": {Text: long}, "t3": {Text: "short", Stdout: long}} {
-		full, err := e.ToolResult(ctx, "big.jsonl", id)
-		if err != nil || full != want {
-			t.Errorf("ToolResult(%s): %d and %d bytes, %v", id, len(full.Text), len(full.Stdout), err)
+		full, err := e.ToolCall(ctx, "big.jsonl", id)
+		if err != nil || full.Result == nil || *full.Result != want {
+			t.Errorf("ToolCall(%s) = %v", id, err)
+		}
+	}
+	// The message page cuts results too.
+	message, err := e.Message(ctx, "big.jsonl", "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := calls([]Entry{*message.Entry})["t1"].Result; !r.Truncated || len([]rune(r.Text)) != 20000 {
+		t.Errorf("message result: truncated %v, %d bytes", r.Truncated, len(r.Text))
+	}
+}
+
+// line encodes one line of a transcript.
+func line(t *testing.T, v map[string]any) string {
+	t.Helper()
+	data, err := jsonv1.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func reply(t *testing.T, uuid string, blocks ...any) string {
+	return line(t, map[string]any{"type": "assistant", "uuid": uuid, "message": map[string]any{"id": uuid, "content": blocks}})
+}
+
+func toolUse(id string, input any) map[string]any {
+	return map[string]any{"type": "tool_use", "id": id, "name": "Write", "input": input}
+}
+
+func textBlock(text string) map[string]any { return map[string]any{"type": "text", "text": text} }
+
+func TestLongContentIsCut(t *testing.T) {
+	e := newEnv(t)
+	long, cut := strings.Repeat("é", 20001), strings.Repeat("é", 20000)
+	many := make([]any, 30)
+	for i := range many {
+		many[i] = long
+	}
+	e.write("big.jsonl",
+		line(t, map[string]any{"type": "attachment", "uuid": "s", "attachment": map[string]any{"type": "prompt_snapshot", "systemPrompt": []string{long}}}),
+		reply(t, "a",
+			map[string]any{"type": "thinking", "thinking": long},
+			textBlock(long),
+			textBlock(cut),
+			toolUse("write", map[string]any{"file_path": "/x", "edits": []any{map[string]any{"new": long, "n": 12345678901234567}}}),
+			toolUse("huge", map[string]any{"values": many}),
+			map[string]any{"type": "tool_use", "id": "agent", "name": "Task", "input": map[string]any{"description": long, "prompt": "p"}}),
+		line(t, map[string]any{"type": "user", "uuid": "r", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "agent", "content": "ok"}}}, "toolUseResult": map[string]any{"agentId": "x1"}}),
+		line(t, map[string]any{"type": "system", "uuid": "n", "subtype": "informational", "content": long}),
+		line(t, map[string]any{"type": "user", "uuid": "c", "isCompactSummary": true, "message": map[string]any{"content": long}}))
+	e.write("big/subagents/agent-x1.jsonl", reply(t, "sa", textBlock(long)))
+
+	page, err := e.Entries(ctx, "big.jsonl", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode(t, page)
+	for _, c := range []struct {
+		entry, block int
+		truncated    bool
+	}{{0, 0, true}, {1, 0, true}, {1, 1, true}, {1, 2, false}} {
+		x := page.Entries[c.entry].Message.Blocks[c.block]
+		if x.Index != c.block || x.Truncated != c.truncated || x.Text != cut {
+			t.Errorf("block %d/%d: truncated %v, %d bytes", c.entry, c.block, x.Truncated, len(x.Text))
+		}
+		full, err := e.Block(ctx, "big.jsonl", "", c.entry, c.block)
+		want := cut
+		if c.truncated {
+			want = long
+		}
+		if err != nil || full.Text != want || full.Truncated {
+			t.Errorf("Block(%d, %d): %d bytes, %v", c.entry, c.block, len(full.Text), err)
+		}
+	}
+
+	got := calls(page.Entries)
+	write := got["write"]
+	if want := `{"edits":[{"n":12345678901234567,"new":"` + cut + `"}],"file_path":"/x"}`; !write.InputTruncated || string(write.Input) != want {
+		t.Errorf("write: truncated %v, %d bytes", write.InputTruncated, len(write.Input))
+	}
+	if huge := got["huge"]; !huge.InputTruncated || huge.Input != nil {
+		t.Errorf("huge: truncated %v, %d bytes", huge.InputTruncated, len(huge.Input))
+	}
+	for id, size := range map[string]int{"write": 40000, "huge": 1200000} {
+		full, err := e.ToolCall(ctx, "big.jsonl", id)
+		if err != nil || full.InputTruncated || len(full.Input) < size {
+			t.Errorf("ToolCall(%s): %d bytes, %v", id, len(full.Input), err)
+		}
+	}
+	if a := got["agent"].Subagent; a == nil || len([]rune(a.Description)) != 500 {
+		t.Errorf("sub-agent = %+v", a)
+	}
+
+	note, compaction := page.Entries[3], page.Entries[4]
+	if !note.Truncated || note.Notification.Text != cut || !compaction.Truncated || compaction.Compaction.Summary != cut {
+		t.Errorf("notification %v, compaction %v", note.Truncated, compaction.Truncated)
+	}
+	for _, i := range []int{3, 4} {
+		// The shared session is not cut with the page.
+		if full, err := e.Block(ctx, "big.jsonl", "", i, 0); err != nil || full.Text != long {
+			t.Errorf("Block(%d, 0): %d bytes, %v", i, len(full.Text), err)
+		}
+	}
+
+	// A sub-agent's entries are cut and addressed by its agent id.
+	sub, err := e.Subagent(ctx, "big.jsonl", "agent", 0, 0)
+	if err != nil || !sub.Entries[0].Message.Blocks[0].Truncated {
+		t.Fatalf("sub-agent = %v", err)
+	}
+	if full, err := e.Block(ctx, "big.jsonl", "x1", 0, 0); err != nil || full.Text != long {
+		t.Errorf("sub-agent block: %d bytes, %v", len(full.Text), err)
+	}
+
+	// The message page keeps text and arguments whole.
+	message, err := e.Message(ctx, "big.jsonl", "a")
+	if err != nil || message.Entry.Message.Blocks[1].Text != long || len(calls([]Entry{*message.Entry})["huge"].Input) < 1200000 {
+		t.Errorf("message: %v", err)
+	}
+
+	for _, c := range []struct {
+		agent        string
+		entry, block int
+	}{{"", -1, 0}, {"", 5, 0}, {"", 1, -1}, {"", 1, 6}, {"", 2, 0}, {"", 3, 1}, {"none", 0, 0}, {"x1", 1, 0}} {
+		if _, err := e.Block(ctx, "big.jsonl", c.agent, c.entry, c.block); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Block(%q, %d, %d) = %v", c.agent, c.entry, c.block, err)
 		}
 	}
 }
 
-func TestSubagentAndToolResult(t *testing.T) {
+func TestLargeEntriesAndPagesAreBounded(t *testing.T) {
+	e := newEnv(t)
+	full := strings.Repeat("x", 20000)
+	var heavy, numerous []any
+	for range 100 {
+		heavy = append(heavy, textBlock(full))
+	}
+	for i := range 600 {
+		numerous = append(numerous, textBlock(fmt.Sprint(i)))
+	}
+	e.write("one.jsonl", reply(t, "heavy", heavy...), reply(t, "numerous", numerous...))
+	// 450 entries of 60,000 bytes each: 27 MB.
+	var lines []string
+	for i := range 450 {
+		lines = append(lines, reply(t, fmt.Sprintf("m%d", i), textBlock(full), textBlock(full), textBlock(full)))
+	}
+	e.write("many.jsonl", lines...)
+	e.write("many/subagents/agent-x1.jsonl", lines...)
+
+	page, err := e.Entries(ctx, "one.jsonl", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Blocks without room are listed empty.
+	blocks := page.Entries[0].Message.Blocks
+	if len(blocks) != 100 || blocks[0].Text != full || blocks[99].Text != "" || !blocks[99].Truncated {
+		t.Errorf("heavy: %d blocks, last %+v", len(blocks), blocks[len(blocks)-1].Truncated)
+	}
+	if n := len(encode(t, page.Entries[0])); n > maxEntryBytes+64<<10 {
+		t.Errorf("heavy entry: %d bytes", n)
+	}
+	if m := page.Entries[1].Message; len(m.Blocks) != 500 || m.OmittedBlocks != 100 {
+		t.Errorf("numerous: %d blocks, %d omitted", len(m.Blocks), m.OmittedBlocks)
+	}
+	if x, err := e.Block(ctx, "one.jsonl", "", 1, 599); err != nil || x.Text != "599" {
+		t.Errorf("omitted block = %+v, %v", x, err)
+	}
+
+	// Following From and the number of entries reads every entry once, in
+	// pages that end early.
+	read := map[string]func(from int) (int, []Entry, error){
+		"session": func(from int) (int, []Entry, error) {
+			p, err := e.Entries(ctx, "many.jsonl", from, 0)
+			return p.Total, p.Entries, err
+		},
+		"sub-agent": func(from int) (int, []Entry, error) {
+			p, err := e.Subagent(ctx, "many.jsonl", "x1", from, 0)
+			return p.Total, p.Entries, err
+		},
+	}
+	for name, next := range read {
+		from := 0
+		for from < 450 {
+			total, entries, err := next(from)
+			if err != nil || total != 450 || len(entries) == 0 || len(entries) >= PageSize || entries[0].Index != from {
+				t.Fatalf("%s from %d: %d entries of %d, %v", name, from, len(entries), total, err)
+			}
+			if n := len(encode(t, entries)); n > maxPageBytes+1<<10 {
+				t.Errorf("%s from %d: %d bytes", name, from, n)
+			}
+			from += len(entries)
+		}
+		if from != 450 {
+			t.Errorf("%s: read %d", name, from)
+		}
+	}
+}
+
+func TestSubagentAndToolCall(t *testing.T) {
 	e := fixtureEnv(t)
-	got, err := e.Subagent(ctx, garden, "toolu_agent")
+	got, err := e.Subagent(ctx, garden, "toolu_agent", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,32 +399,39 @@ func TestSubagentAndToolResult(t *testing.T) {
 		t.Errorf("nested = %+v", nested)
 	}
 	encode(t, got)
+	if got.From != 0 || got.Total != len(got.Entries) {
+		t.Errorf("page: from %d, total %d", got.From, got.Total)
+	}
+	second, err := e.Subagent(ctx, garden, "toolu_agent", 1, 1)
+	if err != nil || second.From != 1 || second.Total != got.Total || len(second.Entries) != 1 || second.Entries[0].Index != 1 || len(second.Turns) != 1 {
+		t.Errorf("second page = %+v, %v", second, err)
+	}
 	// An unlinked sub-agent is asked for by its agent id.
-	unlinked, err := e.Subagent(ctx, garden, "bbb222")
+	unlinked, err := e.Subagent(ctx, garden, "bbb222", 0, 0)
 	if err != nil || unlinked.Subagent.AgentID != "bbb222" || len(unlinked.Entries) == 0 {
 		t.Errorf("unlinked = %+v, %v", unlinked, err)
 	}
 	for _, id := range []string{"toolu_bash", "aaa111", "", "none"} {
-		if _, err := e.Subagent(ctx, garden, id); !errors.Is(err, ErrNotFound) {
+		if _, err := e.Subagent(ctx, garden, id, 0, 0); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Subagent(%q) = %v", id, err)
 		}
 	}
 
-	// A result of the session, and one of a sub-agent.
-	if r, err := e.ToolResult(ctx, garden, "toolu_bash"); err != nil || r.Stderr != "warning: one bed is empty" {
-		t.Errorf("bash = %+v, %v", r, err)
+	// A call of the session, and one of a sub-agent.
+	if c, err := e.ToolCall(ctx, garden, "toolu_bash"); err != nil || c.Result == nil || c.Result.Stderr != "warning: one bed is empty" || c.Input == nil {
+		t.Errorf("bash = %+v, %v", c, err)
 	}
-	if _, err := e.ToolResult(ctx, garden, "toolu_nested"); err != nil {
-		t.Errorf("nested result: %v", err)
+	if c, err := e.ToolCall(ctx, garden, "toolu_nested"); err != nil || c.Result == nil {
+		t.Errorf("nested call: %+v, %v", c, err)
 	}
-	for file, id := range map[string]string{queued: "toolu_lost", garden: "none", seeds: ""} {
-		if _, err := e.ToolResult(ctx, file, id); !errors.Is(err, ErrNotFound) {
-			t.Errorf("ToolResult(%s, %q) = %v", file, id, err)
-		}
+	if c, err := e.ToolCall(ctx, queued, "toolu_lost"); err != nil || c.Name != "Read" || c.Result != nil {
+		t.Errorf("a call without a result = %+v, %v", c, err)
 	}
 	// An orphan result belongs to no call.
-	if _, err := e.ToolResult(ctx, queued, "toolu_unknown"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("orphan = %v", err)
+	for file, id := range map[string]string{queued: "toolu_unknown", garden: "none", seeds: ""} {
+		if _, err := e.ToolCall(ctx, file, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ToolCall(%s, %q) = %v", file, id, err)
+		}
 	}
 }
 
