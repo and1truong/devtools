@@ -115,7 +115,7 @@ else "name too long" / "name must be one line"; empty clears. Malformed id → "
 
 ## G5. Session detail screen (02b sections 1-8, missing)
 
-Route `/s/<encoded file>`. Layout: top bar, main column (summary block, conversation),
+Route `/s/<sess>` (`02-architecture.md` §5: file without `.jsonl`, URI-encoded). Layout: top bar, main column (summary block, conversation),
 right section rail (spec 01 line 39, 02b section 9).
 
 1. **Top bar**: breadcrumb `Sessions › <display name>`; actions: Rename (pencil, inline in
@@ -146,7 +146,7 @@ right section rail (spec 01 line 39, 02b section 9).
    Notifications: a small grey line with level icon. Model changes: "Model → X" line.
    Long sessions: entries are fetched in pages of 200 (`Sessions.Entries`) and rendered with
    an IntersectionObserver "load more"; the header metrics come from `Sessions.Detail`.
-6. Each message has a link icon to `/s/<file>/m/<uuid>`.
+6. Each message has a link icon to `/s/<sess>/m/<uuid>`.
 7. Errors: load error → `Error: <message>` (spec 01 §7.3). Missing file → "Session not found".
 8. Keys: 1-9 open rail section N, Esc closes the panel (spec 01 §7.4).
 

@@ -35,7 +35,7 @@ Conclusions:
 | R5 | Artifact window (`Artifacts.OpenWindow`): `Untrusted: true`; `OnWillNavigate` allows only URLs under `<filesBase>/a/<id>/`; open handler = R3; `OnWillDownload` → save dialog. |
 | R6 | Frontend CSP (meta in `index.html`): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: <filesBase>; frame-src <filesBase>; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. |
 | R7 | Frontend code never uses `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, and never listens to `message` events. Markdown renders to React elements only, link/image allow-list per spec 09 line 91. Checked by `frontend/src/lib/security.test.ts` (scans the source tree). |
-| R8 | Dev-only conveniences (web inspector, automation plugin, canary) exist only under build tag `e2e` or in `mygo dev`; release builds use `-tags mygo_noinspector`. |
+| R8 | Dev-only conveniences (web inspector, automation plugin, canary) exist only under build tag `e2e` (`mygo dev` is not used, see `02-architecture.md` §2); release builds use `-tags mygo_noinspector`. |
 | R9 | No TCP listener: no `net.Listen` in `ccviewer/` code; automation plugin only with tag `e2e` and a Unix socket path. Checked by a Go test over `go list -deps` and by `lsof` in e2e. |
 
 ## 3. Transcripts and secrets
@@ -48,6 +48,9 @@ Conclusions:
 - `internal/redact` masks `sk-ant-[A-Za-z0-9_-]+`, `Bearer \S+`, `(?i)(token|key|secret)["'=: ]+\S{8,}`
   and any run of ≥32 base64/hex chars as `***`; applied to every error crossing the binding
   boundary (an `mygo.Intercept` middleware) and to logs.
+- Build tooling executes `main()` (`mygo generate`/`build` in generate mode): phase A of
+  `02-architecture.md` §2 does no I/O, proven by `TestGenerateModeHasNoSideEffects`, and the
+  Makefile runs those commands under a temp guard env.
 - Tests and manual checks never use the real `~/.claude`, OS Trash or app data dir: every
   test sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR` to `t.TempDir()` paths. The
   e2e harness refuses to start if any of them is unset or points inside `$HOME/.claude`,

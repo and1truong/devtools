@@ -34,16 +34,27 @@ the repo root unless shown with `cd ccviewer`.
 - Commit: `S1: scaffold ccviewer app, pin MyGo v0.11.1 and toolchain`
 
 ### S2 — Config, data dir, store, redaction, startup sequence
-- Goal: `main.go` startup steps 1-4 and 7 of `02-architecture.md` §2 (vendor check and
-  scheme come in S14/S15; leave TODO hooks).
+- Goal: the two-phase startup of `02-architecture.md` §2: phase A (registration only, no
+  I/O) and phase B steps 0-4, 6, 7 in `App.WhenReady` (vendor check comes in S14, the
+  `artifact` handler in S7b; leave hooks).
 - Files: `internal/config/*`, `internal/store/*` (+ `migrations/001_init.sql`),
-  `internal/redact/*`, `main.go`.
+  `internal/redact/*`, `internal/app/deps.go`, `main.go`, `generate_test.go`, `Makefile`
+  (guard env + created-files check on `generate`/`build`/`release`).
 - Spec: 01 §1-§4 (lines 3-15), decisions A10-A14, B (home/in-memory row), `02-architecture.md` §3.
 - Accept: strict YAML (unknown key at any level → error naming the key); env > yaml >
   default; DB created with schema v1; newer `user_version` → error "database schema N is
   newer than this app (M)"; staging dir emptied on start; fatal errors go through redact and
   a native dialog (dialog call behind an interface so tests don't open windows);
-  `mygo.Intercept` middleware redacts every binding error.
+  `mygo.Intercept` middleware redacts every binding error; `main()` before `App.Run` does no
+  I/O and no `init()`/package var in `ccviewer/...` does I/O;
+  **`TestGenerateModeHasNoSideEffects`** (package `main`): builds the app binary into
+  `t.TempDir()` (normal environment, so the Go cache works), then runs it with
+  `MYGO_GENERATE=<tmp>/client.ts`, `HOME=<tmp>/home` (empty dir; also `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `APPDATA`, `LOCALAPPDATA` under it), and `CCV_DATA_DIR`, `CC_SESSIONS_DIR`,
+  `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB` pointing at non-existent paths under a temp
+  guard dir, and `CCV_CONFIG` pointing at a file with an unknown key (fatal if read); 30 s
+  timeout (a dialog or an event loop would hang it). Asserts: exit 0, `client.ts` written and
+  non-empty, `<tmp>/home` still empty, guard dir still empty.
 - Commit: `S2: config, data directory, SQLite store and startup sequence`
 
 ### S3 — Transcript parser, entries, turns, pricing, cost
@@ -102,7 +113,13 @@ the repo root unless shown with `cd ccviewer`.
   `internal/app/e2e_automation.go` (`//go:build e2e`, imports MyGo automation plugin),
   `frontend/src/lib/security.test.ts` (R7), `nolisten_test.go` (R9), Makefile `run-sandbox`.
 - Spec: 01 §7 and §8 (lines 37-69) minus out-of-scope items, decisions B (Cmd+click, dialogs), C5, R3, R6-R9.
-- Accept: routes of `02-architecture.md` §5 incl. legacy hash conversion and late-data
+- Accept: route encoding of `02-architecture.md` §5 (`/s/<sess>` without `.jsonl`, one
+  URI-encoded segment) with the dot-free-last-segment invariant tested in `router.test.ts`
+  for every route builder (ids with `-`/`_`, nested project dirs, dirs containing dots);
+  `internal/app/spa_test.go` serves a `fstest.MapFS` frontend through `mygo.FileServer` and
+  asserts every sample route from the builders (raw and `%2F`-encoded) returns `index.html`
+  with 200, and that a missing `/assets/x.js` returns 404; routes of §5 incl. legacy hash
+  conversion, legacy `.jsonl` route rewrite, and late-data
   guard; nav rail with 2 items; palette with 2 items; shortcuts; toasts 2.2 s / 6 s with
   Undo; in-app confirm/prompt; formats of 01 §7.8 (tested); localStorage keys with invalid
   values → default; `OnWillNavigate` + open handler applied to every app window; Cmd+click

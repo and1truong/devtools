@@ -53,22 +53,64 @@ result the browser will produce").
 
 ## 2. Process model and startup
 
-One process. `main.go` runs, in order (spec 01 §1 adapted):
+One process, in two phases. Reason (verified in MyGo v0.11.1): `go tool mygo generate`,
+`mygo build` (it calls `writeClient`, `cmd/mygo/build.go:135`) and `mygo dev`
+(`cmd/mygo/dev.go:138,704`) compile the app and **execute its `main()`** with
+`MYGO_GENERATE=<out.ts>` (`cmd/mygo/proc.go:207-229`). Only `App.Run` notices it and returns
+after writing the client (`app.go:121`); `RequestSingleInstanceLock` also returns early
+(`single_instance.go:68`). Everything `main()` does before `Run` therefore runs on every
+build. Besides, `App.Path(PathUserData)` creates the directory (`paths.go:64-66`) and
+`Dialog.Message` panics before `Run` (`needsApp`, `dialog.go:250`).
 
-1. Resolve the data dir (`CCV_DATA_DIR` or `mygo.App.Path(mygo.PathUserData)`), create it 0700.
+**Phase A — `main()` before `App.Run`: registration only, no I/O.** No file, directory,
+DB, config, log, dialog, network or subprocess access; no `App.Path` call; no
+`RequestSingleInstanceLock` side effects beyond MyGo's own. It only:
+- `mygo.Bind` every service. Services hold a pointer to a `*deps` struct that phase B fills
+  (`atomic.Pointer`); a call before B finished returns "starting" (cannot happen in
+  practice: windows open after B).
+- `mygo.Protocol.Handle("artifact", h)` where `h` reads its deps from the same pointer and
+  answers 503 until ready. This must remain the only `Protocol.Handle` call.
+- `mygo.Intercept` (redaction middleware), `mygo.App.WhenReady(startup)`, then `App.Run()`.
+- In generate mode (`MYGO_GENERATE` set) this is exactly what MyGo needs to write the client,
+  and nothing else happens.
+
+`init()` functions and package-level variable initializers in `ccviewer/...` must not do
+I/O either (they run in `go test` and in generate mode).
+
+**Phase B — `startup()` from `App.WhenReady`** (it starts a goroutine so the main thread is
+not blocked), in order (spec 01 §1 adapted):
+
+0. `RequestSingleInstanceLock()`; if another instance runs, it is focused and we quit.
+1. Resolve the data dir (`CCV_DATA_DIR` or `mygo.App.Path(mygo.PathUserData)`), then chmod 0700.
 2. Load `config.yaml` (strict). Missing file means defaults. Syntax error or unknown key is fatal.
 3. Open the DB (`CC_VIEWER_DB` or `<data>/ccviewer.sqlite`), run migrations. DB `user_version`
    newer than the app is fatal. No downgrade.
 4. Prepare the artifact dir (`CC_ARTIFACTS_DIR` or `<data>/artifacts`): create `items/` and
    `staging/` 0700, empty `staging/`.
 5. Verify the embedded TSX vendor manifest and wrapper (spec 09 line 55 startup check). Invalid is fatal.
-6. `mygo.Protocol.Handle("artifact", artifactfs.Handler(...))`. This must be the only `Protocol.Handle` call.
-7. Bind services (`mygo.Bind`), set window policies, create the main window at `/`.
+6. Publish the deps pointer (bindings and the `artifact` handler become live).
+7. Create the main window at `/` with the window policies.
 
-Fatal = log to `mygo.PathLogs` + native error dialog (`mygo.Dialog`) + exit 1. The redaction
-helper is applied to every fatal message.
+Fatal (phase B only) = log to `mygo.PathLogs` + `mygo.Dialog.Message` (the app is running, so
+this is legal) + `os.Exit(1)`. The redaction helper is applied to every fatal message.
 
 Single instance via `mygo.App.RequestSingleInstanceLock` (Unix domain socket in MyGo, never TCP).
+
+**Other ways `main()` or package code executes, and how each is covered:**
+
+| Path | Executes | Cover |
+|---|---|---|
+| `make generate` (`go tool mygo generate`), `make build` / `make release` (`mygo build`) | `main()` with `MYGO_GENERATE` | phase A only; Makefile guard env (below); `TestGenerateModeHasNoSideEffects` |
+| `mygo dev` | `main()` with `MYGO_GENERATE`, then the real app against the real data dir | **not used**: no Makefile target; interactive runs only via `make run-sandbox` (AGENTS.md) |
+| `go test` of package `main` and other packages | `init()` and package vars, never `main()` | rule: no I/O there; same test runs the binary, which executes every `init()` |
+| e2e harness, `make run-sandbox` | the full app | temp `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`; harness refuses unsafe env |
+| Windows installer `MYGO_APP_CHECK` (`cmd/mygo/nsis.go:422`) | a PowerShell script, not the app | none needed |
+
+Makefile guard: `generate`, `build` and `release` run MyGo with `CCV_DATA_DIR`,
+`CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB` and `CCV_CONFIG` all set
+to paths under a fresh `mktemp -d` guard dir, and fail if anything was created there
+afterwards (defence in depth: even a regression to phase-A I/O then hits a temp dir, not real
+data). `HOME` is not changed (Go's build cache and codesign need it).
 
 ## 3. Data storage
 
@@ -161,8 +203,17 @@ same with `filepath.Clean` + prefix check, and reject paths escaping it with "ba
 
 - React 19, function components, no state library. `src/lib/` holds pure logic with unit
   tests; `src/app/` holds components.
-- Router: History API paths (spec 01 §7.2 minus out-of-scope routes): `/`, `/s/<file>`,
-  `/s/<file>/m/<id>`, `/artifacts`, `/artifacts/new`, `/artifacts/trash`, `/artifacts/<id>`.
+- Router: History API paths (spec 01 §7.2 minus out-of-scope routes): `/`, `/s/<sess>`,
+  `/s/<sess>/m/<id>`, `/artifacts`, `/artifacts/new`, `/artifacts/trash`, `/artifacts/<id>`.
+  `<sess>` = `encodeURIComponent(file without the ".jsonl" suffix)` (one segment, `/` as
+  `%2F`); the router appends `.jsonl` to get `file`. Reason (verified): MyGo's frontend
+  handler (`mygo.FileServer`, `protocol.go:354-372`, used by `SetFrontend`/`mygo build`)
+  serves `index.html` only when the missing path has **no extension** (`path.Ext` of the
+  decoded path), so `/s/x.jsonl` would 404 on reload or in a new window.
+  **Invariant:** the last segment of every app route, after percent-decoding, contains no
+  `.` (session ids, message uuids and artifact ids match dot-free patterns). A legacy route
+  ending in `.jsonl` (only reachable from in-app history) is accepted and rewritten with
+  `replaceState`. A file that does not end in `.jsonl` never gets a route (not a session).
   Unknown paths show the session list; legacy `#/…` forms convert once. A navigation token
   discards late data from an earlier screen.
 - Shell: nav rail (Sessions 💬, Artifacts 🧩), top bar with breadcrumb + actions, section rail

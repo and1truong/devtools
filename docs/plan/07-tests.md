@@ -31,11 +31,11 @@ Rules (from the user's instructions, binding for every agent):
 | `make deps` | `bun install --frozen-lockfile && cd ccviewer && go mod download` |
 | `make vet` | `cd ccviewer && test -z "$$(gofmt -l .)" && go vet ./...` |
 | `make typecheck` | `bunx tsc --noEmit -p tsconfig.json` |
-| `make generate` | `cd ccviewer && go tool mygo generate` |
+| `make generate` | creates a guard dir G with `mktemp -d`, runs `cd ccviewer && go tool mygo generate` with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG` set to paths inside G, and fails if G is not empty afterwards (from S2) |
 | `make vendor` | `bun ccviewer/tsxvendor/build.ts` (from S14) |
 | `make web` | `bun build ccviewer/frontend/src/main.tsx --outdir ccviewer/frontend/dist …` + copy `index.html` |
-| `make build` | `vendor web generate` then `cd ccviewer && go tool mygo build` |
-| `make run-sandbox` | builds with `-tags e2e`, creates temp dirs, copies `ccviewer/testdata/sessions` into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7) |
+| `make build` | `vendor web generate` then `go tool mygo build` under the same guard env and check as `make generate` (it runs `main()` in generate mode too); same for `make release` |
+| `make run-sandbox` | builds with `-tags e2e`, creates temp dirs, copies `ccviewer/testdata/sessions` into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7). The only way to run the app interactively; `mygo dev` is not used (it runs the real app against the real data dir) |
 | `make test-go` | `cd ccviewer && go test ./...` |
 | `make test-ts` | `bun test ccviewer/frontend tools/tsx-artifact` |
 | `make e2e-spike` | `make web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 5m -run TestIsolationSpike ./e2e/` (from S7b) |
@@ -49,12 +49,12 @@ Each slice runs `make vet` (if Go changed) and `make typecheck` (if TS changed),
 | Slice | Exact test command(s) | Why |
 |---|---|---|
 | S1 | `make deps web build && make vet typecheck` | proves toolchain, pins and packaging work before any code |
-| S2 | `cd ccviewer && go test ./internal/config/ ./internal/store/ ./internal/redact/ .` | config strictness, migrations/version guard, redaction, startup order with fake dialog |
+| S2 | `cd ccviewer && go test ./internal/config/ ./internal/store/ ./internal/redact/ .` (includes `TestGenerateModeHasNoSideEffects`, which builds and runs the binary in generate mode, about 30 s) then `make generate` | config strictness, migrations/version guard, redaction, startup with fake dialog; proves build-time execution of `main()` touches no real data; `make generate` exercises the Makefile guard |
 | S3 | `cd ccviewer && go test ./internal/transcript/` | parser, dedupe, turns, cost, read-only guarantee |
 | S4 | `cd ccviewer && go test ./internal/sessions/ ./internal/app/` then `make generate typecheck` | scan/cache/trash/detail; client regenerated |
 | S5 | `cd ccviewer && go test ./internal/projects/ ./internal/sessions/` then `make generate typecheck` | tag/project rules; list rows use effective project |
 | S6 | `cd ccviewer && go test ./internal/insights/` then `make generate typecheck` | fake-CLI runner, lock, timeout, cancel, suggestions |
-| S7 | `bun test ccviewer/frontend/src/lib/router.test.ts ccviewer/frontend/src/lib/formats.test.ts ccviewer/frontend/src/lib/storage.test.ts ccviewer/frontend/src/lib/weeks.test.ts ccviewer/frontend/src/lib/security.test.ts` and `cd ccviewer && go test ./internal/app/ -run 'Policy|Origins' && go test -run NoListen .` | shell logic, CSP/innerHTML scan, navigation policy, no TCP |
+| S7 | `bun test ccviewer/frontend/src/lib/router.test.ts ccviewer/frontend/src/lib/formats.test.ts ccviewer/frontend/src/lib/storage.test.ts ccviewer/frontend/src/lib/weeks.test.ts ccviewer/frontend/src/lib/security.test.ts` and `cd ccviewer && go test ./internal/app/ -run 'Policy|Origins|SPA' && go test -run NoListen .` | shell logic, route encoding invariant, CSP/innerHTML scan, navigation policy, reload/new-window routes served by MyGo's FileServer, no TCP |
 | S7b | `cd ccviewer && go test ./internal/artifactfs/ && go test -run 'Scheme|NoListen' .` then **E2E (named):** `make e2e-spike` | fast handler confinement tests first, then the one real-webview run that proves the isolation design before anything depends on it |
 | Review 1 fixes / Review 2 fixes | tests of touched files + `make vet typecheck`; plus `make e2e-spike` if the fix touches `internal/artifactfs`, `internal/app/policy.go`/`windows.go`/`origins.go`, `ArtifactFrame.tsx` or `index.html` | keep fixes cheap, but never let an isolation-relevant change go unproven |
 | S8 | `bun test ccviewer/frontend/src/lib/markdown/` and `bun test ccviewer/frontend/src/lib/security.test.ts` | renderer features + XSS corpus |

@@ -13,6 +13,12 @@ task names before writing code.
   frontend.
 - Transcripts are read-only; the only write is `Sessions.Trash`. Never read credential files.
   Never print or log tokens; route error text through `internal/redact`.
+- `main()` before `App.Run`, `init()` functions and package-level vars do no I/O: `mygo
+  generate`/`mygo build` execute `main()` (generate mode). All startup I/O runs in
+  `App.WhenReady` (`docs/plan/02-architecture.md` §2). Never run `mygo dev`; run the app only
+  via `make run-sandbox`.
+- App routes: the last path segment never contains `.` (MyGo serves `index.html` only for
+  extension-less paths); session routes drop `.jsonl` (`02-architecture.md` §5).
 - Tests and manual runs use temp dirs only (`CCV_DATA_DIR`, `CC_SESSIONS_DIR`,
   `CC_TRASH_DIR`), never the real `~/.claude`, Trash or app data. Fixtures are synthetic; never
   copy real transcript content into the repo.
