@@ -82,8 +82,14 @@ type runner struct {
 	// usually installed. Tests replace them.
 	systemDirs []string
 
+	// shellTurn is held while the login shell is asked, and guards shell and
+	// askedAgain. It is not mu, which flag checks need meanwhile, and a channel,
+	// so that waiting for it ends with the run.
+	shellTurn  chan struct{}
+	shell      *loginShell // what came of asking the login shell
+	askedAgain bool        // it was asked a second time, after no answer
+
 	mu      sync.Mutex
-	shell   *loginShell     // what the login shell said, once it did
 	checked map[string]bool // executables whose flags were checked
 }
 
@@ -95,6 +101,7 @@ func newRunner(configured, model string) *runner {
 		timeout:      runTimeout,
 		shellTimeout: shellTimeout,
 		systemDirs:   []string{"/opt/homebrew/bin", "/usr/local/bin"},
+		shellTurn:    make(chan struct{}, 1),
 		checked:      map[string]bool{},
 	}
 }
@@ -313,9 +320,20 @@ func parseResult(out []byte) (cliResult, bool) {
 // (decision C2). An app opened from the Finder does not have the PATH of a
 // shell, so the usual places are looked in and the login shell is asked.
 func (r *runner) locate(ctx context.Context) (string, []string, error) {
-	home, _ := os.UserHomeDir()
-	shell := r.askShell(ctx)
+	shell, askedNow := r.askShell(ctx, false)
+	bin, env, err := r.lookUp(shell)
+	// An earlier question got no answer and claude is nowhere else: the shell
+	// may know it this time. A configured path does not depend on the shell.
+	if errors.Is(err, ErrNoClaude) && r.configured == "" && shell.fallback && !askedNow {
+		shell, _ = r.askShell(ctx, true)
+		return r.lookUp(shell)
+	}
+	return bin, env, err
+}
 
+// lookUp is locate with what is known of the login shell.
+func (r *runner) lookUp(shell loginShell) (string, []string, error) {
+	home, _ := os.UserHomeDir()
 	var candidates []string
 	if r.configured != "" {
 		// A configured path is the only one: another claude must not run in
@@ -375,6 +393,8 @@ func (r *runner) environment(bin, shellPath string) []string {
 type loginShell struct {
 	path   string // its PATH
 	claude string // the claude it would run
+	// fallback marks that the shell was asked and did not answer.
+	fallback bool
 }
 
 // The output of a shell's profile files comes before what these mark.
@@ -385,31 +405,45 @@ const (
 	shellScript = `printf '\n` + pathMark + `%s\n' "$PATH"; echo ` + claudeMark + `; command -v claude`
 )
 
-// askShell runs the login shell, until it has answered once. It returns the
-// zero value when there is no answer: Windows, no shell, too slow.
-func (r *runner) askShell(ctx context.Context) loginShell {
+// askShell returns what the login shell knows, and whether this call ran it. It
+// is run once in the life of the app: no answer (no shell, too slow) is kept
+// too, as a fallback, so that a slow profile is waited for once. With again, a
+// fallback is replaced by asking a second time, which also happens only once.
+// A question cut short by ctx says nothing of the shell and is not kept. On
+// Windows there is no shell to ask.
+func (r *runner) askShell(ctx context.Context, again bool) (answered loginShell, ran bool) {
 	if runtime.GOOS == "windows" {
-		return loginShell{}
+		return loginShell{}, false
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.shell != nil {
-		return *r.shell
+	select {
+	case r.shellTurn <- struct{}{}:
+		defer func() { <-r.shellTurn }()
+	case <-ctx.Done():
+		return loginShell{}, false
+	}
+	retry := again && r.shell != nil && r.shell.fallback && !r.askedAgain
+	if r.shell != nil && !retry {
+		return *r.shell, false
 	}
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"
 	}
-	ctx, cancel := context.WithTimeout(ctx, r.shellTimeout)
+	limited, cancel := context.WithTimeout(ctx, r.shellTimeout)
 	defer cancel()
 	out := &capped{max: maxStderr}
 	// The status is that of the last command, which fails without a claude.
-	_ = execute(ctx, shell, []string{"-lc", shellScript}, os.Environ(), "", nil, out, io.Discard)
+	_ = execute(limited, shell, []string{"-lc", shellScript}, os.Environ(), "", nil, out, io.Discard)
 	answered, ok := readShell(out.String())
-	if ok {
-		r.shell = &answered
+	if !ok {
+		if ctx.Err() != nil {
+			return loginShell{}, true
+		}
+		answered = loginShell{fallback: true}
 	}
-	return answered
+	r.shell = &answered
+	r.askedAgain = r.askedAgain || retry
+	return answered, true
 }
 
 func readShell(out string) (loginShell, bool) {

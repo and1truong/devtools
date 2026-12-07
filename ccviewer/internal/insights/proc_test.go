@@ -170,3 +170,124 @@ func TestSlowLoginShellIsGivenUp(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// countedShell is a login shell that notes each time it is asked and then does
+// body. asks returns how often that was.
+func countedShell(t *testing.T, root, body string) (asks func() int) {
+	t.Helper()
+	noted := filepath.Join(root, "asks")
+	t.Setenv("SHELL", script(t, filepath.Join(root, "sh", "counted"), "echo asked >> '"+noted+"'\n"+body))
+	return func() int {
+		data, err := os.ReadFile(noted)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "\n")
+	}
+}
+
+func TestSlowLoginShellIsAskedOnce(t *testing.T) {
+	c, d := fakeClaude(t)
+	asks := countedShell(t, d.Root, "exec /bin/sleep 60")
+	r := testRunner(c.path)
+	r.shellTimeout = time.Second
+	for range 2 {
+		if bin, _, err := r.locate(ctx); err != nil || bin != c.path {
+			t.Fatalf("%q, %v", bin, err)
+		}
+	}
+	if n := asks(); n != 1 {
+		t.Errorf("the shell was asked %d times", n)
+	}
+}
+
+// Without a claude, one more question may tell where it is, but only one.
+func TestFailedLoginShellIsAskedAgainOnce(t *testing.T) {
+	_, d := fakeClaude(t)
+	asks := countedShell(t, d.Root, "exit 1")
+	r := testRunner("")
+	for i, want := range []int{1, 2, 2} {
+		if _, _, err := r.locate(ctx); !errors.Is(err, ErrNoClaude) {
+			t.Fatalf("lookup %d: %v", i+1, err)
+		}
+		if n := asks(); n != want {
+			t.Errorf("after lookup %d the shell was asked %d times, want %d", i+1, n, want)
+		}
+	}
+
+	// A configured path does not come from the shell: asking again is no help.
+	r = testRunner(filepath.Join(d.Root, "missing"))
+	before := asks()
+	for range 3 {
+		if _, _, err := r.locate(ctx); !errors.Is(err, ErrNoClaude) {
+			t.Fatal(err)
+		}
+	}
+	if n := asks() - before; n != 1 {
+		t.Errorf("with a configured path the shell was asked %d times", n)
+	}
+}
+
+func TestLoginShellAnswersTheSecondTime(t *testing.T) {
+	_, d := fakeClaude(t)
+	inShell := script(t, filepath.Join(d.Root, "shellbin", "claude"), "exit 0")
+	first := filepath.Join(d.Root, "first")
+	asks := countedShell(t, d.Root, "if [ ! -e '"+first+"' ]; then : > '"+first+"'; exit 1; fi\n"+
+		"PATH='"+filepath.Dir(inShell)+"'\neval \"$2\"")
+	r := testRunner("")
+	if _, _, err := r.locate(ctx); !errors.Is(err, ErrNoClaude) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if bin, _, err := r.locate(ctx); err != nil || bin != inShell {
+			t.Fatalf("%q, %v", bin, err)
+		}
+	}
+	if n := asks(); n != 2 {
+		t.Errorf("the shell was asked %d times", n)
+	}
+}
+
+// A run waiting for the shell can be cancelled and holds nothing else up, and a
+// cancelled question is not taken for the shell's answer.
+func TestCancelWhileTheLoginShellIsAsked(t *testing.T) {
+	c, d := fakeClaude(t)
+	asks := countedShell(t, d.Root, "exec /bin/sleep 60")
+	r := testRunner(c.path)
+	r.shellTimeout = 30 * time.Second
+	asking, cancelAsking := context.WithCancel(ctx)
+	defer cancelAsking()
+	asked := make(chan struct{})
+	go func() {
+		defer close(asked)
+		r.locate(asking)
+	}()
+	for range 1000 {
+		if asks() == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	started := time.Now()
+	if !r.mu.TryLock() {
+		t.Error("the lock of the flag checks is held while the shell is asked")
+	} else {
+		r.mu.Unlock()
+	}
+	waiting, cancelWaiting := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancelWaiting()
+	r.locate(waiting)
+	if took := time.Since(started); took > 10*time.Second {
+		t.Errorf("the waiting run was held for %v", took)
+	}
+
+	cancelAsking()
+	<-asked
+	r.shellTimeout = time.Second
+	r.locate(ctx)
+	r.locate(ctx)
+	if n := asks(); n != 2 {
+		t.Errorf("the shell was asked %d times", n)
+	}
+}
