@@ -463,6 +463,18 @@ func TestSensitiveNames(t *testing.T) {
 		{"*.tfstate", []string{"terraform.tfstate", "A.TFState"}, []string{"tfstate.ts", "a.tfstate.md"}},
 		{"*.tfvars", []string{"prod.tfvars", "A.TFVARS"}, []string{"tfvars.md", "main.tf"}},
 		{"*.sqlite", []string{"data.sqlite", "A.SQLite"}, []string{"sqlite.js", "a.sqlite.md"}},
+		{"*.tfstate.backup", []string{"terraform.tfstate.backup", "A.TFState.BACKUP"},
+			[]string{"tfstate.backup", "a.tfstate.backup.md", "a.tfstate-backup", "notes.backup", "a.tfstatebackup"}},
+		{"*.sqlite3", []string{"db.sqlite3", "A.SQLite3"}, []string{"sqlite3", "sqlite3.js", "a.sqlite3.md", "a.sqlite4"}},
+		{"*.sqlite-wal", []string{"db.sqlite-wal", "A.SQLITE-WAL"},
+			[]string{"sqlite-wal", "a.sqlite_wal", "a.sqlite-wal.md", "a.db-wal"}},
+		{"*.sqlite-journal", []string{"db.sqlite-journal", "A.Sqlite-Journal"},
+			[]string{"sqlite-journal", "a.sqlite.journal", "a.sqlite-journal.md", "my-journal"}},
+		{"secrets.yml", []string{"secrets.yml", "Secrets.YML"},
+			[]string{"secrets.yml.md", "my-secrets.yml", "secret.yml", "secrets.ym", "config.yml"}},
+		{"serviceAccountKey.json", []string{"serviceAccountKey.json", "serviceaccountkey.json", "SERVICEACCOUNTKEY.JSON"},
+			[]string{"serviceAccountKey.json.md", "serviceAccountKey.ts", "myServiceAccountKey.json",
+				"serviceAccountKey-2.json", "serviceAccount.json"}},
 		{"no pattern", nil, []string{"data.json", "package.json", "index.html", "app.ts"}},
 	} {
 		t.Run(c.pattern, func(t *testing.T) {
@@ -488,7 +500,9 @@ func TestSensitiveNames(t *testing.T) {
 func TestImportSkipsSecretFiles(t *testing.T) {
 	left := []string{"AuthKey.p8", "app.jks", "app.keystore", "client_secret_1.json", "credentials.json",
 		"deploy/PROD.ENV", "deploy/secrets.yaml", "host.ppk", "infra/prod.tfvars", "infra/terraform.tfstate",
-		"service-account-ci.json", "store.sqlite", "vault.kdbx"}
+		"service-account-ci.json", "store.sqlite", "vault.kdbx",
+		"deploy/secrets.yml", "infra/terraform.tfstate.backup", "keys/serviceAccountKey.json", "store.sqlite-journal",
+		"store.sqlite-wal", "store.sqlite3"}
 	taken := map[string]string{"index.html": "x", "env.ts": "x", "credentials.md": "x", "secrets.yaml.md": "x",
 		"data.json": "x", "old.env/readme.txt": "x"}
 	all := maps.Clone(taken)
@@ -505,7 +519,7 @@ func TestImportSkipsSecretFiles(t *testing.T) {
 	} {
 		t.Run(source, func(t *testing.T) {
 			f := newFixture(t)
-			got := f.bothNotes(make(f), "Skipped 13 hidden or sensitive files: "+
+			got := f.bothNotes(make(f), "Skipped 19 hidden or sensitive files: "+
 				"AuthKey.p8, app.jks, app.keystore, client_secret_1.json, credentials.json, …")
 			if files := f.stored(got.Artifact.ID); !maps.Equal(files, taken) {
 				t.Errorf("stored %q", slices.Sorted(maps.Keys(files)))
@@ -577,7 +591,8 @@ func TestZipChecksWhatItSkips(t *testing.T) {
 func TestImportRefusesPrivateFile(t *testing.T) {
 	f := newFixture(t)
 	for _, name := range []string{".notes.md", ".env", "id_rsa.md", "ID_ED25519.html", "server.key", "cert.pem",
-		"Prod.env", "credentials.json", "secrets.yaml", "store.sqlite"} {
+		"Prod.env", "credentials.json", "secrets.yaml", "secrets.yml", "serviceAccountKey.json", "store.sqlite",
+		"store.sqlite3"} {
 		f.refused(f.file(name, "invented"), name+" looks like a hidden or sensitive file and was not imported")
 	}
 	// A zip is judged by what it holds.

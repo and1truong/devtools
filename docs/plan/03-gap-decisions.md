@@ -421,7 +421,9 @@ multipart parts are dropped. Fills and choices:
    `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*` and, added after Review 2 (approved by the
    user), `*.p8`, `*.jks`, `*.keystore`, `*.ppk`, `*.kdbx`, `*.env`, `credentials*.json`,
    `client_secret*.json`, `service-account*.json`, `secrets.yaml`, `*.tfstate`, `*.tfvars`,
-   `*.sqlite`. The list is of names only, so it does not find every secret. Reason: an
+   `*.sqlite` and, added at the final review (approved by the user, 2026-12-08),
+   `*.tfstate.backup`, `*.sqlite3`, `*.sqlite-wal`, `*.sqlite-journal`, `secrets.yml`,
+   `serviceAccountKey.json`. The list is of names only, so it does not find every secret. Reason: an
    artifact's script can read its own files and send them out (R10), so a project folder's
    `.env` or `.git` must not land there. Skipped files count towards neither limit. `notes` gets
    "Skipped N hidden or

@@ -96,9 +96,10 @@ var sensitiveNames = []string{
 	"*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
 	"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
 	// Credentials and settings that carry secrets.
-	"*.env", "credentials*.json", "client_secret*.json", "service-account*.json", "secrets.yaml",
+	"*.env", "credentials*.json", "client_secret*.json", "service-account*.json", "serviceaccountkey.json",
+	"secrets.yaml", "secrets.yml",
 	// State and data.
-	"*.tfstate", "*.tfvars", "*.sqlite",
+	"*.tfstate", "*.tfstate.backup", "*.tfvars", "*.sqlite", "*.sqlite3", "*.sqlite-wal", "*.sqlite-journal",
 }
 
 // sensitive reports the lowercase name of a file that sensitiveNames covers.
