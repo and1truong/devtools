@@ -99,6 +99,204 @@ describe("R3 and R7", () => {
   });
 });
 
+// R6: the policy lets frames load blob: and data: pages, for the downloads of
+// an artifact. A blob: made by an app page would have the app's origin, so the
+// app's pages make none and put nothing but artifact pages in a frame.
+
+// The files that may render an <iframe>, relative to src. A frame added here is
+// held to the rules of frameProblems.
+const frameFiles = new Set(["app/artifacts/ArtifactFrame.tsx"]);
+
+const anywhere: [string, RegExp][] = [
+  ["createObjectURL", /\bcreateObjectURL\b/],
+  // An object key is followed by a space.
+  ["a blob: URL", /\bblob:(?!\s)/i],
+  ["a data:text/html URL", /\bdata:text\/html/i],
+  ["a frame made in code", /["'`](iframe|frame|embed)["'`]|\bcreateElement(NS)?\s*\([^)]*["'`]object["'`]/i],
+];
+
+// A frame's address may be set by its src attribute only.
+const inFrameFiles: [string, RegExp][] = [
+  ["an assignment to src or srcdoc", /\.\s*(src|srcdoc)\s*=(?!=)/i],
+  ["setAttribute", /\bsetAttribute(NS)?\b/],
+  ["the document of a frame", /\b(contentWindow|contentDocument)\b/],
+];
+
+interface Attribute {
+  name: string;
+  /** As written, with its quotes or braces; "" without a value. */
+  value: string;
+}
+
+// The index after the string or the braces that open at i.
+function skipValue(code: string, i: number): number {
+  let depth = 0;
+  let quote = "";
+  for (; i < code.length; i++) {
+    const char = code[i]!;
+    if (quote) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+    } else if (char === '"' || char === "'" || char === "`") quote = char;
+    else if (char === "{") depth++;
+    else if (char === "}") depth--;
+    if (!quote && depth === 0) return i + 1;
+  }
+  return i;
+}
+
+// The attributes of the tag whose name ends at i.
+function attributes(code: string, i: number): Attribute[] {
+  const found: Attribute[] = [];
+  const gap = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/y;
+  const name = /[A-Za-z_][\w:.-]*/y;
+  while (i < code.length) {
+    gap.lastIndex = i;
+    gap.exec(code);
+    i = gap.lastIndex;
+    if (code[i] === ">" || code.startsWith("/>", i)) return found;
+    if (code[i] === "{") {
+      const end = skipValue(code, i);
+      found.push({ name: "{...}", value: code.slice(i, end) });
+      i = end;
+      continue;
+    }
+    name.lastIndex = i;
+    const match = name.exec(code);
+    if (!match) break;
+    i = name.lastIndex;
+    let value = "";
+    const equals = /\s*=\s*/y;
+    equals.lastIndex = i;
+    if (equals.exec(code)) {
+      const end = skipValue(code, equals.lastIndex);
+      value = code.slice(equals.lastIndex, end);
+      i = end;
+    }
+    found.push({ name: match[0].toLowerCase(), value });
+  }
+  found.push({ name: "{...}", value: "unread" }); // not understood: refused
+  return found;
+}
+
+// Whether value is {artifactFrameURL(...)}, alone or with "!".
+function isCheckedAddress(value: string): boolean {
+  const start = /^\{\s*artifactFrameURL\(/.exec(value);
+  if (!start) return false;
+  let depth = 1;
+  let i = start[0].length;
+  for (; i < value.length && depth > 0; i++) {
+    if (value[i] === "(") depth++;
+    else if (value[i] === ")") depth--;
+  }
+  return depth === 0 && /^\s*!?\s*\}$/.test(value.slice(i));
+}
+
+const importsCheck = (code: string) =>
+  /import\s*\{[^}]*\bartifactFrameURL\b[^}]*\}\s*from\s*["'][./]*(lib\/)?frames\.ts["']/.test(code) &&
+  !/\bartifactFrameURL\s+as\b|\bas\s+artifactFrameURL\b|\b(function|const|let|var)\s+artifactFrameURL\b/.test(code);
+
+function frameProblems(file: string, code: string): string[] {
+  const problems = anywhere.filter(([, pattern]) => pattern.test(code)).map(([name]) => name);
+  const allowed = frameFiles.has(file);
+  if (allowed) problems.push(...inFrameFiles.filter(([, pattern]) => pattern.test(code)).map(([name]) => name));
+  for (const match of code.matchAll(/<(iframe|frame|object|embed)(?=[\s/>])/g)) {
+    const tag = match[1]!;
+    if (!allowed || tag !== "iframe") {
+      problems.push(`<${tag}>`);
+      continue;
+    }
+    const found = attributes(code, match.index + match[0].length);
+    const get = (name: string) => found.find((attribute) => attribute.name === name)?.value;
+    if (get("{...}") !== undefined) problems.push("a frame with spread attributes");
+    if (get("ref") !== undefined) problems.push("a frame with a ref");
+    if (get("sandbox") === undefined) problems.push("a frame without sandbox");
+    const src = get("src");
+    if (src !== undefined && !(isCheckedAddress(src) && importsCheck(code))) {
+      problems.push("a frame src that is not artifactFrameURL(...)");
+    }
+    if (get("srcdoc") !== undefined && (get("sandbox") !== '""' || src !== undefined)) {
+      problems.push('a srcdoc frame without sandbox=""');
+    }
+  }
+  return problems;
+}
+
+describe("R6 frames", () => {
+  test("only artifact pages go into a frame, and no source makes a blob: or data: page", () => {
+    const files = allSources();
+    const names = files.map((file) => relative(sources, file));
+    for (const file of frameFiles) expect(names).toContain(file);
+    const found = files.flatMap((file) => {
+      const name = relative(sources, file);
+      return frameProblems(name, readFileSync(file, "utf8")).map((problem) => `${name}: ${problem}`);
+    });
+    expect(found).toEqual([]);
+  });
+
+  const listed = "app/artifacts/ArtifactFrame.tsx";
+  const imported = 'import { artifactFrameURL } from "../../lib/frames.ts";\n';
+
+  test("the check can fail", () => {
+    for (const code of [
+      "URL.createObjectURL(file)",
+      "const make = URL.createObjectURL;",
+      'location.href = "blob:" + id',
+      "const a = `BLOB:${id}`",
+      'const page = "data:text/html,<p>x</p>"',
+      'document.createElement("iframe")',
+      'const Tag = "iframe";',
+      'createElement("embed", props)',
+      'createElement("object", { data })',
+      "<iframe src={url} />",
+      '<iframe\n  sandbox="" srcDoc={html} />',
+      "<frame src={url} />",
+      "<object data={url} />",
+      "<embed src={url} />",
+    ]) {
+      expect([code, frameProblems("app/Other.tsx", code)]).not.toEqual([code, []]);
+    }
+    for (const code of [
+      '<iframe sandbox="" src={url} />',
+      '<iframe sandbox="" src="https://example.com/" />',
+      '<iframe sandbox="" src={artifactFrameURL(url) ?? url} />',
+      '<iframe sandbox="" src={artifactFrameURL(url) || "about:blank"} />',
+      '<iframe sandbox="" src={ready ? artifactFrameURL(url)! : url} />',
+      "<iframe src={artifactFrameURL(url)!} />",
+      '<iframe sandbox="" {...props} />',
+      '<iframe sandbox="" src={artifactFrameURL(url)!} {...props} />',
+      '<iframe sandbox="" ref={frame} />',
+      "<iframe sandbox={S} onLoad={() => go()} src={url} />",
+      "<iframe srcDoc={html} />",
+      '<iframe sandbox="allow-same-origin" srcDoc={html} />',
+      '<iframe sandbox="allow-scripts" srcdoc={html} />',
+      '<iframe sandbox="" srcDoc={html} src={artifactFrameURL(url)!} />',
+      '<object sandbox="" data={url} />',
+      "frame.src = url",
+      "frame.srcdoc = html",
+      'frame.setAttribute("src", url)',
+      "frame.contentWindow.location = url",
+    ]) {
+      expect([code, frameProblems(listed, imported + code)]).not.toEqual([code, []]);
+    }
+    const good = '<iframe sandbox="" src={artifactFrameURL(url)!} />';
+    expect(frameProblems(listed, good)).not.toEqual([]); // not imported
+    expect(frameProblems(listed, `const artifactFrameURL = (u) => u;\n${good}`)).not.toEqual([]);
+    expect(frameProblems(listed, `import { artifactFrameURL } from "./mine.ts";\n${good}`)).not.toEqual([]);
+  });
+
+  test("the allowed forms pass", () => {
+    for (const code of [
+      '<iframe sandbox="" src={artifactFrameURL(url)!} />',
+      "<iframe\n  key={id}\n  sandbox={SANDBOX}\n  onLoad={() => a > b}\n  src={artifactFrameURL(make(id))}\n/>",
+      '<iframe sandbox="" srcDoc={html} />',
+    ]) {
+      expect([code, frameProblems(listed, imported + code)]).toEqual([code, []]);
+    }
+    expect(frameProblems("app/Other.tsx", 'type T = { blob: Blob }; const a = "data:image/png;base64,"; typeof x === "object"')).toEqual([]);
+  });
+});
+
 describe("R6", () => {
   const page = readFileSync(join(frontend, "index.html"), "utf8");
 
