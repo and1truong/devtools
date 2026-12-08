@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S15 →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12 … S15 →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -330,6 +330,28 @@ the repo root unless shown with `cd ccviewer`.
   link" (dropped, C5/B); Overview total = list figure with "of which sub-agents $X" (G3); keys 1-9, Esc, j/k; panel state in `cc.rail.open`; hidden <900 px.
 - Commit: `S11: session section rail, panel sections and message page`
 
+### S11b — Session UI follow-ups from S10/S11
+- Goal: settle the points found in S10 and S11 before the artifact slices.
+- Files: `internal/insights/*`, `internal/sessions/*`, `internal/app/*`, generated client,
+  `frontend/src/app/sessions/*`, `frontend/src/app/session/{SummaryBlock,InsightsSection}.tsx`,
+  `frontend/src/app/message/MessagePage.tsx`, `frontend/src/app/session/ToolCall.tsx`, related `src/lib` + tests.
+- Accept:
+  1. **Delete confirmation** for an insight (summary block Delete, Insights section ×):
+     in-app confirm "Delete the <kind>? Generating it again calls the model." with Cancel
+     (default) / Delete. A gap decision (G5 had none), recorded in `03-gap-decisions.md` G5.
+  2. **One running-state call for the list:** new binding `Insights.RunningAll()` →
+     `{ [sessionId]: kind[] }`. The list calls it once per load/reload and then follows
+     `InsightProgress` events; no per-row `Running` calls remain (the detail page keeps
+     `Running(id)`). Test: list state reducer over events (pure function).
+  3. **Go-side clipping for `Sessions.Message`** (same rules as `Entries`): text blocks
+     longer than 200,000 chars clipped with `truncated: true`; every string inside a tool
+     input longer than 20,000 chars clipped, the call marked `inputTruncated: true`; tool
+     results clipped at 20,000 as in `Entries`. Full values on demand: existing
+     `Sessions.ToolResult`, new `Sessions.ToolInput(file, toolUseID)` and
+     `Sessions.MessageText(file, messageID)`. The page shows "Show full" where truncated.
+     Apply the same input clipping to `Entries` if it does not already do so (check S4).
+- Commit: `S11b: insight delete confirmation, one running-state call, message clipping`
+
 ### S12 — Artifacts core backend
 - Files: `internal/artifacts/{model,slug,validate,store,mdpreview,titles,service}.go`,
   `testdata/tsx-titles.json` (shared title table, spec 10 line 59), `internal/app/artifacts.go`, regenerate client.
@@ -488,7 +510,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
+Covers: S11b (running-state call, clipping); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens

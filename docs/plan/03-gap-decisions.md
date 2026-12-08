@@ -210,6 +210,13 @@ right section rail (spec 01 line 39, 02b section 9).
    end early, so the next starts at `from + entries.length` until `total`) and rendered with
    an IntersectionObserver "load more"; the header metrics come from `Sessions.Detail`.
 6. Each message has a link icon to `/s/<sess>/m/<uuid>`.
+   *(Recorded after S11, deviation from 02b line 65.)* In the panel's "In this session"
+   list a plain click scrolls the conversation to that message (loading pages as needed)
+   and highlights it; Cmd+click opens the single-message page in a new window. The
+   message page stays reachable through the link icon. Reason: keeping the reader in the
+   conversation is the more useful default on desktop, where there is no browser tab.
+   *(Added after S10, done in S11b.)* Deleting an insight asks first: "Delete the
+   <kind>? Generating it again calls the model." (Cancel default).
 7. Errors: load error → `Error: <message>` (spec 01 §7.3). Missing file → "Session not found".
 8. Keys: 1-9 open rail section N, Esc closes the panel (spec 01 §7.4).
 

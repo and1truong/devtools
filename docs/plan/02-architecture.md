@@ -197,7 +197,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 |---|---|
 | (02, missing) list sessions | `Sessions.List() (ListResult)` rows + filters metadata (see gap G4) |
 | (02, missing) session detail | `Sessions.Detail(file) (Detail)`; `Sessions.Entries(file, from, count)` and `Sessions.Subagent(file, toolUseID, from, count)` (bounded pages, §4.1); `Sessions.ToolCall(file, toolUseID)` (full arguments and result); `Sessions.Block(file, agentID, entryIndex, blockIndex)` (one full block) |
-| (02, missing) single message | `Sessions.Message(file, messageID)` |
+| (02, missing) single message | `Sessions.Message(file, messageID)` (clipped; full values via `Sessions.MessageText`, `ToolInput`, `ToolResult`, S11b) |
 | (02, missing) rename | `Sessions.Rename(id, name)` |
 | DELETE /api/session?file= | `Sessions.Trash(file)` |
 | (04, missing) set project | `Projects.SetSessionProject(id, projectName)` ("" = automatic) |
@@ -206,7 +206,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | GET /api/tags | `Tags.List()` |
 | PATCH /api/tags | `Tags.Rename(name, newName)` |
 | GET /api/insights?file= | `Insights.Get(file)` |
-| (new, S6b) | `Insights.Running(file) []kind`, `Insights.Cancel(file, kind)`, `Insights.Status() {claudeAvailable, problem}`; event `InsightProgress {file, kind, state: running|done|failed|canceled, error?}` (`mygo.NewEvent`) |
+| (new, S6b) | `Insights.Running(file) []kind`, `Insights.RunningAll()` (S11b), `Insights.Cancel(file, kind)`, `Insights.Status() {claudeAvailable, problem}`; event `InsightProgress {file, kind, state: running|done|failed|canceled, error?}` (`mygo.NewEvent`) |
 | POST /api/insights | `Insights.Create(ctx, file, kind)` (cancel = AbortSignal from the page) |
 | DELETE /api/insights | `Insights.Delete(file, kind)` |
 | POST /api/insights/suggestion | `Insights.ApplySuggestion(req)` / `Insights.DismissSuggestion(file)` |
