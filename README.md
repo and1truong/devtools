@@ -137,6 +137,12 @@ can check on the release build is in `docs/manual-checklist.md` (in Vietnamese).
   Import only what you would open in a browser. Protection between artifacts rests on each
   one's address being secret, and a server an artifact calls can learn that artifact's address
   (`docs/plan/04-security.md` R10, R12).
+- **An artifact's dialogs look like the app's own.** `alert`, `confirm` and `prompt` of an
+  artifact appear as a native sheet on the app's window, without saying who asks. A hostile
+  artifact could ask for a password or token that way (what you type goes to the artifact, which
+  has network access), or lock the window by asking in a loop. Never type a secret into such a
+  sheet. Kept because the artifacts are internal; to be revisited before importing artifacts
+  from outsiders (R4). Reasoned from MyGo's source, not reproduced.
 - **A plain link in the viewer offers only the site's front page.** The webview reports just
   the origin of what it refused, so the "This artifact tried to open" bar and its "Open in
   browser" get `https://host/`, without path or query. "Open in new window" shows and opens the
