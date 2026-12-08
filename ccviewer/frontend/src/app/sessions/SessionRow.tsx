@@ -7,8 +7,9 @@ import { count, money, shortDateTime, tildePath } from "../../lib/formats.ts";
 import { sessionPath } from "../../lib/router.ts";
 import { displayName, subagentLabel, summaryNotes } from "../../lib/sessionFilters.ts";
 import { AppInfo, type Row } from "../../mygo.ts";
+import { ClaudeButton } from "../ClaudeButton.tsx";
 import { errorText, isComposing, useApp } from "../context.ts";
-import { askInsightRunning, generateInsight, useInsightRunning } from "../insightRuns.ts";
+import { askInsightRunningOnce, summarize as startSummary, useInsightRunning } from "../insightRuns.ts";
 import { showToast } from "../Toasts.tsx";
 import { SummaryPopover } from "./SummaryPopover.tsx";
 
@@ -26,8 +27,10 @@ export interface Rename {
 }
 
 export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
-  const { router, reloadSessions } = useApp();
+  const { router } = useApp();
   const running = useInsightRunning(row.file, "summary");
+  // A summary may have been started before this page was open.
+  useEffect(() => askInsightRunningOnce(row.id, row.file, "summary"), [row.id, row.file]);
   const canSummarize = !row.hasSummary || row.summaryStale;
   const editing = rename.draft !== null;
   const path = sessionPath(row.file);
@@ -57,10 +60,7 @@ export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
 
   const summarize = () => {
     hidePopover();
-    generateInsight(row.file, "summary").then(
-      () => reloadSessions().catch((error) => showToast(`Error: ${errorText(error)}`)),
-      (error) => showToast(`Summarize failed: ${errorText(error)}`),
-    );
+    startSummary(row.file);
   };
 
   const summarizeLabel = row.hasSummary ? "Update summary" : "Summarize this session";
@@ -73,14 +73,11 @@ export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
       onClick={(event) => {
         // What is clickable inside the row does its own thing, and a stray click
         // must not leave a name half typed.
-        if (editing || (event.target as Element).closest("a, button, input, form, .summary-popover")) return;
+        if (editing || (event.target as Element).closest("a, button, input, form, .summary-popover, .tip-host")) return;
         open(event);
       }}
       onKeyDown={(event) => {
         if (event.target === event.currentTarget && event.key === "Enter") open(event);
-      }}
-      onMouseEnter={() => {
-        if (canSummarize) askInsightRunning(row.id, row.file, "summary");
       }}
     >
       <div className="session-main" onMouseEnter={(event) => showPopoverSoon(event.currentTarget)} onMouseLeave={hidePopover}>
@@ -152,16 +149,15 @@ export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
       </div>
       <div className="session-actions">
         {(canSummarize || running) && (
-          <button
-            type="button"
+          <ClaudeButton
             className={running ? "icon-button busy" : "icon-button"}
-            aria-label={summarizeLabel}
+            label={summarizeLabel}
             title={summarizeLabel}
-            disabled={running}
+            busy={running}
             onClick={summarize}
           >
             {running ? "…" : <span aria-hidden="true">✨</span>}
-          </button>
+          </ClaudeButton>
         )}
         <button
           type="button"

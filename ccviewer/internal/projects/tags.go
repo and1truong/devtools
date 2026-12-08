@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"ccviewer/internal/redact"
 	"ccviewer/internal/transcript"
 )
 
@@ -46,9 +47,10 @@ func normalizeTag(tag string) string {
 	return strings.Join(strings.Fields(strings.ToLower(tag)), "-")
 }
 
+// checkTagLength names the tag it refuses, which the user typed.
 func checkTagLength(tag string) error {
 	if utf8.RuneCountInString(tag) > maxTagRunes {
-		return fmt.Errorf(`tag "%s" longer than %d chars`, tag, maxTagRunes)
+		return redact.Safe(fmt.Sprintf(`tag "%s" longer than %d chars`, tag, maxTagRunes))
 	}
 	return nil
 }

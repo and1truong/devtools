@@ -19,11 +19,13 @@ import {
   subtitle,
   summaryNotes,
   tagOptions,
+  visibleSessions,
   weekKeyAt,
   weekOptions,
 } from "./sessionFilters.ts";
 
-const at = (iso: string) => Date.parse(`${iso}Z`);
+// A time without a zone is local time, which the weeks are those of.
+const at = (iso: string) => Date.parse(iso);
 // A Wednesday of 2026-W11.
 const NOW = at("2026-03-11T12:00:00");
 const CURRENT = "2026-W11";
@@ -98,7 +100,7 @@ describe("filters and the URL", () => {
 });
 
 describe("filterSessions", () => {
-  test("by week, in UTC", () => {
+  test("by week, in local time", () => {
     expect(ids(filterSessions(rows, filters({ week: CURRENT })))).toBe("ab");
     expect(ids(filterSessions(rows, filters({ week: "2026-W10" })))).toBe("c");
     expect(ids(filterSessions(rows, filters()))).toBe("abcdefg");
@@ -130,6 +132,28 @@ describe("searchSessions", () => {
   test("matches accented text however it is composed", () => {
     const list = [row("v", "2026-03-10T08:00:00", { title: "Đổi tên".normalize("NFD") })];
     expect(searchSessions(list, "đổi".normalize("NFC"))).toHaveLength(1);
+  });
+});
+
+describe("visibleSessions", () => {
+  const found = (text: string, fields: Partial<Filters> = {}) =>
+    ids(visibleSessions(rows, filters({ week: CURRENT, ...fields }), text));
+
+  test("without a search the week filter holds", () => {
+    expect(found("")).toBe("ab");
+    expect(found("", { week: "2026-W10" })).toBe("c");
+  });
+
+  test("a search looks in every week", () => {
+    expect(found("shed")).toBe("bc");
+    expect(found("title g")).toBe("g");
+    expect(found("zzz")).toBe("");
+  });
+
+  test("the other filters still hold", () => {
+    expect(found("title", { named: true })).toBe("ae");
+    expect(found("title", { project: "shed" })).toBe("bc");
+    expect(found("shed", { tag: "bug" })).toBe("b");
   });
 });
 
@@ -206,7 +230,7 @@ describe("projectRename", () => {
 });
 
 describe("calendar dots", () => {
-  test("are the UTC days of the last activity", () => {
+  test("are the local days of the last activity", () => {
     expect([...activeDays(rows.slice(0, 3))]).toEqual(["2026-03-10", "2026-03-09", "2026-03-08"]);
   });
 });

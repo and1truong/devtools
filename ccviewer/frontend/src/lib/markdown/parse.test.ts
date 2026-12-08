@@ -20,7 +20,8 @@ function inline(nodes: Inline[]): string {
             ? `<a ${node.target.kind}=${node.target.href}${node.title && ` title=${node.title}`}>${inline(node.children)}</a>`
             : `<removed>${inline(node.children)}</removed>`;
         case "image":
-          return node.src ? `<img ${node.src} alt=${node.alt}>` : `<noimage alt=${node.alt}>`;
+          if (!node.src) return `<noimage alt=${node.alt}>`;
+          return `<${node.remote ? "remote" : "img"} ${node.src} alt=${node.alt}>`;
         default:
           return `<${node.type}>${inline(node.children)}</${node.type}>`;
       }
@@ -223,10 +224,41 @@ describe("inline", () => {
   test("images", () => {
     expect(para("![a *b*](pic.png)")).toBe(`<img ${base}pic.png alt=a b>`);
     expect(para("![i](https://x.test/i.png) ![d](data:image/png;base64,AAAA)")).toBe(
-      "<img https://x.test/i.png alt=i> <img data:image/png;base64,AAAA alt=d>",
+      "<remote https://x.test/i.png alt=i> <img data:image/png;base64,AAAA alt=d>",
     );
     expect(para("![bad](javascript:1) ![no](file:///x)")).toBe("<noimage alt=bad> <noimage alt=no>");
     expect(para("[![i](pic.png)](https://x.test)")).toBe(`<a web=https://x.test/><img ${base}pic.png alt=i></a>`);
+  });
+
+  test("only an image of the artifact itself is not remote", () => {
+    const windows = "http://h0123456789abcdef.artifact.localhost/a/doc/";
+    const read1 = (source: string) => parseMarkdown(source, { base: windows }).blocks.map(block).join("");
+    expect(read1("![a](pic.png)")).toBe(`<p><img ${windows}pic.png alt=a></p>`);
+    expect(read1(`![a](${windows}pic.png)`)).toBe(`<p><img ${windows}pic.png alt=a></p>`);
+    // Another artifact, and a path that leaves this one.
+    for (const url of [windows.replace("/doc/", "/other/"), `${windows}../other/`]) {
+      expect(read1(`![a](${url}pic.png)`)).toStartWith("<p><remote ");
+    }
+    expect(parseMarkdown("![a](http://x.test/i.png)").blocks.map(block).join("")).toBe(
+      "<p><remote http://x.test/i.png alt=a></p>",
+    );
+  });
+
+  test("bare addresses are links only when asked for", () => {
+    const auto = (source: string) =>
+      parseMarkdown(source, { autolink: true }).blocks.map(block).join("").replace(/^<p>|<\/p>$/g, "");
+    expect(para("see https://x.test/a")).toBe("see https://x.test/a");
+    expect(auto("see https://x.test/a_b_c, then")).toBe(
+      "see <a web=https://x.test/a_b_c>https://x.test/a_b_c</a>, then",
+    );
+    expect(auto("**http://x.test** and _https://y.test_")).toBe(
+      "<strong><a web=http://x.test/>http://x.test</a></strong> and <em><a web=https://y.test/>https://y.test</a></em>",
+    );
+    expect(auto("the hat, http:// and xhttp://no")).toBe("the hat, http:// and xhttp://no");
+    expect(auto("`http://x.test` <http://x.test>")).toBe("<code>http://x.test</code> <a web=http://x.test/>http://x.test</a>");
+    // A link holds no other link.
+    expect(auto("[http://a.test](http://b.test)")).toBe("<a web=http://b.test/>http://a.test</a>");
+    expect(auto("![http://a.test](data:image/png;base64,AAAA)")).toBe("<img data:image/png;base64,AAAA alt=http://a.test>");
   });
 
   test("a transcript has no relative paths", () => {
@@ -262,11 +294,15 @@ describe("large and hostile text", () => {
     entities: "&".repeat(n) + "#".repeat(n),
     "same headings": "# a\n".repeat(n),
     "blank lines in a list": "- a" + "\n".repeat(n) + "  b",
+    "bare addresses": "http://a.test/x ".repeat(n),
+    "refused addresses": "http://" + "/http://".repeat(n),
+    "address then punctuation": "http://a" + ".".repeat(10 * n),
+    "bracketed addresses": "http://a)".repeat(n) + "http://[(".repeat(n),
   };
   for (const [name, source] of Object.entries(cases)) {
     test(`is read in time: ${name}`, () => {
       const started = performance.now();
-      parseMarkdown(source, { base });
+      parseMarkdown(source, { base, autolink: true });
       expect(performance.now() - started).toBeLessThan(2000);
     });
   }

@@ -2,19 +2,20 @@
 // lib/markdown/parse.ts is the only input: no string becomes markup, and it
 // holds no address that urls.ts refused.
 //
-// A web or mail link is an ordinary <a>: the shell hands its click to
-// AppInfo.OpenExternal. A "#" link scrolls in place and leaves the address of
-// the page alone (spec 09 line 93). A link to a file of the artifact does
-// nothing yet: the artifact viewer (S18) decides what it opens.
+// A web or mail link is an ExternalLink, and an image on the web is not loaded
+// (docs/plan/04-security.md R14). A "#" link scrolls in place and leaves the
+// address of the page alone (spec 09 line 93). A link to a file of the artifact
+// does nothing yet: the artifact viewer (S18) decides what it opens.
 
 import { createElement, type MouseEvent, type ReactNode, useMemo } from "react";
-import { type Block, type Inline, type MarkdownDoc, parseMarkdown } from "../lib/markdown/parse.ts";
+import { type Block, type Inline, type MarkdownDoc, parseMarkdown, plainText } from "../lib/markdown/parse.ts";
 import { anchorIds } from "../lib/markdown/urls.ts";
+import { ExternalLink } from "./ExternalLink.tsx";
 
 const REMOVED_LINK = "Link removed: unsupported or unsafe address";
 
-export function Markdown({ source, base }: { source: string; base?: string }) {
-  const doc = useMemo(() => parseMarkdown(source, { base }), [source, base]);
+export function Markdown({ source, base, autolink = false }: { source: string; base?: string; autolink?: boolean }) {
+  const doc = useMemo(() => parseMarkdown(source, { base, autolink }), [source, base, autolink]);
   return <MarkdownBody doc={doc} />;
 }
 
@@ -109,11 +110,12 @@ function BlockNode({ block, tight }: { block: Block; tight: boolean }): ReactNod
   }
 }
 
-function inlines(nodes: Inline[]): ReactNode[] {
-  return nodes.map((node, index) => <InlineNode key={index} node={node} />);
+// linked marks what is inside a link, which can hold no other.
+function inlines(nodes: Inline[], linked = false): ReactNode[] {
+  return nodes.map((node, index) => <InlineNode key={index} node={node} linked={linked} />);
 }
 
-function InlineNode({ node }: { node: Inline }): ReactNode {
+function InlineNode({ node, linked }: { node: Inline; linked: boolean }): ReactNode {
   switch (node.type) {
     case "text":
       return node.text;
@@ -122,17 +124,24 @@ function InlineNode({ node }: { node: Inline }): ReactNode {
     case "code":
       return <code>{node.text}</code>;
     case "strong":
-      return <strong>{inlines(node.children)}</strong>;
+      return <strong>{inlines(node.children, linked)}</strong>;
     case "em":
-      return <em>{inlines(node.children)}</em>;
+      return <em>{inlines(node.children, linked)}</em>;
     case "del":
-      return <del>{inlines(node.children)}</del>;
+      return <del>{inlines(node.children, linked)}</del>;
     case "link":
       if (node.target === null) {
         return (
           <span className="markdown-removed" title={REMOVED_LINK}>
             {inlines(node.children)}
           </span>
+        );
+      }
+      if (node.target.kind === "web") {
+        return (
+          <ExternalLink href={node.target.href} text={plainText(node.children)} title={node.title}>
+            {inlines(node.children, true)}
+          </ExternalLink>
         );
       }
       return (
@@ -142,11 +151,12 @@ function InlineNode({ node }: { node: Inline }): ReactNode {
           title={node.title || undefined}
           rel="noopener noreferrer"
         >
-          {inlines(node.children)}
+          {inlines(node.children, true)}
         </a>
       );
     case "image":
       if (node.src === null) return `[image: ${node.alt}]`;
+      if (node.remote) return <RemoteImage src={node.src} alt={node.alt} title={node.title} linked={linked} />;
       return (
         <img
           src={node.src}
@@ -157,4 +167,24 @@ function InlineNode({ node }: { node: Inline }): ReactNode {
         />
       );
   }
+}
+
+// An image on the web is named and not loaded: the app's page asks the network
+// for nothing. Inside a link there is no second link, and no host that the
+// text of the outer one would then seem to claim.
+function RemoteImage({ src, alt, title, linked }: { src: string; alt: string; title: string; linked: boolean }) {
+  const { host } = new URL(src);
+  return (
+    <span className="image-chip">
+      🖼 {alt || "image"} · remote image not loaded
+      {!linked && (
+        <>
+          {" · "}
+          <ExternalLink href={src} text={host} title={title}>
+            {host}
+          </ExternalLink>
+        </>
+      )}
+    </span>
+  );
 }

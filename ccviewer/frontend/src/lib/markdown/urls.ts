@@ -138,6 +138,14 @@ export function imageSource(destination: string, base?: string): string | null {
 }
 
 /**
+ * Whether an address imageSource allowed is on the web and not a file of the
+ * artifact at base. On Windows the files of an artifact have http addresses too.
+ */
+export function isRemoteImage(src: string, base?: string): boolean {
+  return /^https?:/i.test(src) && !(base?.endsWith("/") && src.startsWith(base));
+}
+
+/**
  * The ids a "#fragment" link may mean, the likeliest first. Heading ids are
  * "h-" and a slug of the heading; a document usually links to the slug alone.
  */

@@ -3,6 +3,7 @@ package redact
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"strings"
@@ -114,6 +115,27 @@ func TestError(t *testing.T) {
 	err := Error(errors.New("call failed: " + fakeAnthropic))
 	if got := err.Error(); got != "call failed: ***" {
 		t.Errorf("redacted error = %q", got)
+	}
+}
+
+// A message the app composed from what the user typed is shown as it is, even
+// when part of it looks like a token. Wrapped in anything else it is redacted.
+func TestErrorKeepsSafe(t *testing.T) {
+	msg := `tag "` + strings.Repeat("a", 41) + `" longer than 40 chars`
+	if String(msg) == msg {
+		t.Fatal("the message would be shown anyway: the test proves nothing")
+	}
+	if got := Error(Safe(msg)); got != error(Safe(msg)) || got.Error() != msg {
+		t.Errorf("Error(Safe) = %v", got)
+	}
+	for name, err := range map[string]error{
+		"wrapped": fmt.Errorf("apply: %w", Safe("token="+fakePassword)),
+		"joined":  errors.Join(Safe("tag refused"), errors.New("token="+fakePassword)),
+		"os":      &fs.PathError{Op: "open", Path: "/tmp/" + fakeHex, Err: fs.ErrPermission},
+	} {
+		if got := Error(err).Error(); strings.Contains(got, fakePassword) || strings.Contains(got, fakeHex) {
+			t.Errorf("%s: secret survived: %q", name, got)
+		}
 	}
 }
 

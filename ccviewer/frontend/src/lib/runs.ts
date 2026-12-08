@@ -9,11 +9,22 @@ export interface Progress {
   state: string;
 }
 
+/**
+ * The toast for a generation this window asked for that gave nothing, or null.
+ * One that was canceled, by hand, by moving the session to the Trash or with a
+ * window, did not fail.
+ */
+export function failureToast(ended: string | undefined, message: string): string | null {
+  return ended === "canceled" ? null : `Summarize failed: ${message}`;
+}
+
 export function createRunTracker() {
   const waiting = new Set<string>();
   const reported = new Set<string>();
   // How often the app has said something about a generation.
   const heard = new Map<string, number>();
+  // How the last generation reported ended.
+  const ends = new Map<string, string>();
   const listeners = new Set<() => void>();
 
   const key = (file: string, kind: string) => `${kind}\n${file}`;
@@ -35,13 +46,21 @@ export function createRunTracker() {
      */
     wait(file: string, kind: string): () => void {
       const entry = key(file, kind);
+      // What ended before this call says nothing of it.
+      ends.delete(entry);
       change(waiting, entry, true);
       return () => change(waiting, entry, false);
+    },
+    /** "done", "failed" or "canceled" once reported, since the last wait. */
+    ended(file: string, kind: string): string | undefined {
+      return ends.get(key(file, kind));
     },
     /** A progress event of the app. */
     report({ file, kind, state }: Progress): void {
       const entry = key(file, kind);
       heard.set(entry, (heard.get(entry) ?? 0) + 1);
+      if (state === "running") ends.delete(entry);
+      else ends.set(entry, state);
       change(reported, entry, state === "running");
     },
     /**

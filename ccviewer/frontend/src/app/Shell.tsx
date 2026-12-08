@@ -9,6 +9,7 @@ import { AppInfo, events, type Info, type ListResult, Sessions } from "../mygo.t
 import { CommandPalette } from "./CommandPalette.tsx";
 import { type App, AppContext, errorText, isComposing, overlays, type ScreenKeys, screenKeys } from "./context.ts";
 import { cancelDialogs, DialogHost } from "./Dialogs.tsx";
+import { LinkStatus } from "./ExternalLink.tsx";
 import { NavRail } from "./NavRail.tsx";
 import { Screen } from "./Placeholders.tsx";
 import { clearToast, showToast, Toasts } from "./Toasts.tsx";
@@ -79,19 +80,20 @@ export function Shell({ router }: { router: Router }) {
       {palette && <CommandPalette onClose={() => setPalette(false)} onGo={router.navigate} />}
       <DialogHost />
       <Toasts />
+      <LinkStatus />
     </div>
   );
 }
 
-// The list is scanned again when the window gets the focus (gap G4), and when a
-// summary, which it shows, has been made.
+// The list is scanned again when the window gets the focus (gap G4), and when
+// an insight has been made, which it shows of a session.
 function useReloads(loaded: boolean, reloadSessions: () => Promise<void>): void {
   useEffect(() => {
     if (!loaded) return;
     const reload = () => void reloadSessions().catch((error) => showToast(`Error: ${errorText(error)}`));
     window.addEventListener("focus", reload);
-    const stop = events.insightProgress.on(({ kind, state }) => {
-      if (kind === "summary" && state === "done") reload();
+    const stop = events.insightProgress.on(({ state }) => {
+      if (state === "done") reload();
     });
     return () => {
       window.removeEventListener("focus", reload);

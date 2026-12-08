@@ -1,28 +1,19 @@
-// The screen of each route, with stand-ins until the others are built: session
-// and message in S10 and S11, artifacts in S16 to S18 (the viewer is only its
-// frame until then). Each of those replaces its own entry here; the file goes
+// The screen of each route, with stand-ins until the others are built: message
+// in S11, artifacts in S16 to S18 (the viewer is only its frame until then). Each of those replaces its own entry here; the file goes
 // with the last one.
 
 import { useState } from "react";
 import { artifactsPath, sessionPath, sessionsPath } from "../lib/router.ts";
 import type { Route } from "../lib/router.ts";
+import { displayName } from "../lib/sessionFilters.ts";
 import { ArtifactFrame } from "./artifacts/ArtifactFrame.tsx";
 import { useApp, useScreenKeys } from "./context.ts";
-import { type RailSection, SectionRail } from "./SectionRail.tsx";
+import { SectionRail } from "./SectionRail.tsx";
+import { SESSION_SECTIONS, SessionPage } from "./session/SessionPage.tsx";
 import { SessionList } from "./sessions/SessionList.tsx";
 import { TopBar } from "./TopBar.tsx";
 
-// Gap G5: the order of the rail.
-const SESSION_SECTIONS: RailSection[] = [
-  { id: "insights", icon: "✨", label: "Insights" },
-  { id: "overview", icon: "📊", label: "Overview" },
-  { id: "tools", icon: "🛠", label: "Tools" },
-  { id: "models", icon: "🧮", label: "Models & tokens" },
-  { id: "in-session", icon: "💬", label: "In this session" },
-  { id: "events", icon: "🔔", label: "Events" },
-];
-
-function Session({ file, messageId }: { file: string; messageId?: string }) {
+function Message({ file, messageId }: { file: string; messageId: string }) {
   const { sessions } = useApp();
   const [section, setSection] = useState<string | null>(null);
   useScreenKeys({
@@ -30,21 +21,20 @@ function Session({ file, messageId }: { file: string; messageId?: string }) {
     closePanel: () => setSection(null),
   });
   const row = sessions.sessions.find((s) => s.file === file);
-  const name = row ? row.name || row.title || "(empty)" : file;
+  const name = row ? displayName(row) : file;
   return (
     <>
       <TopBar
         crumbs={[
           { label: "Sessions", href: sessionsPath() },
-          ...(messageId === undefined
-            ? [{ label: name }]
-            : [{ label: name, href: sessionPath(file) ?? sessionsPath() }, { label: "message" }]),
+          { label: name, href: sessionPath(file) ?? sessionsPath() },
+          { label: "message" },
         ]}
       />
       <div className="with-rail">
         <div className="content">
           <p className="muted">{file}</p>
-          {messageId !== undefined && <p className="muted">{messageId}</p>}
+          <p className="muted">{messageId}</p>
         </div>
         <SectionRail sections={SESSION_SECTIONS} active={section} onSelect={setSection} />
       </div>
@@ -75,9 +65,9 @@ export function Screen({ route }: { route: Route }) {
     case "sessions":
       return <SessionList query={route.query} />;
     case "session":
-      return <Session file={route.file} />;
+      return <SessionPage file={route.file} />;
     case "message":
-      return <Session file={route.file} messageId={route.messageId} />;
+      return <Message file={route.file} messageId={route.messageId} />;
     case "artifacts":
       return <Artifacts />;
     case "artifact-new":

@@ -1,9 +1,9 @@
-// The calendar that picks a week (spec 02 section 8.3). Its days are UTC days,
+// The calendar that picks a week (spec 02 section 8.3). Its days are local days,
 // as the weeks of the list are.
 
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { ALL_WEEKS, weekKeyAt } from "../../lib/sessionFilters.ts";
-import { dayKey, type Month, monthGrid, monthTitle, parseWeekKey, shiftMonth, weekStart } from "../../lib/weeks.ts";
+import { dayKey, type Month, monthGrid, monthTitle, parseWeekKey, shiftMonth, weekDay } from "../../lib/weeks.ts";
 import { useOverlay } from "../context.ts";
 
 interface CalendarProps {
@@ -41,8 +41,8 @@ export function WeekPicker(props: CalendarProps) {
 // The month of the Thursday, which a week over two months mostly lies in.
 function monthShown(selected: string, now: number): Month {
   const week = selected === ALL_WEEKS ? null : parseWeekKey(selected);
-  const day = week ? new Date(weekStart(week).getTime() + 3 * 24 * 60 * 60 * 1000) : new Date(now);
-  return { year: day.getUTCFullYear(), month: day.getUTCMonth() };
+  const day = week ? weekDay(week, 3) : new Date(now);
+  return { year: day.getFullYear(), month: day.getMonth() };
 }
 
 function Calendar({
@@ -93,7 +93,7 @@ function Calendar({
             {row.map((date) => {
               const day = dayKey(date);
               const classes = ["calendar-day"];
-              if (date.getUTCMonth() !== month.month) classes.push("outside");
+              if (date.getMonth() !== month.month) classes.push("outside");
               if (day === today) classes.push("today");
               return (
                 <button
@@ -105,7 +105,7 @@ function Calendar({
                   disabled={day > today}
                   onClick={() => onSelect(week)}
                 >
-                  {date.getUTCDate()}
+                  {date.getDate()}
                   {days.has(day) && <span className="calendar-dot" />}
                 </button>
               );

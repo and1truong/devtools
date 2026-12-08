@@ -18,6 +18,7 @@ export function FilterBar({
   rows,
   now,
   filters,
+  searching,
   registered,
   onFilter,
   onRenameProject,
@@ -27,6 +28,8 @@ export function FilterBar({
   rows: readonly Row[];
   now: number;
   filters: Filters;
+  /** A search looks in every week; the week chosen holds again after it. */
+  searching: boolean;
   /** The names of the registered projects. */
   registered: readonly string[];
   onFilter(change: Partial<Filters>): void;
@@ -40,6 +43,7 @@ export function FilterBar({
     <aside className="filter-bar" aria-label="Filters">
       <section>
         <h2>Weeks</h2>
+        {searching && <p className="filter-hint">Searching all weeks</p>}
         <Choice
           label="All weeks"
           count={total}

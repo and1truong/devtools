@@ -6,15 +6,14 @@ import { type SessionsQuery, sessionsPath } from "../../lib/router.ts";
 import {
   type Filters,
   filtersFromQuery,
-  filterSessions,
   groupSessions,
   nameKey,
   openByDefault,
   projectOptions,
   projectRename,
   queryFromFilters,
-  searchSessions,
   subtitle,
+  visibleSessions,
   weekId,
   yearId,
 } from "../../lib/sessionFilters.ts";
@@ -69,7 +68,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     setToggled(memory.toggled);
   }
 
-  const shown = searchSessions(filterSessions(rows, filters), search);
+  const shown = visibleSessions(rows, filters, search);
   const groups = groupSessions(shown);
   const defaults = openByDefault(groups, filters.week);
   // While searching, everything is open.
@@ -216,6 +215,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
           rows={rows}
           now={now}
           filters={filters}
+          searching={search !== ""}
           registered={registered}
           onFilter={setFilters}
           onRenameProject={(name) => void renameProject(name)}

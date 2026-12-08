@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createRunTracker } from "./runs.ts";
+import { createRunTracker, failureToast } from "./runs.ts";
 
 const FILE = "p/a.jsonl";
 
@@ -57,5 +57,31 @@ describe("createRunTracker", () => {
     stop();
     runs.report({ file: FILE, kind: "summary", state: "running" });
     expect(changes).toBe(2);
+  });
+});
+
+describe("failureToast", () => {
+  test("says why a generation failed", () => {
+    expect(failureToast("failed", "Claude Code CLI timed out")).toBe("Summarize failed: Claude Code CLI timed out");
+    // Refused before it started: no end is reported.
+    expect(failureToast(undefined, "already generating")).toBe("Summarize failed: already generating");
+  });
+
+  test("a canceled generation did not fail", () => {
+    expect(failureToast("canceled", "context canceled")).toBeNull();
+  });
+
+  test("goes by the end of the call's own generation", () => {
+    const runs = createRunTracker();
+    runs.report({ file: FILE, kind: "summary", state: "running" });
+    runs.report({ file: FILE, kind: "summary", state: "canceled" });
+    expect(runs.ended(FILE, "summary")).toBe("canceled");
+    const end = runs.wait(FILE, "summary");
+    expect(runs.ended(FILE, "summary")).toBeUndefined();
+    runs.report({ file: FILE, kind: "summary", state: "running" });
+    runs.report({ file: FILE, kind: "summary", state: "failed" });
+    end();
+    expect(runs.ended(FILE, "summary")).toBe("failed");
+    expect(runs.ended(FILE, "learnings")).toBeUndefined();
   });
 });

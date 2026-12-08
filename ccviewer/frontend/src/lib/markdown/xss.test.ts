@@ -32,7 +32,8 @@ function violations(html: string): string[] {
       if (key === "href" && !/^(https?:\/\/|mailto:|#|artifact:\/\/h0123456789abcdef\/a\/doc\/)/.test(value)) {
         found.push(`href ${value}`);
       }
-      const image = /^(https?:\/\/|data:image\/(png|gif|jpeg|webp|svg\+xml)[;,]|artifact:\/\/h0123456789abcdef\/a\/doc\/)/i;
+      // No image of the web: the app's page does not load one (R14).
+      const image = /^(data:image\/(png|gif|jpeg|webp|svg\+xml)[;,]|artifact:\/\/h0123456789abcdef\/a\/doc\/)/i;
       if (key === "src" && !image.test(value)) found.push(`src ${value}`);
       if (key === "style" && !/^text-align:(left|center|right)$/.test(value)) found.push(`style ${value}`);
       if (key === "type" && value !== "checkbox") found.push(`input ${value}`);
@@ -124,6 +125,7 @@ describe("XSS corpus", () => {
       '<img src="x" onerror="alert(1)">',
       '<a href="javascript:alert(1)">x</a>',
       '<img src="data:text/html,x">',
+      '<img src="https://x.test/pixel.png">',
       '<p style="background:url(x)">x</p>',
       '<link rel="preload" as="image" href="https://x.test/a.png">',
     ]) {
@@ -146,10 +148,36 @@ describe("the page (spec 09 line 91)", () => {
   test("links say what they are, and open no window", () => {
     expect(render("[w](https://x.test) [f](a.md) [h](#part)", base)).toBe(
       '<div class="markdown"><p>' +
-        '<a href="https://x.test/" data-link="web" rel="noopener noreferrer">w</a> ' +
+        '<a href="https://x.test/" data-link="web" title="https://x.test/" rel="noopener noreferrer">w</a> ' +
         `<a href="${base}a.md" data-link="file" rel="noopener noreferrer">f</a> ` +
         '<a href="#part" data-link="anchor" rel="noopener noreferrer">h</a></p></div>',
     );
+  });
+
+  test("a link with a title names it and where it goes", () => {
+    expect(render('[w](https://x.test "Docs")')).toContain('title="Docs — https://x.test/"');
+  });
+
+  test("an image on the web is a chip that links to its host, not an image (R14)", () => {
+    const link = (href: string, text: string) =>
+      `<a href="${href}" data-link="web" title="${href}" rel="noopener noreferrer">${text}</a>`;
+    expect(render("![the cat](https://x.test/c.png)")).toBe(
+      '<div class="markdown"><p><span class="image-chip">🖼 the cat · remote image not loaded · ' +
+        `${link("https://x.test/c.png", "x.test")}</span></p></div>`,
+    );
+    const linked = render("[![](https://img.test/b.png)](https://x.test)");
+    expect(linked).toContain("remote image not loaded");
+    expect(linked).toContain("🖼 image · remote image not loaded");
+    expect(linked).not.toContain("img.test");
+    expect(linked.match(/<a /g)).toHaveLength(1);
+    expect(violations(linked)).toEqual([]);
+  });
+
+  test("bare addresses are links where asked for", () => {
+    const auto = renderToStaticMarkup(createElement(Markdown, { source: "at https://x.test/a.", autolink: true }));
+    expect(auto).toContain('<a href="https://x.test/a" data-link="web"');
+    expect(violations(auto)).toEqual([]);
+    expect(render("at https://x.test/a.")).not.toContain("<a ");
   });
 
   test("heading ids, code language, disabled task boxes, tight lists and alignment", () => {

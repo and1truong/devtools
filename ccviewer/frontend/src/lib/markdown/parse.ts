@@ -8,13 +8,15 @@
 //
 // Read: "#" headings, fenced code, block quotes, tables, nested lists and task
 // lists, horizontal rules, emphasis, strikethrough, code spans, links, images,
-// "<address>" links, hard breaks. Not read: indented code, headings underlined
-// with "=" or "-", reference links, bare addresses in text.
+// "<address>" links, hard breaks, and with the autolink option bare web
+// addresses. Not read: indented code, headings underlined with "=" or "-",
+// reference links.
 //
 // A transcript or a document may be large and may be anything, so the work
 // grows with the length of the text only and the nesting is limited.
 
-import { decodeEntities, imageSource, type LinkTarget, linkTarget } from "./urls.ts";
+import { autolinkAt } from "../links.ts";
+import { decodeEntities, imageSource, isRemoteImage, type LinkTarget, linkTarget } from "./urls.ts";
 
 export type Inline =
   /** A "\n" in it is a line break of the source, shown as a space. */
@@ -24,8 +26,11 @@ export type Inline =
   | { type: "strong" | "em" | "del"; children: Inline[] }
   /** A null target is a removed link: its text only. */
   | { type: "link"; target: LinkTarget | null; title: string; children: Inline[] }
-  /** A null src is a rejected image: its alt text only. */
-  | { type: "image"; src: string | null; title: string; alt: string };
+  /**
+   * A null src is a rejected image: its alt text only. A remote one is on the
+   * web, and the app's page does not load it (R14).
+   */
+  | { type: "image"; src: string | null; title: string; alt: string; remote?: true };
 
 export type Align = "left" | "center" | "right" | null;
 
@@ -61,10 +66,13 @@ export interface MarkdownDoc {
 export interface MarkdownOptions {
   /** AppInfo.ArtifactURL(id) of the artifact whose document this is. */
   base?: string;
+  /** Makes links of bare web addresses; for transcripts, not for artifacts. */
+  autolink?: boolean;
 }
 
 interface Context {
   base: string | undefined;
+  autolink: boolean;
   headings: Heading[];
   ids: Set<string>;
   /** The next number to try for a heading text used before. */
@@ -79,7 +87,13 @@ const MAX_COLUMNS = 64;
 
 export function parseMarkdown(source: string, options: MarkdownOptions = {}): MarkdownDoc {
   const lines = source.replace(/\r\n?/g, "\n").replace(/\u0000/g, "�").split("\n").map(expandTabs);
-  const context: Context = { base: options.base, headings: [], ids: new Set(), next: new Map() };
+  const context: Context = {
+    base: options.base,
+    autolink: options.autolink ?? false,
+    headings: [],
+    ids: new Set(),
+    next: new Map(),
+  };
   return { blocks: parseBlocks(lines, context, 0), headings: context.headings };
 }
 
@@ -429,6 +443,9 @@ interface Bracket {
   delimiters: Delimiter | null;
 }
 
+// Characters that mean nothing in a line; with autolink, an "h" may.
+const PLAIN = /[^\\\n&`<![\]*_~]+/y;
+const PLAIN_AUTOLINK = /[^\\\n&`<![\]*_~hH]+/y;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
 const SPACE = /\s/u;
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
@@ -566,11 +583,13 @@ function parseInline(text: string, context: Context): Inline[] {
       tail = opener.item.prev!;
       tail.next = null;
       if (opener.image) {
+        const src = imageSource(end.destination, context.base);
         append({
           type: "image",
-          src: imageSource(end.destination, context.base),
+          src,
           title: end.title,
           alt: plainText(children),
+          ...(src !== null && isRemoteImage(src, context.base) && { remote: true as const }),
         });
       } else {
         append(
@@ -620,9 +639,21 @@ function parseInline(text: string, context: Context): Inline[] {
         buffer += run;
       }
       i += length;
+    } else if (context.autolink && (char === "h" || char === "H")) {
+      const url = autolinkAt(text, i);
+      const target = url === null ? null : linkTarget(url);
+      if (url !== null && target?.kind === "web") {
+        flush();
+        append({ type: "link", target, title: "", children: [{ type: "text", text: url }] }, 1);
+      } else {
+        // All of a refused address is text: looking again inside it would take
+        // time with the square of its length.
+        buffer += url ?? char;
+      }
+      i += url?.length ?? 1;
     } else {
       // Up to the next character that can mean something.
-      const plain = sticky(/[^\\\n&`<![\]*_~]+/y, text, i)?.[0] ?? char;
+      const plain = sticky(context.autolink ? PLAIN_AUTOLINK : PLAIN, text, i)?.[0] ?? char;
       buffer += plain;
       i += plain.length;
     }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/config"
+	"ccviewer/internal/projects"
 	"ccviewer/internal/testenv"
 )
 
@@ -117,6 +119,29 @@ func TestRedactErrors(t *testing.T) {
 			return nil, errors.New("claude failed: " + fakeKey)
 		})
 		if err == nil || err.Error() != "claude failed: ***" {
+			t.Errorf("error = %v", err)
+		}
+	})
+
+	// The validation errors of the app name what the user typed; anything else
+	// is masked, also around such an error.
+	t.Run("a refused tag is named", func(t *testing.T) {
+		tag := strings.Repeat("a", 41)
+		_, err := RedactErrors(context.Background(), call, func(context.Context) (any, error) {
+			_, err := projects.NormalizeTags([]string{tag})
+			return nil, err
+		})
+		if want := `tag "` + tag + `" longer than 40 chars`; err == nil || err.Error() != want {
+			t.Errorf("error = %v, want %s", err, want)
+		}
+	})
+
+	t.Run("a wrapped system error is masked", func(t *testing.T) {
+		_, err := RedactErrors(context.Background(), call, func(context.Context) (any, error) {
+			cause := &os.PathError{Op: "open", Path: "/tmp/" + fakeKey, Err: os.ErrPermission}
+			return nil, fmt.Errorf("saving: %w", cause)
+		})
+		if err == nil || err.Error() != "saving: open /tmp/***: permission denied" {
 			t.Errorf("error = %v", err)
 		}
 	})

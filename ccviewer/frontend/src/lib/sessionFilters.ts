@@ -1,6 +1,7 @@
 // What the session list shows (spec 02 section 8, gaps G4 and G7): the filters
 // and their counts, search, the grouping by year and week, and what the rename
-// prompts of the filter bar mean. Weeks are those of the last activity, in UTC.
+// prompts of the filter bar mean. Weeks are those of the last activity, in local
+// time.
 
 import type { Row } from "../mygo.ts";
 import type { SessionsQuery } from "./router.ts";
@@ -67,6 +68,14 @@ export function searchSessions(rows: readonly Row[], text: string): Row[] {
   return rows.filter((row) =>
     [row.name, row.title, row.cwd, row.id, row.project, ...row.tags].some((field) => folded(field).includes(wanted)),
   );
+}
+
+/**
+ * What the list shows. A search looks in every week: the week filter is set
+ * aside while there is a text, and the others still hold (spec 02 section 8).
+ */
+export function visibleSessions(rows: readonly Row[], filters: Filters, search: string): Row[] {
+  return searchSessions(filterSessions(rows, search ? { ...filters, week: ALL_WEEKS } : filters), search);
 }
 
 // ---- The filter bar ----
@@ -174,7 +183,7 @@ export function projectRename(name: string, input: string, projects: readonly st
   return into === undefined ? { kind: "rename", to } : { kind: "merge", into };
 }
 
-/** The days (UTC) some session was last active on, for the calendar's dots. */
+/** The local days some session was last active on, for the calendar's dots. */
 export function activeDays(rows: readonly Row[]): Set<string> {
   return new Set(rows.map((row) => dayKey(new Date(row.lastActive))));
 }

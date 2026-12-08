@@ -217,11 +217,27 @@ func mixed(s string) bool {
 
 func isUpper(r rune) bool { return 'A' <= r && r <= 'Z' }
 
+// Safe is an error whose message the app composed itself, from its own text and
+// what the user typed: a validation error that names the value it refuses.
+// Error shows it as it is, as that value may look like a token (a long tag, say)
+// without being anyone's secret.
+//
+// Only a message built that way may be a Safe. One that holds the text of
+// another error, of the system, the database or Claude Code, must not.
+type Safe string
+
+func (s Safe) Error() string { return string(s) }
+
 // Error returns err with its message redacted. An error whose message needs no
-// change is returned as it is, so errors.Is keeps working on it.
+// change is returned as it is, so errors.Is keeps working on it. So is a Safe,
+// but only by itself: one wrapped in another error is redacted with it.
 func Error(err error) error {
 	if err == nil {
 		return nil
+	}
+	// Not errors.As: the text around a wrapped Safe is not known to be safe.
+	if _, ok := err.(Safe); ok {
+		return err
 	}
 	msg := err.Error()
 	if clean := String(msg); clean != msg {

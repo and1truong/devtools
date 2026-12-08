@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import { dayKey, isoWeek, monthGrid, monthTitle, parseWeekKey, shiftMonth, weekKey, weekRange, weekStart } from "./weeks.ts";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { dayKey, isoWeek, monthGrid, monthTitle, parseWeekKey, shiftMonth, weekDay, weekKey, weekRange, weekStart } from "./weeks.ts";
 
-const day = (iso: string) => new Date(`${iso}T12:00:00Z`);
+// The tests hold in any time zone. The test command of S10 runs them in zones
+// with daylight saving, east and west of Greenwich (docs/plan/07-tests.md).
+
+// A time without a zone is local time.
+const day = (iso: string) => new Date(`${iso}T12:00:00`);
+const local = (iso: string) => new Date(iso);
 
 describe("isoWeek", () => {
   test.each([
@@ -20,17 +25,54 @@ describe("isoWeek", () => {
     expect(weekKey(isoWeek(day(date)))).toBe(key);
   });
 
-  test("goes by the UTC day", () => {
-    expect(weekKey(isoWeek(new Date("2026-03-08T23:59:59.999Z")))).toBe("2026-W10");
-    expect(weekKey(isoWeek(new Date("2026-03-09T00:00:00.000Z")))).toBe("2026-W11");
+  test("goes by the local day", () => {
+    expect(weekKey(isoWeek(local("2026-03-08T23:59:59.999")))).toBe("2026-W10");
+    expect(weekKey(isoWeek(local("2026-03-09T00:00:00.000")))).toBe("2026-W11");
   });
 
-  test("every Monday of ten years round trips", () => {
-    for (let t = Date.UTC(2020, 0, 6); t < Date.UTC(2030, 0, 1); t += 7 * 24 * 60 * 60 * 1000) {
-      const week = isoWeek(new Date(t));
-      expect(weekStart(week).getTime()).toBe(t);
+  test("every week of ten years round trips, from its first moment to its last", () => {
+    for (let monday = new Date(2020, 0, 6); monday.getFullYear() < 2030; monday.setDate(monday.getDate() + 7)) {
+      const week = isoWeek(monday);
+      expect(weekStart(week).getTime()).toBe(monday.getTime());
       expect(parseWeekKey(weekKey(week))).toEqual(week);
+      const sunday = weekDay(week, 6);
+      sunday.setHours(23, 59, 59, 999);
+      expect(weekKey(isoWeek(sunday))).toBe(weekKey(week));
+      expect(weekKey(isoWeek(new Date(sunday.getTime() + 1)))).not.toBe(weekKey(week));
     }
+  });
+
+  // The Sundays the clocks change on, in Sydney and in New York.
+  test.each([
+    ["2026-04-05", "2026-W14"],
+    ["2026-10-04", "2026-W40"],
+    ["2026-03-08", "2026-W10"],
+    ["2026-11-01", "2026-W44"],
+  ])("the week ending on %s ends at its midnight", (sunday, key) => {
+    for (const time of ["00:00", "01:30", "02:30", "03:30", "23:59"]) {
+      expect(weekKey(isoWeek(local(`${sunday}T${time}`)))).toBe(key);
+    }
+    const next = parseWeekKey(key)!;
+    expect(weekKey(isoWeek(new Date(weekStart({ ...next, week: next.week + 1 }).getTime() - 1)))).toBe(key);
+    expect(dayKey(weekDay(next, 6))).toBe(sunday);
+  });
+});
+
+describe("east of Greenwich", () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "Australia/Brisbane"; // UTC+10, all year
+  });
+  afterAll(() => {
+    process.env.TZ = zone ?? "Etc/UTC";
+  });
+
+  test("a session of Monday 08:00 belongs to the week of that Monday", () => {
+    const monday = new Date("2026-06-07T22:00:00Z"); // Sunday still, in UTC
+    expect([monday.getDay(), monday.getHours()]).toEqual([1, 8]);
+    expect(weekKey(isoWeek(monday))).toBe("2026-W24");
+    expect(weekRange(isoWeek(monday))).toBe("Jun 8–Jun 14");
+    expect(dayKey(monday)).toBe("2026-06-08");
   });
 });
 
@@ -56,9 +98,9 @@ describe("weekRange", () => {
 });
 
 describe("dayKey", () => {
-  test("names the UTC day", () => {
-    expect(dayKey(new Date("2026-03-08T23:59:59.999Z"))).toBe("2026-03-08");
-    expect(dayKey(new Date("2026-03-09T00:00:00.000Z"))).toBe("2026-03-09");
+  test("names the local day", () => {
+    expect(dayKey(local("2026-03-08T23:59:59.999"))).toBe("2026-03-08");
+    expect(dayKey(local("2026-03-09T00:00:00.000"))).toBe("2026-03-09");
   });
 });
 
@@ -80,9 +122,15 @@ describe("monthGrid", () => {
     expect(keys(2026, 11).at(-1)![6]).toBe("2027-01-10");
   });
 
-  test("every row is one ISO week", () => {
-    for (const row of monthGrid({ year: 2026, month: 11 })) {
-      expect(new Set(row.map((day) => weekKey(isoWeek(day)))).size).toBe(1);
+  test("every row is one ISO week of seven days in turn", () => {
+    for (let month = 0; month < 12; month++) {
+      const days = monthGrid({ year: 2026, month }).flat();
+      expect(new Set(days.map(dayKey)).size).toBe(42);
+      for (let row = 0; row < 6; row++) {
+        const week = days.slice(row * 7, row * 7 + 7);
+        expect(week.map((day) => day.getDay())).toEqual([1, 2, 3, 4, 5, 6, 0]);
+        expect(new Set(week.map((day) => weekKey(isoWeek(day)))).size).toBe(1);
+      }
     }
   });
 });
