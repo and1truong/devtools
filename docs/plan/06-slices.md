@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12, S13 → **S13b** → S14, S15 →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12, S13 → S14, S15 (S13b lands when the user approves `golang.org/x/text`; see S13b) →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -379,6 +379,11 @@ the repo root unless shown with `cd ccviewer`.
 - Commit: `S13: artifact import from file, folder and zip`
 
 ### S13b — Import safety and Unicode follow-ups from S13
+- **Waiting for the user's approval** of `golang.org/x/text` as a direct import (it is
+  in `go.sum` already; no download). S14 and S15 run before it; nothing in them depends
+  on S13b (checked: S15's handler reads stored files and ids, not import or tag rules).
+  S13b must land before S17, which also edits `Inspect`. If the user says no, S13b uses
+  the fallback in G11 item 4 and needs no approval.
 - Goal: decisions G11 (`03-gap-decisions.md`) before the artifact UI slices.
 - Files: `internal/artifacts/{import,pathrules,zip,entry,slug,validate}.go` + tests,
   `internal/projects/*` (session tag normalization), `ccviewer/go.mod` (golang.org/x/text
@@ -419,6 +424,32 @@ the repo root unless shown with `cd ccviewer`.
   R12 CORP header (unit tests per content type) and spike probe P18 (B's script/stylesheet
   blocked, image allowed; the Markdown-image half of P18 waits for S18/S19); R13 artifact-window
   part (`OnWillNavigate` → R3 confirmation) with the artifact-window half of P19 in S19.
+- Also (after S14, notes of G12):
+  - `app.Deps` keeps the bundle checked at startup (manifest, hash, embedded FS); the handler
+    serves `/_vendor/<hash>/<name>` **only for names listed in the manifest** (others and any
+    other hash: 404), `.js` as `text/javascript; charset=utf-8`, `manifest.json` as
+    `application/json`, immutable cache headers, CORP same-origin (R12) is fine because each
+    artifact loads vendor from its own host;
+  - the wrapper is filled in **one pass** (G12 placeholders and `./vendor/` prefix),
+    title HTML-escaped, entry HTML-escaped and percent-encoded per segment; unit tests with a
+    title containing `</title><script>` and an entry with spaces and `#`;
+  - `security.test.ts` gains: no frontend source imports anything under
+    `ccviewer/tsxvendor/` (the runtime uses `new Function`, which R7 bans in the app page;
+    `tools/tsx-artifact/analyze.ts` stays allowed, it only transforms text); and `make web`
+    fails if the built `frontend/dist/*.js` contains `new Function(` or `eval(`.
+- **TSX runtime proof in the real webview** (after S14; same app launch as the spike, as
+  subtest `TestIsolationSpike/tsx_runtime`): the spike seeds its artifacts through the S12
+  store into the temp data dir before launch (the S15 handler needs DB rows), including two
+  synthetic TSX artifacts: `testdata/e2e/tsx-ok/` (`index.tsx` importing `./util.ts`, `react`
+  and one `lucide-react` icon; Tailwind classes; a button that adds a new class on click) and
+  `testdata/e2e/tsx-err/` (`index.tsx` with a syntax error). In the e2e build only,
+  `probe_e2e.go` appends to the served wrapper a script that reports
+  `__probe/ready/<data-ready>`, the `#art-err` title, the root text, a computed style of a
+  Tailwind class before and after the click (the test clicks through the automation
+  client), and whether the import map resolved `react` to the vendor file. Expected: tsx-ok
+  `ready/1` within 15 s, expected root text, styles applied, the new class styled within 1 s
+  of the click; tsx-err `ready/error` with overlay title "Syntax error". Release builds serve
+  the wrapper without that script (unit test).
 - Commit: `S15: artifact scheme handler and untrusted artifact window`
 
 ### S16 — Artifacts UI: list, edit drawer, trash page
@@ -542,8 +573,10 @@ timeout, cancel kills the process group, lock); parser and cost against G1-G3 an
 README lines 13/19; bound API shapes, field names, units and error strings against spec
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
-### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S11b (running-state call, clipping); S13b (skip rules, symlinks, Unicode, slugs); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
+### Review 2 — after S15 and S13b (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15, S13b)
+Starts when both S15 and S13b are committed (S16 may start meanwhile only if S13b is still
+waiting on the user; S13b then gets reviewed as part of Review 2 when it lands, before S17).
+Covers: S15's vendor serving (manifest-only names, content types, one-pass escaped wrapper, no `tsxvendor` import in the frontend, no `new Function`/`eval` in the built frontend) and the TSX runtime subtest; S11b (running-state call, clipping); S13b (skip rules, symlinks, Unicode, slugs); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens

@@ -22,7 +22,7 @@ first installs a dependency lists the resolved versions (`go list -m all`,
 | MyGo's own requirements (from its go.mod) | purego v0.11.1, go-text/typesetting v0.3.5, hajimehoshi/go-mp3 v0.3.4, jfreymuth/oggvorbis v1.0.6, mewkiz/flac v1.0.14, tphakala/go-aac v0.7.1, go.digitalxero.dev/rpm v0.3.4, golang.org/x/{image v0.46.0, net v0.59.0, text v0.43.0, crypto v0.57.0, sys v0.48.0}; indirect: ProtonMail/go-crypto v1.4.1, cloudflare/circl v1.6.2, icza/bitio v1.1.0, klauspost/compress v1.18.6, mewkiz/pkg, mewpkg/term, tphakala/simd v1.11.0, ulikunitz/xz v0.5.15, jfreymuth/vorbis | pulled by MyGo; most are only linked if used (audio/rpm are not) |
 | `modernc.org/sqlite` | latest v1.x at slice S2 | SQLite in pure Go (no cgo), decision A10 |
 | its requirements | modernc.org/{libc, mathutil, memory}, github.com/dustin/go-humanize, github.com/google/uuid, github.com/mattn/go-isatty, github.com/ncruces/go-strftime, github.com/remyoudompheng/bigfft, golang.org/x/{sys, exp} | pulled by modernc.org/sqlite |
-| `golang.org/x/text` (direct import since S13b) | v0.43.0, already required by MyGo and in `go.sum`; no download | `unicode/norm` for NFC tags and transliterated slugs (G11) |
+| `golang.org/x/text` (direct import in S13b, **pending the user's approval**) | v0.43.0, already required by MyGo and in `go.sum`; no download | `unicode/norm` for NFC tags and transliterated slugs (G11) |
 | `go.yaml.in/yaml/v3` | v3.0.4 | strict parsing of `config.yaml` (decision A11); no transitive deps |
 
 Everything else is the Go standard library (`archive/zip`, `compress/flate`, `os.Root`,

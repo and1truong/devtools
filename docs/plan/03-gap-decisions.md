@@ -431,6 +431,12 @@ multipart parts are dropped. Fills and choices:
    removed, đ→d) before keeping ASCII letters and digits (departure from 09 line 17 "not
    transliterated"; the "ugly id" the spec warns about is avoided). Search in both lists is
    NFC, lowercase and accent-insensitive on both sides (S16).
+   **Fallback if the user does not approve the direct import:** Go keeps combining marks
+   (Unicode categories Mn/Mc) in artifact tags instead of dropping them, without NFC; the
+   frontend sends NFC (`String.prototype.normalize`) for every tag and title it submits;
+   server slugs transliterate through a small table in our code (Latin-1, Latin
+   Extended-A/B and Vietnamese precomposed letters → base letter, đ→d), and an NFD input
+   is folded by dropping Mn after the base letter. Tests are the same.
 5. **Folder import fixes** (S13b): symlinks and special files inside a chosen folder are
    skipped and reported ("Skipped N links or special files"), not refused (G10 revised;
    zips keep refusing symlink entries per 09 line 33). The shared-top-level removal applies
