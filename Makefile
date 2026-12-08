@@ -1,16 +1,14 @@
 # Every build and test entry point (docs/plan/07-tests.md section 2).
-# Later slices add: release (S21).
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
 # ccviewer/ with every data location inside a fresh temporary directory, never
 # the real ones, and fails if anything was created in it. rmdir only removes an
-# empty directory: one with files in it stays for inspection. S21's release
-# target uses this too.
+# empty directory: one with files in it stays for inspection.
 define guarded
 	@guard="$$(mktemp -d)" || exit 1; \
 	echo "$(1) (data locations in $$guard)"; \
@@ -58,6 +56,13 @@ web:
 
 build: vendor web generate
 	$(call guarded,go tool mygo build)
+
+# The app to keep (docs/plan/04-security.md R8): no web inspector and nothing of
+# the e2e build, whatever the caller's environment says. MYGO_INSPECTOR=1 would
+# keep the inspector, GOFLAGS could add -tags=e2e (the automation plugin) and
+# MYGO_LDFLAGS could undo the production flag.
+release: vendor web generate
+	$(call guarded,env -u MYGO_INSPECTOR -u MYGO_AUTOMATION -u MYGO_LDFLAGS GOFLAGS=-tags=mygo_noinspector go tool mygo build)
 
 # make dev: alias of run-sandbox, the only dev entry point (never `mygo dev`).
 dev: run-sandbox

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Manual check: links and downloads</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; color: #111; background: #fff; }
+  li { margin: 8px 0; }
+  button { font: inherit; }
+  #last { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Manual check: links and downloads</h1>
+<p>A harmless page of invented content for <code>docs/manual-checklist.md</code>.
+Last clicked: <span id="last">nothing yet</span></p>
+
+<h2>Links</h2>
+<ul>
+  <li><button type="button" id="open">window.open link</button></li>
+  <li><a href="https://example.com/?ccv=target-blank" target="_blank">target=_blank link</a></li>
+  <li><a href="https://example.com/ccv-plain-link?ccv=plain">plain link</a></li>
+</ul>
+
+<h2>Downloads</h2>
+<ul>
+  <li><a id="blob" download="ccv-blob.txt">blob: download</a></li>
+  <li><a href="data:application/octet-stream,CCV%20data%20download%3A%20OK%0A" download="ccv-data.txt">data: download</a></li>
+  <li><a href="sample.txt" download="ccv-own-file.txt">own file download</a></li>
+</ul>
+
+<script>
+  "use strict";
+  document.getElementById("blob").href =
+    URL.createObjectURL(new Blob(["CCV blob download: OK\n"], { type: "application/octet-stream" }));
+  document.getElementById("open").addEventListener("click", function () {
+    window.open("https://example.com/?ccv=window-open");
+  });
+  // Shows that a click arrived, also where nothing else happens.
+  var clicks = 0;
+  document.addEventListener("click", function (event) {
+    var target = event.target.closest("a, button");
+    if (target) document.getElementById("last").textContent = target.textContent + " (click " + (++clicks) + ")";
+  });
+</script>
+</body>
+</html>

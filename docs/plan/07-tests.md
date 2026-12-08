@@ -3,10 +3,11 @@
 Rules (from the user's instructions, binding for every agent):
 
 - While editing: run only typecheck/lint and the tests of the files you changed.
-- The full suite runs **once**, in S21 (and once more after the final review's fixes).
-  Reviews 1 and 2 do not trigger a full run.
+- The full suite runs **once**, when the whole plan is finished: after the final review's
+  last fix *(revised before S21: was also in S21)*. No slice and no review triggers a full
+  run.
 - Slow/e2e tests run only where this file names them: S7b (spike), S15 (spike re-run),
-  S19, S20, S21, and the **isolation rule** below.
+  S19, S20, the final full run, and the **isolation rule** below.
 - **Isolation rule** *(added after S8)*: any slice or fix whose diff touches an isolation
   file runs `make e2e-spike` **once**, after its fast tests pass and before it commits, and
   says so in the commit body. Isolation files: `ccviewer/internal/artifactfs/**`, `ccviewer/internal/app/{policy,windows,origins,confirm,artifactwindow,appinfo}.go`, `ccviewer/frontend/index.html`, `ccviewer/frontend/src/app/artifacts/ArtifactFrame.tsx`, `ccviewer/frontend/src/lib/frames.ts`, any frontend file that renders an `<iframe>` (thumbnail, create-form preview, viewer), `ccviewer/e2e/**`, `ccviewer/testdata/hostile/**`.
@@ -17,8 +18,8 @@ Rules (from the user's instructions, binding for every agent):
   uses `t.TempDir()` and sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`
   (helper `internal/testenv.Isolate(t)` from S2). TS tests touch no real paths.
 - No test calls the real `claude` CLI (fake executable only) or the network, except the
-  named smoke call `make smoke-claude` (S6b) and the S21 launch check, both with invented
-  content. The smoke test's only access to `~/.claude` is one `os.Stat` of a path named
+  named smoke call `make smoke-claude` (S6b) and the summary the user generates in the
+  manual checklist, both with invented content. The smoke test's only access to `~/.claude` is one `os.Stat` of a path named
   after its own temp dir.
 - If this plan names the wrong tests for a change, say so in the commit body and fix this
   file in the same commit before running something else.
@@ -43,7 +44,8 @@ Rules (from the user's instructions, binding for every agent):
 | `make generate` | creates a guard dir G with `mktemp -d`, runs `cd ccviewer && go tool mygo generate` with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG` set to paths inside G, and fails if G is not empty afterwards (from S2) |
 | `make vendor` | `bun ccviewer/tsxvendor/build.ts` (from S14). The app refuses to start without its output, so `build`, `sandbox-app` (and with it `run-sandbox` and the e2e harness), `e2e-spike`, `e2e` and `test-go` depend on it |
 | `make web` | `bun ccviewer/frontend/build.ts` (`Bun.build` as `bun build --target browser --production`, plus the one change of G15; from S17) + copies `index.html` (one CSP for every platform, R6; `CCV_PLATFORM` removed in S7c) + the R7 scan of `dist/*.js`. The only step that bundles the app's pages: `build` depends on it, and `mygo build` (so `sandbox-app`, `run-sandbox` and the e2e harness) runs it as `buildCommand` of `mygo.json` |
-| `make build` | `vendor web generate` then `go tool mygo build` under the same guard env and check as `make generate` (it runs `main()` in generate mode too); same for `make release` |
+| `make build` | `vendor web generate` then `go tool mygo build` under the same guard env and check as `make generate` (it runs `main()` in generate mode too) |
+| `make release` | *(from S21)* as `make build`, with `-tags mygo_noinspector` set and the caller's `GOFLAGS`, `MYGO_INSPECTOR`, `MYGO_AUTOMATION` and `MYGO_LDFLAGS` kept out |
 | `make run-sandbox` (alias `make dev`, added in a4879b1; not `mygo dev`) | builds with `-tags e2e`, creates temp dirs, copies `ccviewer/testdata/sessions` into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7). The build is `mygo build` with `GOFLAGS=-tags=e2e MYGO_INSPECTOR=1` under the guard env (`mygo_noinspector` would turn automation off); the temp directory is left behind. The only way to run the app interactively; `mygo dev` is not used (it runs the real app against the real data dir) |
 | `make test-go` | `vendor` then `cd ccviewer && go test ./...` (`internal/tsxvendor` checks the built bundle) |
 | `make test-ts` | `vendor` then `bun test ccviewer/frontend ccviewer/tsxvendor tools/tsx-artifact` (the TSX tool's hostile test runs the real tool, which copies the built bundle; *from S20*) |
@@ -84,8 +86,8 @@ Each slice runs `make vet` (if Go changed) and `make typecheck` (if TS changed),
 | S18 | `bun test ccviewer/frontend/src/lib/frames.test.ts ccviewer/frontend/src/lib/links.test.ts ccviewer/frontend/src/lib/markdown/ ccviewer/frontend/src/lib/artifactViewer.test.ts ccviewer/frontend/src/lib/security.test.ts` and `cd ccviewer && go test ./internal/app/`, then `make generate typecheck`, `make vet`, `make web` (bundle scan), then **E2E (isolation rule):** `make e2e-spike` | TOC/heading ids, iframe attribute guard, relative-link routing, the "tried to open" decision, the viewer's texts and TOC tracking *(artifactViewer added in S18)*; the viewer frame and `OpenWindow(id, path)`. The whole `internal/app` package *(widened in S18; was `-run 'ArtifactWindow|Origins'`)* because `artifacts.go`, the bound service, changes too. The Markdown-image half of P18 is an e2e probe of S19; S18 checks by hand that the image shows |
 | S19 | **E2E (named):** `make vendor web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -run Isolation ./e2e/`; also `make vet`, `cd ccviewer && go vet -tags e2e ./...` and `go test -run NoListen .` (it scans the new test file) *(added in S19)* | the isolation proof required by the user. `-run Isolation` runs the spike too, so the isolation rule needs no separate `make e2e-spike` |
 | S20 | `make vendor && bun test tools/tsx-artifact/`, `make typecheck`, `make vet`, `cd ccviewer && go vet -tags e2e ./... && go test -run NoListen .`, then **E2E (named):** `make vendor web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -run TSX ./e2e/`, and **E2E (isolation rule):** `make e2e-spike` | CLI unit tests (10 §12), hostile Bun test, TSX in the real webview; `vendor` because the hostile test and the e2e test use the built bundle; the spike because the slice adds a file to `e2e/` *(widened in S20)* |
-| S21 | **Full suite once:** `make test-all`, then `make release`, then the **user's** manual checklist of `06-slices.md` S21 on the release build (real mouse; one Haiku call, invented session) | the single full run before declaring done; proves lookup and sign-in from a launchd start, and the native link and Save dialogs of a release build, which the e2e build only fakes |
-| Final review fixes | tests of touched files + `make vet typecheck` (+ `make e2e-spike` under the same condition as Reviews 1-2); after the last fix `make test-all` once | the second and last full run |
+| S21 | `make vet typecheck`, tests of any changed code file (`cd ccviewer && go test ./internal/app/ -run Origin`, which reads the Makefile), `make release`, then on its binary: `go version -m` (tags), `nm` and a search for the automation package, with an e2e build as positive control; once, the linker arguments of the same build (the production flag, which `go version -m` does not record under `-trimpath`); the checklist script's setup and one launch of the release app on temp dirs, with no model call. **No `make test-all`, no e2e** *(revised before S21)* | S21 changes packaging and documents only; the checks prove what it changed. The full run and the user's checklist come after the final review's fixes |
+| Final review fixes | tests of touched files + `make vet typecheck` (+ `make e2e-spike` under the same condition as Reviews 1-2). After the last fix: **full suite once:** `make test-all`, then `make release`, then the **user's** manual checklist (`docs/manual-checklist.md`) on that build (real mouse; one Haiku call, invented session) | the single full run before declaring done; the checklist proves lookup and sign-in from a launchd start, and the native link, Save and file dialogs of a release build, which the e2e build only fakes |
 
 ### Why the S7b webview test is an allowed e2e run
 

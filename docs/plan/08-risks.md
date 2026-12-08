@@ -17,5 +17,5 @@
 | K12 | Without HTTP there is no "shareable link"; users used to the web app lose it. | certain / low | Cmd+click opens a new window; routes still survive reload. |
 | K13 | OS trash as default departs from spec's `~/.Trash` naming. | certain / low | Spec behavior kept behind `trash_dir`; OS trash adds Put Back and works cross-platform. |
 | K14 | SQLite via modernc adds ~10 MB to the binary and transitive modules to approve. | certain / low | Accepted for reliability; alternative (JSON files) noted in decisions. |
-| K15 | E2E tests need a logged-in macOS GUI session and take minutes. | certain / low | Only in S7b (one ~1 min run), S15 (spike re-run), S19, S20, S21 and isolation-touching review fixes; `CCV_E2E=1` gate; skipped otherwise. |
+| K15 | E2E tests need a logged-in macOS GUI session and take minutes. | certain / low | Only in S7b (one ~1 min run), S15 (spike re-run), S19, S20, the final full run and isolation-touching review fixes; `CCV_E2E=1` gate; skipped otherwise. |
 | K16 | Spec gaps were filled by agent 1 and may not match the original product. | certain / medium | Every fill is labelled in `03-gap-decisions.md`; easy to revise per item. |

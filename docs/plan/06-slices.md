@@ -554,20 +554,28 @@ the repo root unless shown with `cd ccviewer`.
   Choices in `03-gap-decisions.md` G17.
 - Commit: `S20: TSX artifact packaging CLI`
 
-### S21 — Packaging and full verification
-- Files: `README.md` (final), `Makefile` (`release` target), `ccviewer/mygo.json` (icon, version 0.1.0).
-- Do: run the full suite once (`make test-all`), build the release `.app`
-  (`-tags mygo_noinspector`), confirm `nm`/`go version -m` show no automation package, no
-  e2e tag; no deployment anywhere.
-- **Manual checklist on the release build** (revised after S7c). The release build has no
-  automation plugin, so the **user** performs it with the real mouse; the S21 agent prepares
-  it and records the user's results in `docs/manual-checklist.md` (one line per item:
-  pass/fail, date) before committing. Preparation: start the release app with
+### S21 — Packaging and release build
+*(Revised before S21: no full test run here, and the user's checklist moves after the final
+review. The user's rule is one full run when the whole plan is finished; and the user clicks
+through the checklist once, on the final build.)*
+- Files: `README.md` (final), `Makefile` (`release` target), `ccviewer/mygo.json` (icon, version 0.1.0),
+  `ccviewer/icon.png`, `ccviewer/testdata/manual/**`, `docs/manual-checklist.md`.
+- Do: build the release `.app` with `make release` (`-tags mygo_noinspector`), confirm
+  `go version -m` and the binary's symbols show no automation package and no e2e tag, and that
+  the web inspector is off as far as it can be checked without a mouse; no deployment anywhere.
+  **`make test-all` is not run in this slice** (see "Final review").
+- **Manual checklist on the release build** (revised after S7c, and again before S21). The
+  release build has no automation plugin, so the **user** performs it with the real mouse. S21
+  only prepares it: `docs/manual-checklist.md` (Vietnamese, every item marked pending), the
+  benign fixtures under `ccviewer/testdata/manual/`, and the script
+  `ccviewer/testdata/manual/start.sh`. The user performs it **after the final review's last
+  fix**, on a release build of that tree; results (pass/fail, date) are recorded only as the
+  user reports them. The script starts the app with
   `open -n --env CCV_DATA_DIR=<tmp>/d --env CC_SESSIONS_DIR=<tmp>/s --env CC_TRASH_DIR=<tmp>/t --env CC_ARTIFACTS_DIR=<tmp>/a <app>`
-  (Finder-like launchd environment), `<tmp>/s` holding only
-  `ccviewer/smoke/testdata/invented.jsonl` under a project dir, and import the benign
-  fixture `ccviewer/testdata/manual/links-downloads/` (S21 writes it: a page with each link
-  and download kind below). Items:
+  (Finder-like launchd environment; also `CC_VIEWER_DB` and `CCV_CONFIG` inside `<tmp>/d`),
+  `<tmp>/s` holding only `ccviewer/smoke/testdata/invented.jsonl` under a project dir. The user
+  imports `ccviewer/testdata/manual/links-downloads/` (a page with each link and download kind
+  below) and `ccviewer/testdata/manual/markdown-image/` (item 9). Items:
   1. Generate a summary for the invented session: succeeds (lookup and sign-in under
      launchd; one Haiku call).
   2. Artifact `window.open` / `target=_blank` link: native "Open this link in your
@@ -582,7 +590,13 @@ the repo root unless shown with `cd ccviewer`.
      limitation, R11).
   8. The same dialogs appear in the untrusted artifact window.
   9. Markdown artifact with an image: the image shows in the viewer (R12 exception).
-- Commit: `S21: release build and full test run`
+  10. *(Added before S21; no test covers it.)* Drag a folder from Finder onto New artifact:
+      the form reads it.
+  11. *(Added before S21; no test covers it.)* "Choose file" and "Choose folder" with the native
+      picker: what is picked is read by the form; Cancel changes nothing.
+  12. *(Added before S21.)* Move the invented session to Trash: with `CC_TRASH_DIR` set the file
+      goes to `<tmp>/t`, not to the OS Trash (the OS-trash mover is therefore not exercised).
+- Commit: `S21: release build and manual checklist`
 
 ---
 
@@ -619,4 +633,7 @@ client up to date; performance risks K4 (paging, cache).
 Covers: artifacts UI against 09 lines 57-93; full isolation test S19 coverage of P1-P14;
 TSX CLI against spec 10 and `04-security.md` §5 (Bun hardening); release build has no
 `e2e` tag, automation plugin or inspector; README accuracy; anything Reviews 1-2 left open.
-After its last fix, the full suite runs once more (`make test-all`).
+*(Revised before S21.)* After its last fix, in this order:
+1. the full suite, `make test-all`: the single full run of the whole plan;
+2. `make release` of that tree, and the **user's** manual checklist (S21,
+   `docs/manual-checklist.md`) on that build.

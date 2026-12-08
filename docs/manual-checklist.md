@@ -1,0 +1,174 @@
+# Checklist thử tay trên bản release
+
+Bản release không có automation, nên các mục dưới đây phải bấm bằng chuột thật. Làm **một
+lần**, sau commit sửa cuối cùng của final review và sau `make test-all`, trên bản build từ
+đúng cây code đó (`docs/plan/06-slices.md`, S21 và "Final review").
+
+**Trạng thái: chưa làm.** Mọi mục đang là `pending`. Chỉ ghi `pass`/`fail` theo đúng những gì
+người bấm báo lại, kèm ngày.
+
+## Chuẩn bị
+
+1. Thoát mọi cửa sổ CC Viewer thử tay còn mở từ lần trước.
+2. Chạy trong Terminal:
+
+   ```sh
+   cd /Users/htruong/dirs/devtools && make release && ccviewer/testdata/manual/start.sh
+   ```
+
+   Script tạo một thư mục tạm, chỉ chép session bịa `ccviewer/smoke/testdata/invented.jsonl`
+   vào đó, rồi mở app bằng `open -n --env ...` với môi trường giống mở từ Finder. App không
+   đụng tới session, database, artifact hay Trash thật.
+3. Giữ lại các đường dẫn script in ra. Dưới đây `<tmp>` là dòng `temporary directory:`.
+4. Mở thư mục fixture trong Finder: `open ccviewer/testdata/manual`
+
+Lưu ý khi thử link và download: sau khi bấm `Cancel` ở một hộp thoại, **chờ hơn 3 giây** rồi
+mới thử tiếp trong cửa sổ đó (app cố ý bỏ qua yêu cầu đến trong 3 giây).
+
+## Các mục
+
+Làm theo thứ tự dưới đây. Số mục (M1-M12) trùng số trong `06-slices.md`, nên không tăng dần.
+
+### M1. Tạo summary (một lần gọi model Haiku, trên session bịa)
+
+1. Vào `Sessions`. Ở thanh lọc bấm `All weeks` (session bịa có ngày 2026-03-02, còn mặc định
+   chỉ hiện tuần này).
+2. Mở session duy nhất (project `toy-calculator`).
+3. Ở khối summary (`No summary yet`) bấm `Generate`.
+
+Mong đợi: nút thành `Running…`, sau đó summary hiện ra, dòng nguồn có tên model haiku. Nếu nút
+bị mờ, rê chuột để đọc lý do và ghi lại nguyên văn.
+
+Kết quả: `pending` · Ngày: —
+
+### M10. Kéo thư mục từ Finder vào New artifact (chưa test nào kiểm)
+
+1. Trong app vào `Artifacts`, bấm `Upload an artifact`.
+2. Kéo thư mục `links-downloads` từ Finder thả vào trang `New artifact`.
+
+Mong đợi: đang giữ trên cửa sổ thì hiện `Release to upload`; thả ra thì hiện tên
+`links-downloads`, nhãn `HTML`, `Detected: HTML document`, một dòng bắt đầu bằng
+`Folder · 2 files` và ô `Title` tự điền `Manual check: links and downloads`. (Nếu Finder đã tạo `.DS_Store` thì có thêm dòng
+`Skipped 1 hidden or sensitive files: .DS_Store`; như vậy là đúng.)
+
+3. Bấm `Create artifact`. Mong đợi: toast `Artifact created`, mở trang xem artifact.
+
+Kết quả: `pending` · Ngày: —
+
+### M11. `Choose file` / `Choose folder` bằng hộp chọn của macOS (chưa test nào kiểm)
+
+1. Quay lại `Artifacts`, bấm `+ New artifact`.
+2. Bấm `Choose file`, rồi `Cancel` trong hộp chọn. Mong đợi: form không đổi.
+3. Bấm `Choose file`, chọn `links-downloads/index.html` (trong hộp chọn có thể bấm
+   `Cmd+Shift+G` và dán đường dẫn `fixtures to import:`). Mong đợi: `Detected: HTML document`.
+4. Bấm `×` (Remove). Bấm `Choose folder`, chọn thư mục `markdown-image`. Mong đợi:
+   `Detected: Markdown document`, `Title` tự điền `Manual check: Markdown image`.
+5. Bấm `Create artifact`.
+
+Kết quả: `pending` · Ngày: —
+
+### M9. Ảnh trong artifact Markdown
+
+Ở trang xem vừa mở (artifact `Manual check: Markdown image`).
+
+Mong đợi: thấy hình (thẻ màu tối có chấm tròn cam và hai vạch) nằm giữa hai đoạn chữ.
+
+Kết quả: `pending` · Ngày: —
+
+### M2. Link `window.open` và `target=_blank`
+
+Mở artifact `Manual check: links and downloads` trong `Artifacts`.
+
+1. Bấm `window.open link`. Mong đợi: hộp thoại `Open this link in your browser?`, bên dưới là
+   `example.com` rồi `https://example.com/?ccv=window-open`.
+2. Bấm `Cancel`. Mong đợi: trình duyệt không mở gì. Chờ hơn 3 giây.
+3. Bấm `target=_blank link`. Mong đợi: cùng hộp thoại, URL kết thúc `?ccv=target-blank`.
+4. Bấm `Open`. Mong đợi: trình duyệt mở đúng URL đó.
+
+Kết quả: `pending` · Ngày: —
+
+### M3. Link thường trong trang xem
+
+1. Bấm `plain link`. Mong đợi: dưới thanh công cụ hiện thanh
+   `This artifact tried to open example.com — https://example.com/`; không có gì tự mở.
+2. Bấm `Dismiss`. Mong đợi: thanh biến mất, không mở gì.
+3. Bấm `plain link` lần nữa, rồi `Open in browser`. Mong đợi: trình duyệt mở
+   `https://example.com/`.
+
+Thanh này và trình duyệt chỉ có địa chỉ gốc của site, không có `/ccv-plain-link?ccv=plain`:
+đây là giới hạn đã biết, không phải lỗi. Nếu khung artifact bị trắng sau khi bấm, ghi lại;
+mở lại bằng menu `…` > `Reload`.
+
+Kết quả: `pending` · Ngày: —
+
+### M5. Download `blob:`
+
+1. Bấm `blob: download`. Mong đợi: hộp thoại Save của macOS, tên gợi ý `ccv-blob.txt`.
+2. **Đừng lưu vào Downloads:** bấm `Cmd+Shift+G`, dán đường dẫn `save downloads in:`, bấm
+   `Save`.
+3. Kiểm tra: `cat "<tmp>/saves/ccv-blob.txt"` phải in `CCV blob download: OK`.
+4. Xoá file đó: `rm "<tmp>/saves/ccv-blob.txt"`.
+5. Bấm `blob: download` lại rồi `Cancel`; **bấm ngay lần nữa (trong 3 giây)**. Mong đợi: lần
+   thứ hai không có gì xảy ra, và `ls "<tmp>/saves"` trống.
+
+Kết quả: `pending` · Ngày: —
+
+### M6. Download `data:`
+
+Chờ hơn 3 giây, rồi làm đúng các bước của M5 với `data: download`. Tên gợi ý `ccv-data.txt`,
+nội dung `CCV data download: OK`.
+
+Kết quả: `pending` · Ngày: —
+
+### M7. Link download trỏ vào file của chính artifact
+
+Chờ hơn 3 giây, bấm `own file download`.
+
+Mong đợi: **không có gì xảy ra** (không hộp thoại, không thông báo), chỉ dòng `Last clicked:`
+trên trang đổi thành `own file download (...)` cho biết cú bấm đã tới. Đây là giới hạn đã biết
+(`04-security.md` R11).
+
+Kết quả: `pending` · Ngày: —
+
+### M4. Link thường trong cửa sổ riêng
+
+1. Trên thanh công cụ của trang xem bấm `Open in new window`. Cửa sổ mới có tiêu đề
+   `Manual check: links and downloads — Artifact`.
+2. Trong cửa sổ đó bấm `plain link`. Mong đợi: hộp thoại `Open this link in your browser?` với
+   URL đầy đủ `https://example.com/ccv-plain-link?ccv=plain`.
+3. Bấm `Cancel`. Mong đợi: không mở gì, cửa sổ vẫn ở trang artifact.
+
+Kết quả: `pending` · Ngày: —
+
+### M8. Các hộp thoại trong cửa sổ artifact
+
+Vẫn trong cửa sổ riêng đó, mỗi lần `Cancel` thì chờ hơn 3 giây:
+
+1. `window.open link`: hộp thoại `Open this link in your browser?`.
+2. `target=_blank link`: cùng hộp thoại.
+3. `blob: download`: hộp thoại Save.
+4. `data: download`: hộp thoại Save.
+
+Bấm `Cancel` ở cả bốn. Mong đợi: không mở gì, `<tmp>/saves` vẫn trống. Đóng cửa sổ riêng.
+
+Kết quả: `pending` · Ngày: —
+
+### M12. Đưa session vào Trash
+
+Chỉ session bịa trong thư mục tạm. Vì script đặt `CC_TRASH_DIR`, file được **chuyển vào
+`<tmp>/t`, không vào Trash của macOS**; do đó mục này không kiểm đường Trash của macOS.
+
+1. Vào `Sessions`, bấm `All weeks`, mở session bịa.
+2. Bấm nút thùng rác (`Move to Trash`). Mong đợi: hỏi `Move this session to the Trash?`.
+3. Bấm `Move to Trash`. Mong đợi: toast `Moved to Trash`, quay về danh sách, session biến mất.
+4. Kiểm tra: `ls "<tmp>/t"` có `invented.jsonl`;
+   `ls "<tmp>/s/-Users-demo-work-toy-calculator"` không còn file đó.
+
+Kết quả: `pending` · Ngày: —
+
+## Xong
+
+1. Thoát app (`Cmd+Q`).
+2. Xoá thư mục tạm `<tmp>` (đường dẫn script đã in).
+3. Báo lại từng mục `pass` hay `fail`; mục `fail` thì kèm điều đã thấy. Log của app ở
+   `<tmp>/app.log` và `<tmp>/d/logs/` (sao chép ra trước khi xoá nếu có mục `fail`).
