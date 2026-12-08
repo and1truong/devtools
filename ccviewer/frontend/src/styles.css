@@ -2384,3 +2384,338 @@ textarea.text-input {
   border: 0;
   background: #fff;
 }
+
+/* ---- Artifact viewer ---- */
+
+.viewer-toolbar {
+  gap: 16px;
+}
+
+.viewer-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-title h1 {
+  min-width: 40px;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-tags {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.viewer-toolbar .topbar-actions {
+  align-items: center;
+}
+
+.viewer-toolbar .button {
+  white-space: nowrap;
+}
+
+.viewer-toolbar .art-layout {
+  display: flex;
+}
+
+/* The last control: its menu opens to the left. */
+.viewer-menu > .menu {
+  right: 0;
+  left: auto;
+  width: 180px;
+}
+
+.info-popover {
+  width: 340px;
+  max-height: 70vh;
+  padding: 12px 14px;
+  overflow-y: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.info-title {
+  display: block;
+  font-size: 14px;
+}
+
+.info-description {
+  white-space: pre-wrap;
+}
+
+.edit-popover-backdrop {
+  place-items: start end;
+  padding: calc(var(--topbar-height) + 4px) 12px 12px;
+  background: transparent;
+}
+
+.edit-popover {
+  width: min(380px, 100%);
+  max-height: calc(100vh - var(--topbar-height) - 20px);
+  padding: 14px 16px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.viewer-framed {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.viewer-framed > .viewer-toolbar {
+  flex: none;
+}
+
+.viewer-refused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-tint);
+}
+
+.viewer-refused-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.viewer-refused > .button {
+  flex: none;
+}
+
+.viewer-stage {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  background: var(--bg-raised);
+}
+
+.viewer-stage .artifact-frame {
+  height: 100%;
+  margin: 0 auto;
+}
+
+.viewer-stage[data-view="768"] .artifact-frame {
+  width: 768px;
+}
+
+.viewer-stage[data-view="390"] .artifact-frame {
+  width: 390px;
+}
+
+.viewer-doc {
+  display: flex;
+  align-items: flex-start;
+}
+
+.viewer-page {
+  flex: 1;
+  min-width: 0;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 28px 60px;
+}
+
+.viewer-notice {
+  padding: 8px 12px;
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+}
+
+.toc {
+  position: sticky;
+  top: var(--topbar-height);
+  flex: 0 0 240px;
+  max-height: calc(100vh - var(--topbar-height));
+  padding: 10px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.toc-collapsed {
+  flex-basis: 40px;
+  border-right: 0;
+}
+
+.toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toc-head h2 {
+  margin: 0 6px;
+  font-size: 12px;
+}
+
+.toc-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toc-item {
+  display: block;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.toc-item:hover {
+  background: var(--bg-raised);
+}
+
+.toc-item[aria-current="location"] {
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+.toc-level-2 {
+  padding-left: 18px;
+}
+
+.toc-level-3 {
+  padding-left: 30px;
+}
+
+.toc-none {
+  margin: 6px;
+}
+
+.toc-narrow {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .viewer-framed {
+    height: calc(100vh - var(--navrail-height));
+  }
+
+  .viewer-tags {
+    display: none;
+  }
+
+  .viewer-toolbar {
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .viewer-toolbar .button {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  /* Down to the narrowest window the frame's controls take a row of their own.
+     Not for a Markdown artifact, whose contents button sits below a bar of one
+     height. */
+  .viewer-framed > .viewer-toolbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    height: auto;
+    min-height: var(--topbar-height);
+    padding-block: 6px;
+  }
+
+  .viewer-framed .viewer-title {
+    flex-basis: 200px;
+  }
+
+  .viewer-framed .topbar-actions {
+    margin-left: auto;
+  }
+
+  /* The details open at the left, not from their button, which a long title
+     puts near the right edge. */
+  .viewer-title {
+    position: relative;
+  }
+
+  .viewer-title > .viewer-info {
+    position: static;
+  }
+
+  .viewer-doc {
+    display: block;
+  }
+
+  .toc {
+    display: none;
+  }
+
+  .toc-narrow {
+    display: block;
+    position: sticky;
+    top: calc(var(--navrail-height) + var(--topbar-height));
+    z-index: 9;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .toc-button {
+    display: flex;
+    gap: 8px;
+    max-width: 100%;
+  }
+
+  .toc-button > .muted {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .toc-popover {
+    position: absolute;
+    top: 100%;
+    right: 12px;
+    left: 12px;
+    max-height: 60vh;
+    padding: 6px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: var(--shadow);
+  }
+
+  /* Below the button of the contents too, when an anchor scrolls there. */
+  .viewer-page .markdown :is(h1, h2, h3, h4, h5, h6) {
+    scroll-margin-top: calc(var(--topbar-height) + var(--navrail-height) + 52px);
+  }
+
+  .viewer-page {
+    padding: 14px 16px 60px;
+  }
+}
+
+@media (min-width: 901px) {
+  .viewer-page .markdown :is(h1, h2, h3, h4, h5, h6) {
+    scroll-margin-top: calc(var(--topbar-height) + 8px);
+  }
+}

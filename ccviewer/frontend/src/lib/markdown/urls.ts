@@ -110,6 +110,24 @@ function filePath(value: string, base: string | undefined): string | null {
   }
 }
 
+/**
+ * The path, below the artifact at base, of the file a "file" link of
+ * linkTarget names, as Artifacts.OpenWindow takes it: not escaped, "" for the
+ * artifact itself. A query and a fragment are left out. Null for an address
+ * that is not below base.
+ */
+export function artifactFile(href: string, base: string): string | null {
+  if (!base.endsWith("/") || !href.startsWith(base)) return null;
+  // The path was escaped segment by segment: a "?" or "#" written here starts
+  // what follows it, and no "%2F" stands inside a segment.
+  const path = href.slice(base.length).split(/[?#]/, 1)[0]!;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+}
+
 /** Where a link goes, or null if it is removed. */
 export function linkTarget(destination: string, base?: string): LinkTarget | null {
   const found = address(destination);

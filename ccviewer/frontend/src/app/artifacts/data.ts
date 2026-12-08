@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createLatest } from "../../lib/latest.ts";
+import { artifactsPath } from "../../lib/router.ts";
 import { AppInfo, type Artifact } from "../../mygo.ts";
 import { errorText } from "../context.ts";
 import { showToast } from "../Toasts.tsx";
@@ -90,3 +91,15 @@ export function takeDrop(): string[] {
   dropped = [];
   return paths;
 }
+
+// ---- The way back from the viewer ----
+
+let list = artifactsPath();
+
+/** Keeps the address of the list as shown, with its search and tags. */
+export function rememberList(path: string): void {
+  list = path;
+}
+
+/** Where the viewer's way back leads (spec 09 lines 67 and 87). */
+export const previousList = (): string => list;

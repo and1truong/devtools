@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anchorIds, decodeEntities, imageSource, linkTarget } from "./urls.ts";
+import { anchorIds, artifactFile, decodeEntities, imageSource, linkTarget } from "./urls.ts";
 
 const bases = [
   "artifact://h0123456789abcdef/a/doc/",
@@ -179,6 +179,42 @@ describe("images", () => {
     ]) {
       expect([destination, imageSource(destination, base)]).toEqual([destination, null]);
     }
+  });
+});
+
+describe("the file a link names, for the artifact window", () => {
+  test("is the path below the artifact, unescaped, without query and fragment", () => {
+    for (const at of bases) {
+      for (const [written, file] of [
+        ["a.md", "a.md"],
+        ["./sub/page.html?v=1#top", "sub/page.html"],
+        ["sub/", "sub/"],
+        ["sub/../a.md", "a.md"],
+        ["a%20b%23c%3F.md", "a b#c?.md"],
+        ["a%2520.md", "a%20.md"],
+        ["báo%20cáo.md", "báo cáo.md"],
+        ["a.md#x/../../y", "a.md"],
+        ["./", ""],
+        ["?v=1", ""],
+      ]) {
+        const target = linkTarget(written!, at);
+        expect([written, target?.kind]).toEqual([written, "file"]);
+        expect([written, artifactFile(target!.href, at)]).toEqual([written, file!]);
+      }
+    }
+  });
+
+  test("is nothing for an address not below the artifact", () => {
+    for (const href of [
+      "https://example.invalid/a.md",
+      "artifact://h0123456789abcdef/a/other/a.md",
+      "artifact://h0123456789abcdef/a/doc",
+      "a.md",
+      base + "%zz",
+    ]) {
+      expect([href, artifactFile(href, base)]).toEqual([href, null]);
+    }
+    expect(artifactFile(base + "a.md", base.slice(0, -1))).toBeNull();
   });
 });
 

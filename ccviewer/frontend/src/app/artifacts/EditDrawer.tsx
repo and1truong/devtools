@@ -1,7 +1,8 @@
 // The drawer that edits the title, description and tags of an artifact (spec 09
-// line 65). The files of an artifact never change.
+// line 65), and the parts it shares with the viewer's popover (EditPopover.tsx)
+// and the create form. The files of an artifact never change.
 
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import {
   addTags,
   clipChars,
@@ -33,16 +34,66 @@ export function EditDrawer({
   tags: readonly ArtifactTag[];
   onClose(): void;
 }) {
+  const edit = useEditForm(artifact, onClose);
+
+  return (
+    <div className="backdrop drawer-backdrop" onMouseDown={edit.onBackdrop}>
+      <form
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit details"
+        tabIndex={-1}
+        onKeyDown={edit.onKeyDown}
+        onSubmit={edit.onSubmit}
+      >
+        <h2>Edit details</h2>
+        <div className="drawer-body">
+          <EditFields edit={edit} existing={existing} />
+          <dl className="facts">
+            <dt>Folder</dt>
+            <dd>
+              <code>items/{artifact.id}/</code>
+            </dd>
+            <dt>File</dt>
+            <dd>
+              <code>{artifact.entry}</code> · {fileSize(artifact.size)}
+            </dd>
+            <dt>Created</dt>
+            <dd>{createdTime(artifact.createdAt)}</dd>
+          </dl>
+          <EditError edit={edit} />
+        </div>
+        <div className="drawer-foot">
+          {edit.dirty && <span className="muted">Unsaved changes</span>}
+          <button type="button" className="button" disabled={edit.saving} onClick={edit.close}>
+            Cancel
+          </button>
+          <button type="submit" className="button button-primary" disabled={!edit.canSave}>
+            {edit.saving ? "Saving…" : "Save changes"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * What the drawer and the popover of the viewer do alike: the form, saving, Esc,
+ * the backdrop, and where the focus goes.
+ */
+export function useEditForm(artifact: Artifact, onClose: () => void, start: "title" | "description" = "title") {
   const { router } = useApp();
   const [form, setForm] = useState(() => formOf(artifact));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const title = useRef<HTMLInputElement>(null);
-  const titleError = useId();
+  const description = useRef<HTMLTextAreaElement>(null);
 
   const patch = editPatch(artifact, form);
   const dirty = isDirty(patch);
   const missingTitle = form.title.trim() === "";
+  const canSave = !saving && !missingTitle && dirty;
 
   // A save under way is not left: its error would have nowhere to show.
   const close = () => {
@@ -52,14 +103,14 @@ export function EditDrawer({
 
   useEffect(() => {
     const before = document.activeElement;
-    title.current?.focus();
+    (start === "title" ? title : description).current?.focus();
     return () => {
       if (before instanceof HTMLElement && before.isConnected) before.focus();
     };
   }, []);
 
   const save = async () => {
-    if (saving || missingTitle || !dirty) return;
+    if (!canSave) return;
     const onScreen = router.tokens.take();
     setSaving(true);
     setError("");
@@ -76,96 +127,86 @@ export function EditDrawer({
     showToast("Details saved");
   };
 
+  return {
+    form,
+    setForm,
+    saving,
+    error,
+    dirty,
+    missingTitle,
+    canSave,
+    title,
+    description,
+    close,
+    onBackdrop(event: MouseEvent) {
+      if (event.target !== event.currentTarget) return;
+      // The focus stays in the form.
+      event.preventDefault();
+      if (dirty) showToast("Unsaved changes. Save or Cancel.");
+      else close();
+    },
+    onKeyDown(event: KeyboardEvent<HTMLElement>) {
+      // The Enter that ends a composition must not save.
+      if (event.key === "Enter" && isComposing(event.nativeEvent)) event.preventDefault();
+      trapTab(event);
+    },
+    onSubmit(event: FormEvent) {
+      event.preventDefault();
+      void save();
+    },
+  };
+}
+
+type Edit = ReturnType<typeof useEditForm>;
+
+/** The title, description and tags. */
+export function EditFields({ edit, existing }: { edit: Edit; existing: readonly ArtifactTag[] }) {
+  const { form, setForm, missingTitle } = edit;
+  const titleError = useId();
   return (
-    <div
-      className="backdrop drawer-backdrop"
-      onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        // The focus stays in the drawer.
-        event.preventDefault();
-        if (dirty) showToast("Unsaved changes. Save or Cancel.");
-        else close();
-      }}
-    >
-      <form
-        className="drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Edit details"
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          // The Enter that ends a composition must not save.
-          if (event.key === "Enter" && isComposing(event.nativeEvent)) event.preventDefault();
-          trapTab(event);
-        }}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <h2>Edit details</h2>
-        <div className="drawer-body">
-          <label className="field">
-            <span>Title</span>
-            <input
-              ref={title}
-              className="text-input"
-              required
-              maxLength={MAX_TITLE}
-              autoComplete="off"
-              aria-invalid={missingTitle}
-              aria-describedby={missingTitle ? titleError : undefined}
-              value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-            />
-          </label>
-          {missingTitle && (
-            <p id={titleError} className="error field-error">
-              A title is required.
-            </p>
-          )}
-          <label className="field">
-            <span>Description</span>
-            <textarea
-              className="text-input"
-              rows={4}
-              maxLength={MAX_DESCRIPTION}
-              placeholder="What is this and why keep it?"
-              value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </label>
-          <TagField tags={form.tags} existing={existing} onChange={(tags) => setForm((now) => ({ ...now, tags }))} />
-          <dl className="facts">
-            <dt>Folder</dt>
-            <dd>
-              <code>items/{artifact.id}/</code>
-            </dd>
-            <dt>File</dt>
-            <dd>
-              <code>{artifact.entry}</code> · {fileSize(artifact.size)}
-            </dd>
-            <dt>Created</dt>
-            <dd>{createdTime(artifact.createdAt)}</dd>
-          </dl>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="drawer-foot">
-          {dirty && <span className="muted">Unsaved changes</span>}
-          <button type="button" className="button" disabled={saving} onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="button button-primary" disabled={saving || missingTitle || !dirty}>
-            {saving ? "Saving…" : "Save changes"}
-          </button>
-        </div>
-      </form>
-    </div>
+    <>
+      <label className="field">
+        <span>Title</span>
+        <input
+          ref={edit.title}
+          className="text-input"
+          required
+          maxLength={MAX_TITLE}
+          autoComplete="off"
+          aria-invalid={missingTitle}
+          aria-describedby={missingTitle ? titleError : undefined}
+          value={form.title}
+          onChange={(event) => setForm({ ...form, title: event.target.value })}
+        />
+      </label>
+      {missingTitle && (
+        <p id={titleError} className="error field-error">
+          A title is required.
+        </p>
+      )}
+      <label className="field">
+        <span>Description</span>
+        <textarea
+          ref={edit.description}
+          className="text-input"
+          rows={4}
+          maxLength={MAX_DESCRIPTION}
+          placeholder="What is this and why keep it?"
+          value={form.description}
+          onChange={(event) => setForm({ ...form, description: event.target.value })}
+        />
+      </label>
+      <TagField tags={form.tags} existing={existing} onChange={(tags) => setForm((now) => ({ ...now, tags }))} />
+    </>
   );
+}
+
+export function EditError({ edit }: { edit: Edit }) {
+  return edit.error ? (
+    <p className="error" role="alert">
+      {edit.error}
+    </p>
+  ) : null;
 }
 
 /** The tags of the drawer, and of the create form. */

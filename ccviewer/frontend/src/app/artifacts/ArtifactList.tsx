@@ -19,13 +19,15 @@ import { type Artifact, type ArtifactList as Listed, Artifacts } from "../../myg
 import { useApp, useScreenKeys } from "../context.ts";
 import { TopBar } from "../TopBar.tsx";
 import { ArtifactCard } from "./ArtifactCard.tsx";
-import { keepDrop, useArtifactData, useThumbnailURLs } from "./data.ts";
+import { keepDrop, rememberList, useArtifactData, useThumbnailURLs } from "./data.ts";
 import { useFileDrop } from "./DropZone.tsx";
 import { EditDrawer } from "./EditDrawer.tsx";
 import { TagRow } from "./TagRow.tsx";
 
 export function ArtifactList({ q, tags }: { q: string; tags: string[] }) {
   const { data, error } = useArtifactData(Artifacts.list);
+  const address = artifactsPath(q, tags);
+  useEffect(() => rememberList(address), [address]);
   if (!data) {
     return (
       <>

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,8 +163,13 @@ func TestArtifactWindowOptions(t *testing.T) {
 		}
 	}
 	// Refused before any window is made: this test has no application.
-	if err := NewWindows(false).OpenArtifact(testKey, "../x", "x"); err == nil {
+	if err := NewWindows(false).OpenArtifact(testKey, "../x", "x", ""); err == nil {
 		t.Error("a window was opened for a bad id")
+	}
+	for _, file := range []string{"..", "../other/", "sub/../../x"} {
+		if err := NewWindows(false).OpenArtifact(testKey, "demo", "x", file); err == nil || err.Error() != "bad path" {
+			t.Errorf("a window was opened for %q: %v", file, err)
+		}
 	}
 }
 
@@ -183,11 +190,13 @@ func TestArtifactWindowBindingAndSchemeSource(t *testing.T) {
 	holder := &Holder{}
 	service := NewArtifacts(holder, NewWindows(false))
 	var opened []string
-	service.show = func(key artifactfs.OriginKey, id, title string) error {
+	var files []string
+	service.show = func(key artifactfs.OriginKey, id, title, file string) error {
 		if key != testKey {
 			t.Error("the window got another key")
 		}
 		opened = append(opened, id+" "+title)
+		files = append(files, file)
 		return nil
 	}
 	if err := service.OpenWindow(ctx, "demo"); err == nil || err.Error() != "starting" {
@@ -246,5 +255,146 @@ func TestArtifactWindowBindingAndSchemeSource(t *testing.T) {
 	}
 	if got := strings.Join(opened, "; "); got != "report Q3 <report>; report Q3 <report>" {
 		t.Errorf("opened %q", got)
+	}
+
+	// A file of the artifact, also in Trash; and what is none, which opens
+	// nothing.
+	files, opened = nil, nil
+	for _, rel := range []string{"", "index.tsx", "./index.tsx"} {
+		if err := service.OpenWindow(ctx, "report", rel); err != nil {
+			t.Errorf("%q: %v", rel, err)
+		}
+	}
+	if want := []string{"", "index.tsx", "index.tsx"}; !slices.Equal(files, want) {
+		t.Errorf("files %q, want %q", files, want)
+	}
+	for _, rel := range [][]string{{"../report/index.tsx"}, {page}, {"gone.md"}, {"index.tsx", "index.tsx"}} {
+		if err := service.OpenWindow(ctx, "report", rel...); err == nil || err.Error() != "bad path" {
+			t.Errorf("%q: %v", rel, err)
+		}
+	}
+	if len(opened) != 3 {
+		t.Errorf("opened %q", opened)
+	}
+}
+
+// S18: the path a page gives for a file of an artifact stays under that
+// artifact.
+func TestArtifactWindowFile(t *testing.T) {
+	root := t.TempDir()
+	items := filepath.Join(root, "items")
+	write := func(name string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{
+		"private.txt",
+		"items/outside.txt",
+		"items/other/index.html",
+		"items/demo/index.md",
+		"items/demo/sub/page.html",
+		"items/demo/sub/index.html",
+		"items/demo/bare/x.txt",
+		"items/demo/a b #1?%2e.md",
+		"items/demo/báo cáo.md",
+		"items/demo/..dots",
+	} {
+		write(name)
+	}
+	link := func(target, name string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.Join(items, "demo", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(filepath.Join(root, "private.txt"), "absolute.txt")
+	link(filepath.Join("..", "outside.txt"), "up.txt")
+	link(filepath.Join("..", "other"), "neighbor")
+	// A folder of an artifact that is itself a link out of items.
+	if err := os.Symlink(filepath.Join(items, "demo", "..", ".."), filepath.Join(items, "linked")); err != nil {
+		t.Fatal(err)
+	}
+
+	for rel, want := range map[string]string{
+		"":                        "",
+		"index.md":                "index.md",
+		"./index.md":              "index.md",
+		"sub/page.html":           "sub/page.html",
+		"sub//page.html":          "sub/page.html",
+		"sub/../index.md":         "index.md",
+		"sub/":                    "sub/",
+		"a b #1?%2e.md":           "a b #1?%2e.md",
+		"báo cáo.md":              "báo cáo.md",
+		"..dots":                  "..dots",
+		"bare/../sub/./page.html": "sub/page.html",
+	} {
+		got, err := artifactFile(items, "demo", rel)
+		if err != nil || got != want {
+			t.Errorf("%q: %q, %v, want %q", rel, got, err, want)
+			continue
+		}
+		// What is let through is on the artifact's own origin, and is read back
+		// as the same file.
+		for _, goos := range []string{"darwin", "windows"} {
+			address := artifactFileURL(goos, testKey, "demo", got)
+			if !AllowArtifactNavigation(goos, testKey, "demo", address) {
+				t.Errorf("%q: %s is refused on %s", rel, address, goos)
+			}
+			u, err := url.Parse(address)
+			if err != nil || u.Path != "/a/demo/"+got || u.RawQuery != "" || u.Fragment != "" {
+				t.Errorf("%q: %s reads back as %+v, %v", rel, address, u, err)
+			}
+		}
+	}
+	for _, rel := range []string{
+		".",
+		"./",
+		"sub/..",
+		"..",
+		"../",
+		"../outside.txt",
+		"../other/index.html",
+		"../../private.txt",
+		"sub/../../outside.txt",
+		"/etc/hosts",
+		filepath.Join(items, "demo", "index.md"),
+		"//other/index.html",
+		"..\\outside.txt",
+		"sub\\page.html",
+		"index.md\x00",
+		"\x00",
+		"%2e%2e/outside.txt",
+		"%2e%2e%2foutside.txt",
+		"artifact://files/a/other/index.html",
+		"https://example.invalid/",
+		"file:///etc/hosts",
+		"index.md?x=1",
+		"index.md#top",
+		"missing.md",
+		"sub",
+		"bare/",
+		"index.md/",
+		"index.md/x",
+		"absolute.txt",
+		"up.txt",
+		"neighbor/index.html",
+		"neighbor/",
+		string([]byte{0xff, 0xfe}),
+		strings.Repeat("a/", 5000) + "x",
+	} {
+		if got, err := artifactFile(items, "demo", rel); !errors.Is(err, artifacts.ErrBadPath) {
+			t.Errorf("%q: %q, %v, want bad path", rel, got, err)
+		}
+	}
+	for _, id := range []string{"gone", "linked"} {
+		if got, err := artifactFile(items, id, "private.txt"); !errors.Is(err, artifacts.ErrBadPath) {
+			t.Errorf("%s: %q, %v, want bad path", id, got, err)
+		}
 	}
 }

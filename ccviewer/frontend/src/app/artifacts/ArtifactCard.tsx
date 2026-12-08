@@ -9,7 +9,7 @@ import { wrapIndex } from "../../lib/keys.ts";
 import { artifactPath } from "../../lib/router.ts";
 import type { ArtifactLayout } from "../../lib/storage.ts";
 import { AppInfo, type Artifact, Artifacts } from "../../mygo.ts";
-import { errorText, trapTab, useApp, useOverlay } from "../context.ts";
+import { errorText, trapTab, useApp, useDismissOutside, useOverlay } from "../context.ts";
 import { showToast } from "../Toasts.tsx";
 import { moveToTrash } from "./ConfirmTrash.tsx";
 import { Thumbnail } from "./Thumbnail.tsx";
@@ -170,7 +170,8 @@ function CardMenu({
   );
 }
 
-function Menu({
+/** The menu of a card, and of the viewer's toolbar. */
+export function Menu({
   items,
   host,
   onClose,
@@ -185,18 +186,12 @@ function Menu({
   onChoose(run: () => void): void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
-  const dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
   useOverlay(onClose);
+  useDismissOutside(host, onDismiss);
 
   useEffect(() => {
     menu.current?.querySelector("button")?.focus();
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !host.current?.contains(event.target)) dismiss.current();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [host]);
+  }, []);
 
   return (
     <div

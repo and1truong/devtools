@@ -581,9 +581,10 @@ export const Artifacts = {
   listTrash: bind<[], Artifact[]>("Artifacts.ListTrash", () => []),
   /**
    * OpenWindow shows an artifact, in use or in Trash, in a window of its own that
-   * calls nothing of the app.
+   * calls nothing of the app. One relPath opens that file of the artifact instead
+   * of its page; what is not a file of it is "bad path".
    */
-  openWindow: bind<[string], void>("Artifacts.OpenWindow", (id: string) => [id]),
+  openWindow: bind<[string, ...string[]], void>("Artifacts.OpenWindow", (id: string, ...relPath: string[]) => [id, ...relPath]),
   /**
    * PickFiles asks the user for a file or a folder, by mode, and returns its path,
    * or nothing when the user cancels.

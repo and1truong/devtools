@@ -511,6 +511,8 @@ the repo root unless shown with `cd ccviewer`.
 
 ### S18 — Artifacts UI: viewer
 - Files: `frontend/src/app/artifacts/{ViewerPage,ViewerToolbar,InfoPopover,EditPopover,MarkdownView,Toc}.tsx`.
+  *(Added in S18.)* Also `lib/artifactViewer.ts`; choices and the observed limit of the R13 bar in
+  `03-gap-decisions.md` G16.
 - Spec: 09 lines 85-93, R4, R5.
 - Accept: load error states; toolbar items; view switcher Fit/768/390 (memory); iframe
   is the S7b `ArtifactFrame` with attributes exactly R4 (unchanged); "Open in new window" → `Artifacts.OpenWindow`; Markdown body via

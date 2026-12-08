@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 
@@ -18,7 +19,7 @@ type Artifacts struct {
 	// open shows the system's dialog to choose files.
 	open func(mygo.OpenDialogOptions) ([]string, error)
 	// show opens the window of an artifact.
-	show func(key artifactfs.OriginKey, id, title string) error
+	show func(key artifactfs.OriginKey, id, title, file string) error
 	// grants are the paths that may be imported: those of PickFiles and of
 	// drops on the app's windows.
 	grants *pathGrants
@@ -30,8 +31,9 @@ func NewArtifacts(deps *Holder, windows *Windows) *Artifacts {
 }
 
 // OpenWindow shows an artifact, in use or in Trash, in a window of its own that
-// calls nothing of the app.
-func (a *Artifacts) OpenWindow(ctx context.Context, id string) error {
+// calls nothing of the app. One relPath opens that file of the artifact instead
+// of its page; what is not a file of it is "bad path".
+func (a *Artifacts) OpenWindow(ctx context.Context, id string, relPath ...string) error {
 	d, err := a.deps.Get()
 	if err != nil {
 		return err
@@ -46,7 +48,17 @@ func (a *Artifacts) OpenWindow(ctx context.Context, id string) error {
 	if view.Artifact == nil {
 		return artifacts.ErrNotFound
 	}
-	return a.show(d.OriginKey, id, view.Artifact.Title)
+	file := ""
+	switch len(relPath) {
+	case 0:
+	case 1:
+		if file, err = artifactFile(filepath.Join(d.Config.ArtifactsDir, "items"), id, relPath[0]); err != nil {
+			return err
+		}
+	default:
+		return artifacts.ErrBadPath
+	}
+	return a.show(d.OriginKey, id, view.Artifact.Title, file)
 }
 
 // pickOptions are the dialog of a mode: "file" or "folder".

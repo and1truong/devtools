@@ -553,3 +553,32 @@ multipart parts are dropped. Fills and choices:
   once (`build.test.ts`), so an update of sucrase, or the form dropping the analyzer, has to be
   looked at. The R7 scan of the Makefile is as strict as before. Rejected: an exception in the
   scan; a second analyzer in Go; no warnings.
+
+## G16. Viewer (09 lines 85-93; added in S18)
+
+- **`Artifacts.OpenWindow(id, relPath?)`:** the path is a decoded, "/"-separated path below the
+  artifact, never a URL. Go cleans it, opens it through `os.Root` as the scheme does, and answers
+  "bad path" for anything that is not a regular file of that artifact: a missing file too, so a
+  dead link shows a toast, not an empty window. A trailing "/" stands for `index.html`. The query
+  and fragment of a Markdown link are dropped.
+- **"View source"** (TSX) opens the entry file in the artifact window, where it shows as text
+  (09 line 53). "Open in new tab" reads "Open in new window" (G14).
+- **The "tried to open" bar (R13), as observed in WKWebView:** `blockedURI` of the violation is
+  the **origin only** (`https://host`), without path or query, for a link, a script and a long
+  address alike. So the bar shows, and "Open in browser" opens, the site's root, not the page the
+  link named. The full address reaches the app only in the artifact window ("Open in new
+  window"), whose confirmation shows it (R13, second part). A `mailto:` link is reported as
+  "mailto" and shows no bar. "Source is the viewer frame" holds by construction: the app's page
+  has that one frame while the bar can show, and a policy violation of the page's `frame-src` can
+  only be that frame's. The bar goes with Open in browser, Dismiss and Reload.
+- **Width of the frame:** kept in memory for as long as the app's page is, across artifacts.
+- **Back:** the address of the list as it was last shown in this window, else `/artifacts`.
+- **Details:** rows Created, Type ("HTML · index.html"), Size ("0.8 KB · 1 file") and Path (of
+  the entry file, as "Copy path" copies it). They open on hover or focus and a click keeps them
+  open until another click, Esc or a click elsewhere.
+- **Edit popover:** the three fields, Cancel and Save.
+- **Contents:** at the end of the page the last heading is the current one, as the headings
+  below it cannot reach the top. A narrow window is 900 px or less, as elsewhere.
+- **Wording not captured:** "This document is too long to show whole: only its start is shown."
+  (`Source.truncated`); "Show contents" / "Hide contents"; "Details"; "Back to Artifacts" on the
+  back arrow.

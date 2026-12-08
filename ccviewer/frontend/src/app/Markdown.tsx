@@ -5,7 +5,8 @@
 // A web or mail link is an ExternalLink, and an image on the web is not loaded
 // (docs/plan/04-security.md R14). A "#" link scrolls in place and leaves the
 // address of the page alone (spec 09 line 93). A link to a file of the artifact
-// does nothing yet: the artifact viewer (S18) decides what it opens.
+// never navigates the app's page: the artifact viewer is told of it, and
+// elsewhere it does nothing.
 
 import { createElement, type MouseEvent, type ReactNode, useMemo } from "react";
 import { type Block, type Inline, type MarkdownDoc, parseMarkdown, plainText } from "../lib/markdown/parse.ts";
@@ -19,22 +20,27 @@ export function Markdown({ source, base, autolink = false }: { source: string; b
   return <MarkdownBody doc={doc} />;
 }
 
-/** For a screen that also needs the headings of the document. */
-export function MarkdownBody({ doc }: { doc: MarkdownDoc }) {
+/**
+ * For a screen that also needs the headings of the document. onFile is called
+ * with the address of a link to a file of the artifact.
+ */
+export function MarkdownBody({ doc, onFile }: { doc: MarkdownDoc; onFile?: (href: string) => void }) {
   return (
-    <div className="markdown" onClick={onClick}>
+    <div className="markdown" onClick={(event) => onClick(event, onFile)}>
       {blocks(doc.blocks)}
     </div>
   );
 }
 
-function onClick(event: MouseEvent<HTMLDivElement>): void {
+function onClick(event: MouseEvent<HTMLDivElement>, onFile: ((href: string) => void) | undefined): void {
   const link = (event.target as Element).closest("a[data-link]");
   const kind = link?.getAttribute("data-link");
   if (!link || kind === "web") return;
   // Before the shell's listener, which then leaves the click alone.
   event.preventDefault();
-  if (kind === "anchor") scrollToAnchor(event.currentTarget, link.getAttribute("href") ?? "");
+  const href = link.getAttribute("href") ?? "";
+  if (kind === "anchor") scrollToAnchor(event.currentTarget, href);
+  else if (kind === "file") onFile?.(href);
 }
 
 // Within this document only: a page may show several with the same headings.

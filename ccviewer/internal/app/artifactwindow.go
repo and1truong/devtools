@@ -8,8 +8,10 @@ package app
 // it cannot pass for another window.
 
 import (
-	"errors"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/artifactfs"
+	"ccviewer/internal/artifacts"
 )
 
 // AllowArtifactNavigation reports whether the main frame of the window of the
@@ -35,6 +38,56 @@ func AllowArtifactNavigation(goos string, key artifactfs.OriginKey, id, rawURL s
 	// Path is decoded, so an encoded ".." is one here.
 	rest, ok := strings.CutPrefix(u.Path, "/a/"+id+"/")
 	return ok && !slices.ContainsFunc(strings.Split(rest, "/"), func(s string) bool { return s == "." || s == ".." })
+}
+
+// artifactFile checks a path a page gives for a file of the artifact id, below
+// items, and returns it cleaned: relative, with "/", ending in "/" for a folder,
+// which stands for its index.html. "" is the page of the artifact itself.
+// Anything that is not a file of that artifact is artifacts.ErrBadPath. The id
+// must be valid.
+func artifactFile(items, id, rel string) (string, error) {
+	if rel == "" {
+		return "", nil
+	}
+	file := path.Clean(rel)
+	// Localize refuses what leads out of the folder: "..", an absolute path, a
+	// NUL and what the system would not read as a plain relative path. No file
+	// of an artifact has a backslash (spec 09 line 35).
+	name, err := filepath.Localize(file)
+	if err != nil || file == "." || strings.Contains(rel, `\`) {
+		return "", artifacts.ErrBadPath
+	}
+	if strings.HasSuffix(rel, "/") {
+		file += "/"
+		name = filepath.Join(name, "index.html")
+	}
+	// As the scheme opens it: os.Root refuses what leads outside it, symlinks
+	// included, first for <id> inside items, then for the file inside <id>.
+	root, err := os.OpenRoot(items)
+	if err != nil {
+		return "", artifacts.ErrBadPath
+	}
+	defer root.Close()
+	item, err := root.OpenRoot(id)
+	if err != nil {
+		return "", artifacts.ErrBadPath
+	}
+	defer item.Close()
+	if info, err := item.Stat(name); err != nil || !info.Mode().IsRegular() {
+		return "", artifacts.ErrBadPath
+	}
+	return file, nil
+}
+
+// artifactFileURL is the address of a file of an artifact as artifactFile
+// returned it. Every segment is escaped, so a name cannot start a query or a
+// fragment.
+func artifactFileURL(goos string, key artifactfs.OriginKey, id, file string) string {
+	segments := strings.Split(file, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return ArtifactURL(goos, key, id) + strings.Join(segments, "/")
 }
 
 // guardArtifactNavigation keeps the main frame on the artifact. A link or a
@@ -74,11 +127,17 @@ func (ws *Windows) artifactOptions(title string) mygo.WindowOptions {
 	}
 }
 
-// OpenArtifact opens the window of an artifact, with its stored title. It is
-// not an app window: Focus leaves it alone.
-func (ws *Windows) OpenArtifact(key artifactfs.OriginKey, id, title string) error {
+// OpenArtifact opens the window of an artifact, with its stored title, at a
+// file artifactFile returned, "" for the page of the artifact. It is not an app
+// window: Focus leaves it alone.
+func (ws *Windows) OpenArtifact(key artifactfs.OriginKey, id, title, file string) error {
 	if !artifactfs.ValidID(id) {
-		return errors.New("bad id")
+		return artifacts.ErrBadID
+	}
+	// LoadURL passes by OnWillNavigate: the same rule is asked here.
+	target := artifactFileURL(runtime.GOOS, key, id, file)
+	if !AllowArtifactNavigation(runtime.GOOS, key, id, target) {
+		return artifacts.ErrBadPath
 	}
 	w := mygo.NewWindow(ws.artifactOptions(title))
 	page := w.Page()
@@ -88,5 +147,5 @@ func (ws *Windows) OpenArtifact(key artifactfs.OriginKey, id, title string) erro
 	page.OnWillNavigate(guardArtifactNavigation(runtime.GOOS, key, id, w, ws.prompts, links))
 	page.SetWindowOpenHandler(openHandler(w, ws.prompts, links))
 	page.OnWillDownload(downloadHandler(w, ws.prompts, newGate()))
-	return page.LoadURL(ArtifactURL(runtime.GOOS, key, id))
+	return page.LoadURL(target)
 }

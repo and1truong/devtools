@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { artifactFrameURL } from "./frames.ts";
+import { artifactFrameURL, refusedLink } from "./frames.ts";
 
 // The shape of a host of artifactfs.OriginKey.Host. Which 16 hex digits it holds
 // does not matter here: the real ones come from a secret only the app has.
@@ -57,5 +57,70 @@ describe("artifactFrameURL", () => {
     ]) {
       expect([url, artifactFrameURL(url)]).toEqual([url, null]);
     }
+  });
+});
+
+// R13: which violations of the viewer's page show the "tried to open" bar.
+describe("refusedLink", () => {
+  const violation = (blockedURI: string, effectiveDirective = "frame-src", disposition = "enforce") => ({
+    blockedURI,
+    effectiveDirective,
+    disposition,
+  });
+
+  test("offers the web address a frame was refused", () => {
+    for (const [blockedURI, url, host] of [
+      ["https://example.invalid/x?y=1#z", "https://example.invalid/x?y=1#z", "example.invalid"],
+      ["http://example.invalid:8080/", "http://example.invalid:8080/", "example.invalid:8080"],
+      // As a browser may report it: no more than the origin.
+      ["https://example.invalid", "https://example.invalid/", "example.invalid"],
+      ["HTTPS://EXAMPLE.invalid/A", "https://example.invalid/A", "example.invalid"],
+      // What would read as one host and be another is written as it is.
+      ["https://github.com@example.invalid/", "https://github.com@example.invalid/", "example.invalid"],
+      ["https://bücher.example/‮", "https://xn--bcher-kva.example/%E2%80%AE", "xn--bcher-kva.example"],
+    ]) {
+      expect([blockedURI, refusedLink(violation(blockedURI!))]).toEqual([blockedURI, { url: url!, host: host! }]);
+    }
+  });
+
+  test("shows nothing for any other address", () => {
+    for (const blockedURI of [
+      "",
+      "inline",
+      "eval",
+      "self",
+      "https",
+      "http:",
+      "https://",
+      "https:///path",
+      "https:example.invalid",
+      "mailto:a@example.invalid",
+      "mailto",
+      "ftp://example.invalid/",
+      "ws://example.invalid/",
+      "wss://example.invalid/",
+      "file:///etc/hosts",
+      "file",
+      "mygo://localhost/",
+      "artifact://h0123456789abcdef/a/x/",
+      "data:text/html,x",
+      "data",
+      "blob:https://example.invalid/1",
+      "blob",
+      "javascript:alert(1)",
+      "//example.invalid/",
+      " https://example.invalid/",
+      "https://exa mple.invalid/",
+    ]) {
+      expect([blockedURI, refusedLink(violation(blockedURI))]).toEqual([blockedURI, null]);
+    }
+  });
+
+  test("shows nothing for another directive, or a policy that only reports", () => {
+    const url = "https://example.invalid/";
+    for (const directive of ["img-src", "connect-src", "form-action", "default-src", "script-src", "frame-ancestors", "child-src", ""]) {
+      expect([directive, refusedLink(violation(url, directive))]).toEqual([directive, null]);
+    }
+    expect(refusedLink(violation(url, "frame-src", "report"))).toBeNull();
   });
 });
