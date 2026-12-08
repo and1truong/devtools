@@ -575,6 +575,8 @@ multipart parts are dropped. Fills and choices:
   "mailto" and shows no bar. "Source is the viewer frame" holds by construction: the app's page
   has that one frame while the bar can show, and a policy violation of the page's `frame-src` can
   only be that frame's. The bar goes with Open in browser, Dismiss and Reload.
+  *(Final review.)* "Open in browser" waits 1 s after the bar appears or its address changes
+  (R13).
 - **Width of the frame:** kept in memory for as long as the app's page is, across artifacts.
 - **Back:** the address of the list as it was last shown in this window, else `/artifacts`.
 - **Details:** rows Created, Type ("HTML · index.html"), Size ("0.8 KB · 1 file") and Path (of

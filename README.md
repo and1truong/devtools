@@ -141,6 +141,10 @@ can check on the release build is in `docs/manual-checklist.md` (in Vietnamese).
   the origin of what it refused, so the "This artifact tried to open" bar and its "Open in
   browser" get `https://host/`, without path or query. "Open in new window" shows and opens the
   full address. A `mailto:` link shows no bar in the viewer (R13).
+- **The bar's "Open in browser" waits one second** after the bar appears or its address
+  changes; "Dismiss" does not. The artifact decides when the bar changes, so this keeps it
+  from swapping the address as you go to click. A change you did not notice, made longer
+  before your click than that, still opens: read the address just before clicking (R13).
 - **A download link to the artifact's own file does nothing,** without a message. An artifact
   has to `fetch` the file and offer a `blob:` link (R11).
 - **The import skip list is by name only.** Hidden files, `node_modules` and files named like
