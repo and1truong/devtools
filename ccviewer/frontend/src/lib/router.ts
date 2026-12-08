@@ -231,14 +231,51 @@ export interface Location {
   path: string;
 }
 
-export function createRouter(win: BrowserWindow) {
+// WebKit throws at more than 100 history writes in 10 seconds, which typing
+// into a search reaches. A replace that follows another more closely than this
+// shows at once and is written later.
+export const REPLACE_GAP_MS = 150;
+
+export interface Clock {
+  now(): number;
+  /** Runs after ms milliseconds; the function returned cancels it. */
+  later(run: () => void, ms: number): () => void;
+}
+
+const systemClock: Clock = {
+  now: () => performance.now(),
+  later(run, ms) {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
+};
+
+export function createRouter(win: BrowserWindow, clock: Clock = systemClock) {
   const listeners = new Set<() => void>();
   const screenListeners = new Set<() => void>();
   const tokens = createNavigationTokens();
 
+  // The address that is shown but not written to the history yet.
+  let waiting: string | null = null;
+  let cancel: (() => void) | undefined;
+  let written = -Infinity;
+  const drop = (): string | null => {
+    const path = waiting;
+    cancel?.();
+    cancel = undefined;
+    waiting = null;
+    return path;
+  };
+  const flush = () => {
+    const path = drop();
+    if (path === null) return;
+    win.history.replaceState(null, "", path);
+    written = clock.now();
+  };
+
   // Reads the address, rewriting a legacy one in place.
   const read = (): Location => {
-    const { pathname, search, hash } = win.location;
+    const { pathname, search, hash } = waiting === null ? win.location : new URL(waiting, "http://app.invalid");
     const { route, canonical } = parseRoute(pathname, search);
     if (canonical === undefined) return { route, path: pathname + search + hash };
     const path = canonical + search + hash;
@@ -262,7 +299,11 @@ export function createRouter(win: BrowserWindow) {
     for (const listener of listeners) listener();
   };
 
-  win.addEventListener("popstate", update);
+  win.addEventListener("popstate", () => {
+    // The entry what waits was for is no longer the one shown.
+    drop();
+    update();
+  });
 
   return {
     /** The same object until the address changes. */
@@ -270,12 +311,17 @@ export function createRouter(win: BrowserWindow) {
     tokens,
     navigate(path: string): void {
       if (path === location.path) return;
+      // The entry left behind gets its last address first.
+      flush();
       win.history.pushState(null, "", path);
       update();
     },
     /** Changes the address without adding a history entry. */
     replace(path: string): void {
-      win.history.replaceState(null, "", path);
+      waiting = path;
+      const wait = written + REPLACE_GAP_MS - clock.now();
+      if (wait <= 0) flush();
+      else cancel ??= clock.later(flush, wait);
       update();
     },
     subscribe(listener: () => void): () => void {

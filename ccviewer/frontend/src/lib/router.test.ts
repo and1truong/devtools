@@ -9,6 +9,7 @@ import {
   type BrowserWindow,
   createNavigationTokens,
   createRouter,
+  REPLACE_GAP_MS,
   legacyHashPath,
   type LinkClick,
   linkAction,
@@ -265,6 +266,81 @@ describe("createRouter", () => {
     win.back();
     expect(events).toEqual(["screen", "change"]);
     expect(router.location().path).toBe("/?tag=a");
+  });
+});
+
+// A clock that moves only when told to.
+function fakeClock() {
+  let time = 1000;
+  let timers: { at: number; run: () => void }[] = [];
+  return {
+    now: () => time,
+    later(run: () => void, ms: number) {
+      const timer = { at: time + ms, run };
+      timers.push(timer);
+      return () => void (timers = timers.filter((other) => other !== timer));
+    },
+    pass(ms: number) {
+      time += ms;
+      const due = timers.filter((timer) => timer.at <= time);
+      timers = timers.filter((timer) => timer.at > time);
+      for (const timer of due) timer.run();
+    },
+  };
+}
+
+describe("replace, written no more often than the webview takes", () => {
+  const setup = () => {
+    const win = fakeWindow("/artifacts");
+    const clock = fakeClock();
+    const router = createRouter(win, clock);
+    return { win, clock, router };
+  };
+  const search = (router: ReturnType<typeof createRouter>) => {
+    const { route } = router.location();
+    return route.page === "artifacts" ? route.q : null;
+  };
+
+  test("shows every change at once and writes the last", () => {
+    const { win, clock, router } = setup();
+    let seen = 0;
+    router.subscribe(() => seen++);
+    // 10 seconds of typing, a key every 20 ms.
+    for (let i = 0; i < 500; i++) {
+      router.replace(`/artifacts?q=${i}`);
+      expect(search(router)).toBe(String(i));
+      clock.pass(20);
+    }
+    clock.pass(REPLACE_GAP_MS);
+    expect(seen).toBe(500);
+    expect(win.log.length).toBeLessThan(100);
+    expect(win.log[0]).toBe("replace /artifacts?q=0");
+    expect(win.log.at(-1)).toBe("replace /artifacts?q=499");
+    expect(win.location.search).toBe("?q=499");
+  });
+
+  test("writes what waits before leaving the entry", () => {
+    const { win, clock, router } = setup();
+    router.replace("/artifacts?q=a");
+    router.replace("/artifacts?q=ab");
+    router.navigate("/artifacts/trash");
+    expect(win.log).toEqual(["replace /artifacts?q=a", "replace /artifacts?q=ab", "push /artifacts/trash"]);
+    clock.pass(1000);
+    expect(win.log).toHaveLength(3);
+    win.back();
+    expect(search(router)).toBe("ab");
+  });
+
+  test("drops what waits when the history moves", () => {
+    const { win, clock, router } = setup();
+    router.navigate("/artifacts?q=x");
+    router.replace("/artifacts?q=y");
+    router.replace("/artifacts?q=yz");
+    win.back();
+    expect(router.location().path).toBe("/artifacts");
+    clock.pass(1000);
+    expect(win.location.search).toBe("");
+    expect(win.log).toEqual(["push /artifacts?q=x", "replace /artifacts?q=y"]);
   });
 });
 

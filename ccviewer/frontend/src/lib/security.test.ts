@@ -143,7 +143,7 @@ describe("R7 TSX runtime", () => {
 
 // The files that may render an <iframe>, relative to src. A frame added here is
 // held to the rules of frameProblems.
-const frameFiles = new Set(["app/artifacts/ArtifactFrame.tsx"]);
+const frameFiles = new Set(["app/artifacts/ArtifactFrame.tsx", "app/artifacts/Thumbnail.tsx"]);
 
 const anywhere: [string, RegExp][] = [
   ["createObjectURL", /\bcreateObjectURL\b/],
@@ -332,6 +332,38 @@ describe("R6 frames", () => {
       expect([code, frameProblems(listed, imported + code)]).toEqual([code, []]);
     }
     expect(frameProblems("app/Other.tsx", 'type T = { blob: Blob }; const a = "data:image/png;base64,"; typeof x === "object"')).toEqual([]);
+  });
+});
+
+// R4: the page of an HTML artifact on a card runs no script. Its sandbox is
+// written out, so nothing computed can widen it.
+describe("R4 thumbnails", () => {
+  const sandboxes = (code: string) =>
+    [...code.matchAll(/<iframe(?=[\s/>])/g)].map(
+      (match) => attributes(code, match.index + match[0].length).find((a) => a.name === "sandbox")?.value,
+    );
+  const noScripts = (code: string) => {
+    const found = sandboxes(code);
+    return found.length > 0 && found.every((value) => value === '"allow-same-origin"');
+  };
+
+  test("the thumbnail frame has the sandbox of R4, and sends no referrer", () => {
+    const code = readFileSync(join(sources, "app/artifacts/Thumbnail.tsx"), "utf8");
+    expect(noScripts(code)).toBe(true);
+    expect(code).toContain('referrerPolicy="no-referrer"');
+  });
+
+  test("the check can fail", () => {
+    for (const code of [
+      "<div />",
+      "<iframe />",
+      '<iframe sandbox="allow-scripts allow-same-origin" />',
+      '<iframe sandbox="allow-same-origin allow-popups" />',
+      "<iframe sandbox={SANDBOX} />",
+      '<iframe sandbox="allow-same-origin" /><iframe sandbox="allow-scripts" />',
+    ]) {
+      expect([code, noScripts(code)]).toEqual([code, false]);
+    }
   });
 });
 

@@ -133,6 +133,32 @@ describe("searchSessions", () => {
     const list = [row("v", "2026-03-10T08:00:00", { title: "Đổi tên".normalize("NFD") })];
     expect(searchSessions(list, "đổi".normalize("NFC"))).toHaveLength(1);
   });
+
+  test("sets accents aside on both sides", () => {
+    const list = [row("v", "2026-03-10T08:00:00", { title: "Báo cáo đường", tags: ["quý"] })];
+    for (const text of ["bao cao", "DUONG", "quy", "báo", "đưòng".normalize("NFD")]) {
+      expect([text, searchSessions(list, text).length]).toEqual([text, 1]);
+    }
+  });
+});
+
+describe("tags are compared composed", () => {
+  const list = [
+    row("v", "2026-03-10T08:00:00", { tags: ["báo".normalize("NFC")] }),
+    row("w", "2026-03-10T08:00:00", { tags: ["bao"] }),
+  ];
+
+  test("by the filter, which keeps accents", () => {
+    expect(ids(filterSessions(list, filters({ tag: "BÁO".normalize("NFD") })))).toBe("v");
+    expect(ids(filterSessions(list, filters({ tag: "bao" })))).toBe("w");
+  });
+
+  test("by the chips of the filter bar", () => {
+    expect(tagOptions(list, "báo".normalize("NFD"))).toEqual([
+      { name: "bao", count: 1, selected: false },
+      { name: "báo".normalize("NFC"), count: 1, selected: true },
+    ]);
+  });
 });
 
 describe("visibleSessions", () => {

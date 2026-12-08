@@ -500,3 +500,17 @@ multipart parts are dropped. Fills and choices:
   stored value is damaged". It is not replaced silently, since that would move every artifact to
   a new origin; deleting the `app_settings` row makes a new one.
 
+## G14. Artifacts list, edit drawer and Trash (09 lines 57-69; added in S16)
+
+- **Wording not captured:** the empty state reads "An artifact is a folder with an index.html or
+  index.md."; the drawer's read-only rows are labelled Folder, File and Created; the layout
+  toggle is Grid / List. "N artifact(s)" is read as a plural: "1 artifact", "2 artifacts".
+- **Card menu:** "Open in new tab" reads "Open in new window" (decision B, as S18's toolbar).
+  The toast "Artifact file server is not running" is dropped with the file server (decision B).
+- **Tag row:** at most 10 chips, in the order of the counts; the selected ones are kept first
+  when the 10 do not suffice.
+- **Drop on the empty list:** the page keeps the dropped paths and goes to `/artifacts/new`;
+  the create form (S17) takes them (`takeDrop`).
+- **Search in the address:** WebKit refuses more than 100 history writes in 10 s, so the
+  router writes a `replace` at most every 150 ms; the screen follows every change at once.
+

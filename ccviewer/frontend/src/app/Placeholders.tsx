@@ -1,21 +1,21 @@
-// The screen of each route, with stand-ins until the others are built:
-// artifacts in S16 to S18 (the viewer is only its frame until then). Each of
+// The screen of each route, with stand-ins until the others are built: the
+// create form in S17 and the viewer, only its frame until then, in S18. Each of
 // those replaces its own entry here; the file goes with the last one.
 
 import { artifactsPath } from "../lib/router.ts";
 import type { Route } from "../lib/router.ts";
 import { ArtifactFrame } from "./artifacts/ArtifactFrame.tsx";
+import { ArtifactList } from "./artifacts/ArtifactList.tsx";
+import { TrashPage } from "./artifacts/TrashPage.tsx";
 import { MessagePage } from "./message/MessagePage.tsx";
 import { SessionPage } from "./session/SessionPage.tsx";
 import { SessionList } from "./sessions/SessionList.tsx";
 import { TopBar } from "./TopBar.tsx";
 
-function Artifacts({ title }: { title?: string }) {
+function NotBuilt({ title }: { title: string }) {
   return (
     <>
-      <TopBar
-        crumbs={title === undefined ? [{ label: "Artifacts" }] : [{ label: "Artifacts", href: artifactsPath() }, { label: title }]}
-      />
+      <TopBar crumbs={[{ label: "Artifacts", href: artifactsPath() }, { label: title }]} />
       <div className="content">
         <p className="muted">Not built yet.</p>
       </div>
@@ -37,11 +37,11 @@ export function Screen({ route }: { route: Route }) {
     case "message":
       return <MessagePage file={route.file} messageId={route.messageId} />;
     case "artifacts":
-      return <Artifacts />;
+      return <ArtifactList q={route.q} tags={route.tags} />;
     case "artifact-new":
-      return <Artifacts title="New" />;
+      return <NotBuilt title="New" />;
     case "artifact-trash":
-      return <Artifacts title="Trash" />;
+      return <TrashPage />;
     case "artifact":
       return <Artifact id={route.id} />;
   }

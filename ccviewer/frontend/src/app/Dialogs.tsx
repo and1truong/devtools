@@ -8,6 +8,8 @@ import { isComposing, useOverlay } from "./context.ts";
 export interface ConfirmOptions {
   message: string;
   detail?: string;
+  /** Lines naming what is asked about, such as a title and a path. */
+  facts?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
   /** Cancel has the focus, so Enter does not go through with it. */
@@ -116,6 +118,11 @@ function Dialog({ request }: { request: Request }) {
       >
         <p className="dialog-message">{request.options.message}</p>
         {confirm?.detail && <p className="dialog-detail">{confirm.detail}</p>}
+        {confirm?.facts?.map((fact, i) => (
+          <p key={i} className="dialog-fact">
+            {fact}
+          </p>
+        ))}
         {request.kind === "prompt" && (
           <input
             ref={setFirst}

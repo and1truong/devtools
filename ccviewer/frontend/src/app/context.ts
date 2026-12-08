@@ -1,7 +1,7 @@
 // What the shell shares with its screens.
 
-import { createContext, useContext, useLayoutEffect, useRef } from "react";
-import { createOverlayStack } from "../lib/keys.ts";
+import { createContext, type KeyboardEvent as ReactKeyboardEvent, useContext, useLayoutEffect, useRef } from "react";
+import { createOverlayStack, trappedIndex } from "../lib/keys.ts";
 import type { Router } from "../lib/router.ts";
 import type { Info, ListResult } from "../mygo.ts";
 
@@ -31,6 +31,19 @@ export function useOverlay(close: () => void, open = true): void {
   const latest = useRef(close);
   latest.current = close;
   useLayoutEffect(() => (open ? overlays.push(() => latest.current()) : undefined), [open]);
+}
+
+/**
+ * Keeps Tab among the controls of the overlay whose keydown this is. The overlay
+ * itself must be able to take the focus, or a click on its text would let Tab
+ * start outside.
+ */
+export function trapTab(event: ReactKeyboardEvent<HTMLElement>): void {
+  if (event.key !== "Tab") return;
+  event.preventDefault();
+  const controls = [...event.currentTarget.querySelectorAll<HTMLElement>("input, textarea, select, button:not(:disabled), a[href]")];
+  const at = controls.indexOf(document.activeElement as HTMLElement);
+  controls[trappedIndex(at, controls.length, event.shiftKey)]?.focus();
 }
 
 // ---- Keys of a screen ----

@@ -482,6 +482,9 @@ the repo root unless shown with `cd ccviewer`.
   and accent-insensitive (marks stripped, đ→d), so "bao cao" finds "Báo cáo". One shared
   `src/lib/fold.ts` (tests), also used by the session list search (replaces S9's `folded`).
   Tag chips and the tag filter compare NFC forms.
+- *(Added in S16.)* Also `app/artifacts/{Thumbnail.tsx,data.ts}` and `lib/artifactEdit.ts`;
+  `lib/router.ts` writes `replace` at most every 150 ms (WebKit throws after 100 history writes
+  in 10 s). Choices in `03-gap-decisions.md` G14.
 - Commit: `S16: artifacts list, edit drawer and trash page`
 
 ### S17 — Artifacts UI: create form

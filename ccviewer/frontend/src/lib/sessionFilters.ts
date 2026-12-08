@@ -4,6 +4,7 @@
 // time.
 
 import type { Row } from "../mygo.ts";
+import { fold, tagKey } from "./fold.ts";
 import type { SessionsQuery } from "./router.ts";
 import { dayKey, isoWeek, parseWeekKey, type Week, weekKey } from "./weeks.ts";
 
@@ -21,7 +22,7 @@ export interface Filters {
   tag: string;
 }
 
-/** Equal for two names of one project or tag: case does not count. */
+/** Equal for two names of one project: case does not count. Tags use tagKey. */
 export const nameKey = (name: string): string => name.trim().toLowerCase();
 
 const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
@@ -54,19 +55,16 @@ export function filterSessions(rows: readonly Row[], { week, named, project, tag
       (week === ALL_WEEKS || weekKeyAt(row.lastActive) === week) &&
       (!named || row.name !== "") &&
       (!project || sameName(row.project, project)) &&
-      (!tag || row.tags.some((t) => sameName(t, tag))),
+      (!tag || row.tags.some((t) => tagKey(t) === tagKey(tag))),
   );
 }
 
-// Typed text and file names can differ in how they compose accented letters.
-const folded = (text: string) => text.normalize("NFC").toLowerCase();
-
-/** A case-insensitive substring of the name, title, cwd, id, project or a tag. */
+/** A substring of the name, title, cwd, id, project or a tag, case and accents aside. */
 export function searchSessions(rows: readonly Row[], text: string): Row[] {
-  const wanted = folded(text);
+  const wanted = fold(text);
   if (!wanted) return [...rows];
   return rows.filter((row) =>
-    [row.name, row.title, row.cwd, row.id, row.project, ...row.tags].some((field) => folded(field).includes(wanted)),
+    [row.name, row.title, row.cwd, row.id, row.project, ...row.tags].some((field) => fold(field).includes(wanted)),
   );
 }
 
@@ -160,9 +158,9 @@ export function projectOptions(rows: readonly Row[], registered: readonly string
 export function tagOptions(rows: readonly Row[], selected: string): NameOption[] {
   const options = new Map<string, NameOption>();
   const option = (name: string): NameOption => {
-    const key = nameKey(name);
+    const key = tagKey(name);
     let found = options.get(key);
-    if (!found) options.set(key, (found = { name, count: 0, selected: sameName(name, selected) }));
+    if (!found) options.set(key, (found = { name, count: 0, selected: key === tagKey(selected) }));
     return found;
   };
   for (const row of rows) for (const tag of row.tags) option(tag).count++;
