@@ -176,6 +176,15 @@ describe("visibleSessions", () => {
     expect(found("zzz")).toBe("");
   });
 
+  test("spaces alone are no search: the week filter holds", () => {
+    for (const text of [" ", "    ", "\t\u00a0"]) {
+      expect(found(text)).toBe("ab");
+      expect(searchSessions(rows, text)).toHaveLength(rows.length);
+    }
+    // Spaces around a text are part of it, as before.
+    expect(found(" c ")).toBe("");
+  });
+
   test("the other filters still hold", () => {
     expect(found("title", { named: true })).toBe("ae");
     expect(found("title", { project: "shed" })).toBe("bc");

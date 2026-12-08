@@ -10,6 +10,9 @@ export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d").normalize("NFC");
 }
 
+/** Whether the text of a search box searches: spaces alone do not. */
+export const isSearch = (text: string): boolean => text.trim() !== "";
+
 /**
  * Equal for two spellings of one tag: composed or decomposed, in any case.
  * Accents count: "báo" and "bao" are two tags.

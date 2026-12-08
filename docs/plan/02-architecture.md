@@ -261,6 +261,11 @@ therefore bound bytes too (constants in `internal/sessions/detail.go`):
 | title, git branch | 500 chars | none | none |
 | working directory | 4,096 chars | none | none |
 | tool call hint | 120 chars | none | `ToolCall` on the call |
+| `tldr` of a session row (`List`, `Detail`) | 500 chars | none | `Insights.Get` |
+
+The `tldr` row *(added after the final review)* is the first line of the stored summary, which
+the model wrote: `List` holds one per session. It is cut on a character boundary
+(`internal/sessions/list.go`).
 
 The rows from "id" to "working directory" *(added after the final review)* are bounds of the
 parser (`internal/transcript/bounds.go`), not of one reply: no bound method, the list and the

@@ -2,7 +2,7 @@
 // sort, the tag row, the result line and the texts of a card.
 
 import type { Artifact, ArtifactTag } from "../mygo.ts";
-import { fold, tagKey } from "./fold.ts";
+import { fold, isSearch, tagKey } from "./fold.ts";
 import type { ArtifactSort } from "./storage.ts";
 
 // ---- Filter and sort ----
@@ -24,14 +24,14 @@ export function toggleTag(selected: readonly string[], tag: string): string[] {
   return others.length < selected.length ? others : [...selected, tag];
 }
 
-export const isFiltered = (search: string, tags: readonly string[]): boolean => search !== "" || tags.length > 0;
+export const isFiltered = (search: string, tags: readonly string[]): boolean => isSearch(search) || tags.length > 0;
 
 /**
  * The artifacts that have every tag, and hold the text in their title,
  * description, id or one of their tags, accents and case aside.
  */
 export function filterArtifacts(artifacts: readonly Artifact[], search: string, tags: readonly string[]): Artifact[] {
-  const wanted = fold(search);
+  const wanted = isSearch(search) ? fold(search) : "";
   const keys = tags.map(tagKey);
   return artifacts.filter((artifact) => {
     const own = new Set(artifact.tags.map(tagKey));

@@ -4,7 +4,7 @@
 // time.
 
 import type { Row } from "../mygo.ts";
-import { fold, tagKey } from "./fold.ts";
+import { fold, isSearch, tagKey } from "./fold.ts";
 import type { SessionsQuery } from "./router.ts";
 import { dayKey, isoWeek, parseWeekKey, type Week, weekKey } from "./weeks.ts";
 
@@ -61,7 +61,7 @@ export function filterSessions(rows: readonly Row[], { week, named, project, tag
 
 /** A substring of the name, title, cwd, id, project or a tag, case and accents aside. */
 export function searchSessions(rows: readonly Row[], text: string): Row[] {
-  const wanted = fold(text);
+  const wanted = isSearch(text) ? fold(text) : "";
   if (!wanted) return [...rows];
   return rows.filter((row) =>
     [row.name, row.title, row.cwd, row.id, row.project, ...row.tags].some((field) => fold(field).includes(wanted)),
@@ -73,7 +73,7 @@ export function searchSessions(rows: readonly Row[], text: string): Row[] {
  * aside while there is a text, and the others still hold (spec 02 section 8).
  */
 export function visibleSessions(rows: readonly Row[], filters: Filters, search: string): Row[] {
-  return searchSessions(filterSessions(rows, search ? { ...filters, week: ALL_WEEKS } : filters), search);
+  return searchSessions(filterSessions(rows, isSearch(search) ? { ...filters, week: ALL_WEEKS } : filters), search);
 }
 
 // ---- The filter bar ----

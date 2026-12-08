@@ -264,3 +264,29 @@ func TestNamesCountTowardsAnEntry(t *testing.T) {
 		t.Errorf("message: %d blocks, %d omitted", len(one.Blocks), one.OmittedBlocks)
 	}
 }
+
+func TestTLDRIsBounded(t *testing.T) {
+	// One, two, three and four bytes a character: the cut counts characters and
+	// never splits one.
+	for _, char := range []string{"a", "é", "ệ", "🌱"} {
+		for _, n := range []int{maxTLDRRunes - 1, maxTLDRRunes, maxTLDRRunes + 1, 1 << 18} {
+			got := tldr("TL;DR: " + strings.Repeat(char, n) + "\nmore")
+			if want := strings.Repeat(char, min(n, maxTLDRRunes)); got != want || !utf8.ValidString(got) {
+				t.Errorf("%d times %q: %d characters, %d bytes", n, char, utf8.RuneCountInString(got), len(got))
+			}
+		}
+	}
+
+	// The row of the list, and the same row in a session's detail.
+	e := fixtureEnv(t)
+	e.exec(`INSERT INTO insights (session_id, kind, content, model, src_size, src_mod, created_at, suggest_state)
+		VALUES (?, 'summary', ?, 'haiku', 0, 0, 0, 'dismissed')`, gardenID, "TL;DR: "+huge("end"))
+	want := strings.Repeat("a", maxTLDRRunes)
+	if r := e.row(garden); r.TLDR != want {
+		t.Errorf("the list: %d bytes", len(r.TLDR))
+	}
+	detail, err := e.Detail(ctx, garden)
+	if err != nil || detail.TLDR != want {
+		t.Errorf("the detail: %d bytes, %v", len(detail.TLDR), err)
+	}
+}

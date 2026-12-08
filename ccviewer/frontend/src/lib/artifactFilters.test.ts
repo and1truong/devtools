@@ -92,6 +92,15 @@ describe("selection", () => {
     expect(isFiltered("a", [])).toBe(true);
     expect(isFiltered("", ["a"])).toBe(true);
   });
+
+  test("spaces alone are no search", () => {
+    for (const search of [" ", "   ", "\t\u00a0"]) {
+      expect(isFiltered(search, [])).toBe(false);
+      expect(filterArtifacts(list, search, [])).toEqual(list);
+      expect(resultLine(3, 3, search, [])).toBe("3 artifacts");
+    }
+    expect(isFiltered(" a ", [])).toBe(true);
+  });
 });
 
 describe("sortArtifacts", () => {

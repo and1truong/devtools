@@ -2,6 +2,7 @@
 // address; the search text and what is open are kept in memory (spec 01 §7.9).
 
 import { useEffect, useRef, useState } from "react";
+import { isSearch } from "../../lib/fold.ts";
 import { type SessionsQuery, sessionsPath } from "../../lib/router.ts";
 import {
   type Filters,
@@ -73,13 +74,14 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     setToggled(memory.toggled);
   }
 
+  const searching = isSearch(search);
   const shown = visibleSessions(rows, filters, search);
   const groups = groupSessions(shown);
   const defaults = openByDefault(groups, filters.week);
   // While searching, everything is open.
-  const isOpen = (id: string) => search !== "" || (toggled.open[id] ?? defaults.has(id));
+  const isOpen = (id: string) => searching || (toggled.open[id] ?? defaults.has(id));
   const toggle = (id: string) => {
-    if (search !== "") return;
+    if (searching) return;
     memory.toggled = { filters: signature, open: { ...toggled.open, [id]: !isOpen(id) } };
     setToggled(memory.toggled);
   };
@@ -220,7 +222,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
           rows={rows}
           now={now}
           filters={filters}
-          searching={search !== ""}
+          searching={searching}
           registered={registered}
           onFilter={setFilters}
           onRenameProject={(name) => void renameProject(name)}

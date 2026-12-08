@@ -432,13 +432,18 @@ func (r records) row(rel string, sum transcript.Summary) Row {
 	return row
 }
 
+// maxTLDRRunes bounds the TL;DR a row carries: the model chose its first line,
+// which every row of the list holds (docs/plan/02-architecture.md section 4.1).
+const maxTLDRRunes = 500
+
 // tldr is the rest of the first line of an insight when that starts with
-// "TL;DR:", else "" (spec 03 line 25).
+// "TL;DR:", else "" (spec 03 line 25), cut after maxTLDRRunes characters.
 func tldr(content string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(content), "\n")
 	rest, ok := strings.CutPrefix(strings.TrimSpace(line), "TL;DR:")
 	if !ok {
 		return ""
 	}
-	return strings.TrimSpace(rest)
+	short, _ := clip(strings.TrimSpace(rest), maxTLDRRunes)
+	return short
 }
