@@ -90,12 +90,13 @@ Kết quả: `pending` · Ngày: —
 ### M3. Link thường trong trang xem
 
 1. Bấm `plain link`. Mong đợi: dưới thanh công cụ hiện thanh
-   `This artifact tried to open example.com — https://example.com/`; nút `Open in browser` mờ
-   khoảng 1 giây rồi mới bấm được, `Dismiss` bấm được ngay; không có gì tự mở.
+   `This artifact tried to open example.com — https://example.com/`, bên dưới là dòng gợi ý
+   `For the exact link, use "Open in new window" and click it there.`; nút `Open site in browser`
+   mờ khoảng 1 giây rồi mới bấm được, `Dismiss` bấm được ngay; không có gì tự mở.
 2. Bấm `Dismiss`. Mong đợi: thanh biến mất, không mở gì.
-3. Mở lại artifact bằng menu `…` > `Reload`, bấm `plain link`, rồi bấm `Open in browser`
-   ngay khi nút còn mờ. Mong đợi: không có gì xảy ra, thanh vẫn còn.
-4. Chờ nút sáng lên rồi bấm `Open in browser` một lần. Mong đợi: trình duyệt mở
+3. Mở lại artifact bằng menu `…` > `Reload`, bấm `plain link`, rồi bấm
+   `Open site in browser` ngay khi nút còn mờ. Mong đợi: không có gì xảy ra, thanh vẫn còn.
+4. Chờ nút sáng lên rồi bấm `Open site in browser` một lần. Mong đợi: trình duyệt mở
    `https://example.com/`, thanh biến mất.
 
 Thanh này và trình duyệt chỉ có địa chỉ gốc của site, không có `/ccv-plain-link?ccv=plain`:

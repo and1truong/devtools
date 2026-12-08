@@ -588,14 +588,17 @@ multipart parts are dropped. Fills and choices:
   (09 line 53). "Open in new tab" reads "Open in new window" (G14).
 - **The "tried to open" bar (R13), as observed in WKWebView:** `blockedURI` of the violation is
   the **origin only** (`https://host`), without path or query, for a link, a script and a long
-  address alike. So the bar shows, and "Open in browser" opens, the site's root, not the page the
+  address alike. So the bar shows, and "Open site in browser" opens, the site's root, not the page the
   link named. The full address reaches the app only in the artifact window ("Open in new
   window"), whose confirmation shows it (R13, second part). A `mailto:` link is reported as
   "mailto" and shows no bar. "Source is the viewer frame" holds by construction: the app's page
   has that one frame while the bar can show, and a policy violation of the page's `frame-src` can
-  only be that frame's. The bar goes with Open in browser, Dismiss and Reload.
-  *(Final review.)* "Open in browser" waits 1 s after the bar appears or its address changes
+  only be that frame's. The bar goes with Open site in browser, Dismiss and Reload.
+  *(Final review.)* "Open site in browser" waits 1 s after the bar appears or its address changes
   (R13).
+  *(Final review; approved by the user, 2026-12-08.)* The button was "Open in browser"; the new
+  name says that it opens the site, not the link, and the bar has the hint `For the exact link,
+  use "Open in new window" and click it there.`
 - **Width of the frame:** kept in memory for as long as the app's page is, across artifacts.
 - **Back:** the address of the list as it was last shown in this window, else `/artifacts`.
 - **Details:** rows Created, Type ("HTML · index.html"), Size ("0.8 KB · 1 file") and Path (of

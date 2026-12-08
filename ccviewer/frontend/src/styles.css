@@ -2491,10 +2491,19 @@ textarea.text-input {
   background: var(--accent-tint);
 }
 
-.viewer-refused-text {
+.viewer-refused-body {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
+}
+
+.viewer-refused-text {
   overflow-wrap: anywhere;
+}
+
+.viewer-refused-hint {
+  font-size: 12px;
 }
 
 .viewer-refused > .button {

@@ -144,10 +144,11 @@ can check on the release build is in `docs/manual-checklist.md` (in Vietnamese).
   sheet. Kept because the artifacts are internal; to be revisited before importing artifacts
   from outsiders (R4). Reasoned from MyGo's source, not reproduced.
 - **A plain link in the viewer offers only the site's front page.** The webview reports just
-  the origin of what it refused, so the "This artifact tried to open" bar and its "Open in
-  browser" get `https://host/`, without path or query. "Open in new window" shows and opens the
-  full address. A `mailto:` link shows no bar in the viewer (R13).
-- **The bar's "Open in browser" waits one second** after the bar appears or its address
+  the origin of what it refused, so the "This artifact tried to open" bar and its "Open site in
+  browser" get `https://host/`, without path or query. For the exact link, use "Open in new
+  window" and click it there: that shows and opens the full address, as the bar's hint says. A
+  `mailto:` link shows no bar in the viewer (R13).
+- **The bar's "Open site in browser" waits one second** after the bar appears or its address
   changes; "Dismiss" does not. The artifact decides when the bar changes, so this keeps it
   from swapping the address as you go to click. A change you did not notice, made longer
   before your click than that, still opens: read the address just before clicking (R13).

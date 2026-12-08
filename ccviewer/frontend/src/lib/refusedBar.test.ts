@@ -10,7 +10,7 @@ const drawnAt = (link: typeof harmless, time: number): RefusedBar => {
   return onScreen(bar, bar, time)!;
 };
 
-describe("the delay of Open in browser", () => {
+describe("the delay of Open site in browser", () => {
   test("is one second", () => {
     expect(OPEN_DELAY_MS).toBe(1000);
   });

@@ -1,4 +1,4 @@
-// When "Open in browser" of the viewer's "tried to open" bar may act
+// When "Open site in browser" of the viewer's "tried to open" bar may act
 // (docs/plan/04-security.md R13). The artifact decides when the bar shows and
 // what it says, so it could change it just as the user goes to click: the button
 // acts only on an address that has been on the screen for a second.

@@ -734,7 +734,7 @@ func (r *isolation) refusedBar(t *testing.T, when string) {
 		return
 	}
 	t.Logf("R13 %s: bar %q %q", when, got.Text, got.Buttons)
-	if got.Text != barText || !slices.Equal(got.Buttons, []string{"Open in browser", "Dismiss"}) {
+	if got.Text != barText || !slices.Equal(got.Buttons, []string{"Open site in browser", "Dismiss"}) {
 		t.Errorf("R13 %s: bar %+v, want %q", when, *got, barText)
 	}
 }
@@ -747,7 +747,7 @@ func (r *isolation) noBar(t *testing.T) {
 }
 
 // watchBar has the app's page note how the buttons of the next bar are, in the
-// very turn it appears, and how long after that "Open in browser" is enabled. It
+// very turn it appears, and how long after that "Open site in browser" is enabled. It
 // also clicks that button as soon as the bar is there, which must do nothing.
 func (r *isolation) watchBar(t *testing.T) {
 	t.Helper()
@@ -779,7 +779,7 @@ func (r *isolation) watchBar(t *testing.T) {
 func (r *isolation) checkBarDelay(t *testing.T) {
 	t.Helper()
 	if err := r.a.Wait(r.window, `window.__ccvBar.enabledAfter !== null`, 5*time.Second); err != nil {
-		t.Errorf("R13: Open in browser was not enabled: %v", err)
+		t.Errorf("R13: Open site in browser was not enabled: %v", err)
 	}
 	var seen struct {
 		Appeared     *struct{ OpenDisabled, DismissDisabled bool }
@@ -794,10 +794,10 @@ func (r *isolation) checkBarDelay(t *testing.T) {
 	}
 	t.Logf("R13 delay: at once %+v, enabled after %.0f ms", *seen.Appeared, seen.EnabledAfter)
 	if !seen.Appeared.OpenDisabled || seen.Appeared.DismissDisabled {
-		t.Errorf("R13: right after the bar appears: %+v, want Open in browser alone disabled", *seen.Appeared)
+		t.Errorf("R13: right after the bar appears: %+v, want Open site in browser alone disabled", *seen.Appeared)
 	}
 	if seen.EnabledAfter < 1000 {
-		t.Errorf("R13: Open in browser was enabled after %.0f ms, want at least 1000", seen.EnabledAfter)
+		t.Errorf("R13: Open site in browser was enabled after %.0f ms, want at least 1000", seen.EnabledAfter)
 	}
 }
 
@@ -873,10 +873,10 @@ func (r *isolation) linkRun(t *testing.T, id string, tsx bool) {
 		return
 	}
 	m = r.mark()
-	r.click(t, ".viewer-refused button", "Open in browser")
+	r.click(t, ".viewer-refused button", "Open site in browser")
 	Poll(5*time.Second, func() bool { return len(since[prompt](a, "prompts.log", m.prompts)) > 0 })
 	got := since[prompt](a, "prompts.log", m.prompts)
-	t.Logf("P19 control, Open in browser: %+v", got)
+	t.Logf("P19 control, Open site in browser: %+v", got)
 	if len(got) != 1 || got[0].Kind != "external" || got[0].URL != "https://example.invalid/" {
 		t.Errorf("P19 control: %+v, want the origin handed to the system once", got)
 	}

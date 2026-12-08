@@ -77,7 +77,7 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
     return () => document.removeEventListener("securitypolicyviolation", onViolation);
   }, [framed]);
 
-  // R13: the delay of "Open in browser", after each change of the bar. It starts
+  // R13: the delay of "Open site in browser", after each change of the bar. It starts
   // once the change has been drawn: the artifact can keep the page busy before
   // that, and nothing is drawn while the window is hidden.
   useEffect(() => {
@@ -120,8 +120,12 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
       />
       {refused && (
         <div className="viewer-refused" role="status">
-          <span className="viewer-refused-text">
-            This artifact tried to open <strong>{refused.link.host}</strong> — {shortAddress(refused.link.url)}
+          <span className="viewer-refused-body">
+            <span className="viewer-refused-text">
+              This artifact tried to open <strong>{refused.link.host}</strong> — {shortAddress(refused.link.url)}
+            </span>
+            {/* The webview gives this page the origin of the link only. */}
+            <span className="viewer-refused-hint muted">For the exact link, use "Open in new window" and click it there.</span>
           </span>
           <button
             type="button"
@@ -129,7 +133,7 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
             disabled={!refused.ready}
             onClick={(event) => open(refused, event.timeStamp)}
           >
-            Open in browser
+            Open site in browser
           </button>
           <button type="button" className="button" onClick={() => setRefused(null)}>
             Dismiss

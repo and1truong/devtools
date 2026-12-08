@@ -581,7 +581,7 @@ through the checklist once, on the final build.)*
   2. Artifact `window.open` / `target=_blank` link: native "Open this link in your
      browser?" dialog shows the URL; Cancel opens nothing; Open opens the browser.
   3. Plain link (no target) in the viewer: the "tried to open" bar appears, naming the site's
-     root only (G16); Dismiss does nothing; Open in browser, disabled for the first second
+     root only (G16); Dismiss does nothing; Open site in browser, disabled for the first second
      (R13), then opens that root, not the page the link named. *(Revised in the final review.)*
   4. Same plain link in "Open in new window": the confirmation dialog of item 2.
   5. `blob:` download link: native Save dialog; Save writes the chosen file with the
