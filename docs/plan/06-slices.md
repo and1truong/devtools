@@ -276,6 +276,40 @@ the repo root unless shown with `cd ccviewer`.
   status line (`src/lib/links.ts` with `linkMismatch` and autolink detection, tests): remote
   images as chips, destination shown, confirm on text/host mismatch, `autolink` on for
   transcript text.
+- Also (after S9), changes to S9 files carried here:
+  1. **Weeks in local time** (`weeks.ts`, `sessionFilters.ts`, `WeekPicker.tsx` and callers):
+     ISO weeks (Monday start, ISO week number and year) computed in the machine's local
+     time zone, the same zone as row dates; "today" in the calendar is local; the `week=YYYY-Www`
+     URL value is the local ISO week. Departs from spec 01 §7.8 ("in UTC") on purpose: on a
+     UTC+10 machine Monday-morning work fell into the previous week. The backend has no week
+     logic (checked: only the insight transcript text uses UTC, unaffected). Tests: a session
+     at Monday 08:00 local in UTC+10 belongs to that Monday's week; DST transitions (run the
+     week tests under `TZ=Australia/Sydney` and `TZ=America/New_York` in the test command).
+  2. **Search spans all weeks**: while the search box is non-empty the week filter is
+     ignored (project, tag and show filters still apply); the week rows show a hint
+     "Searching all weeks" and keep their selection, which applies again when the search is
+     cleared; the URL is not changed by searching. Spec 02 line 49 says only that search
+     matches those fields and expands all years and weeks while searching, which this follows.
+  3. Summary popover (`SummaryPopover.tsx`) renders through the shared Markdown component
+     with R14 (remote image chips, link destination, mismatch confirm).
+  4. List sparkle button: disabled with the same tooltip and "Check again" as the detail page
+     when `Insights.Status` says Claude is unavailable; while running it shows "…" from
+     `Insights.Running` + `InsightProgress`, so it survives navigation.
+  5. Cancel is not failure: a generation that ends `canceled` (from the list, the detail page,
+     Trash or window close) shows no "Summarize failed" toast; only `failed` toasts
+     "Summarize failed: <message>". Test the toast decision as a pure function.
+  6. Every mutation on the session pages reloads the list data (`reloadSessions()`) after
+     success: rename, tag add/remove, project set/new, summary delete, suggestion
+     apply/dismiss, Trash, and a generation reaching `done`. S11 does the same for its panel
+     actions.
+- Also (after S9), backend: **validation errors are not redacted.** Errors the app builds
+  itself from user input and constant text (tag, project, name, title validation; e.g.
+  `tag "<name>" longer than 40 chars`) use a typed `redact.Safe` error that the binding
+  middleware passes through unchanged; everything else (Claude CLI, OS, DB, wrapped errors)
+  is still redacted. `redact.Safe` may only wrap messages composed in our code (review check).
+  Tests: a 41-char tag error shows the tag; a wrapped OS error carrying a token-like string is
+  still masked. Files: `internal/redact`, `internal/projects`, `internal/sessions`,
+  `internal/insights` (title/tag validation), `internal/app` middleware.
 - Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false (tooltip has "Check again" → `Insights.Status(true)`; also re-checked on window focus); project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
   rest compactly; tool calls show the result matched by id; paging of entries and of
   sub-agent blocks by `from + entries.length` up to `total` (never assume 200 per page);
