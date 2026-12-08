@@ -1,0 +1,132 @@
+[
+  {
+    "name": "title comment, slash-slash",
+    "source": "// @title Sales Overview\nexport default function RampUp() { return null }\n",
+    "title": "Sales Overview"
+  },
+  {
+    "name": "title comment, slash-star",
+    "source": "/* @title Sales Overview */\nexport default function RampUp() { return null }\n",
+    "title": "Sales Overview"
+  },
+  {
+    "name": "title comment, doc comment",
+    "source": "/**\n * @title Sales Overview\n */\nexport default function RampUp() { return null }\n",
+    "title": "Sales Overview"
+  },
+  {
+    "name": "title comment is cleaned",
+    "source": "//   @title  Sales\t  Overview   \r\n",
+    "title": "Sales Overview"
+  },
+  {
+    "name": "title comment in Vietnamese",
+    "source": "// @title Báo cáo doanh số\n",
+    "title": "Báo cáo doanh số"
+  },
+  {
+    "name": "title comment on line 50",
+    "source": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n// @title Late Enough\n",
+    "title": "Late Enough"
+  },
+  {
+    "name": "title comment on line 51 is not read",
+    "source": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n// @title Too Late\n",
+    "title": ""
+  },
+  {
+    "name": "empty title comment falls through",
+    "source": "// @title   \nexport default function RampUpDashboard() {}\n",
+    "title": "Ramp Up Dashboard"
+  },
+  {
+    "name": "title inside a string is not a comment",
+    "source": "const s = \"// @title Nope\"\n",
+    "title": ""
+  },
+  {
+    "name": "default function",
+    "source": "export default function RampUpDashboard() { return <div /> }\n",
+    "title": "Ramp Up Dashboard"
+  },
+  {
+    "name": "default async function",
+    "source": "export default async function LoadReport() {}\n",
+    "title": "Load Report"
+  },
+  {
+    "name": "default class",
+    "source": "export default class CostChart extends React.Component {}\n",
+    "title": "Cost Chart"
+  },
+  {
+    "name": "default identifier",
+    "source": "const TeamBoard = () => null\nexport default TeamBoard;\n",
+    "title": "Team Board"
+  },
+  {
+    "name": "default identifier without semicolon",
+    "source": "const TeamBoard = () => null\r\nexport default TeamBoard\r\n",
+    "title": "Team Board"
+  },
+  {
+    "name": "export list with default",
+    "source": "function QuarterPlan() {}\nconst x = 1\nexport { x, QuarterPlan as default }\n",
+    "title": "Quarter Plan"
+  },
+  {
+    "name": "run of capitals and digits",
+    "source": "export default function Q3APIReport() {}\n",
+    "title": "Q3 API Report"
+  },
+  {
+    "name": "one word",
+    "source": "export default function Dashboard() {}\n",
+    "title": "Dashboard"
+  },
+  {
+    "name": "generic name App",
+    "source": "export default function App() {}\n",
+    "title": ""
+  },
+  {
+    "name": "generic name Page",
+    "source": "const Page = () => null\nexport default Page\n",
+    "title": ""
+  },
+  {
+    "name": "anonymous function",
+    "source": "export default function () { return null }\n",
+    "title": ""
+  },
+  {
+    "name": "anonymous class",
+    "source": "export default class extends React.Component {}\n",
+    "title": ""
+  },
+  {
+    "name": "arrow function",
+    "source": "export default () => <p>hi</p>\n",
+    "title": ""
+  },
+  {
+    "name": "wrapped component",
+    "source": "function Chart() {}\nexport default memo(Chart)\n",
+    "title": ""
+  },
+  {
+    "name": "default export in comments and strings is ignored",
+    "source": "// export default function Commented() {}\n/*\nexport default Blocked\n*/\nconst code = `\nexport default function Quoted() {}\n`\nexport default function RealThing() {}\n",
+    "title": "Real Thing"
+  },
+  {
+    "name": "apostrophe and slash-star in JSX text",
+    "source": "const A = () => <p>Don't read src/*.ts</p>\nexport default function FileNotes() {}\n",
+    "title": "File Notes"
+  },
+  {
+    "name": "nothing to say",
+    "source": "export const helper = 1\n",
+    "title": ""
+  }
+]

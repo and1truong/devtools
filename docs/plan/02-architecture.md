@@ -257,6 +257,10 @@ on the number of blocks or on their sum. `ToolCall`, `ToolInput`, `MessageText` 
 answer an explicit request and have no byte bound; `Detail` grows with the number of turns,
 user messages and unlinked sub-agents.
 
+`Artifacts.Source` *(S12)* cuts `index.md`, which may be as large as an upload, at 4 MiB on a
+character boundary and says so (`truncated`). `Artifacts.List` carries no content: its
+`mdPreview` is bounded (G9).
+
 ## 5. Frontend
 
 - React 19, function components, no state library. `src/lib/` holds pure logic with unit

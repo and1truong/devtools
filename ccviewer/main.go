@@ -34,7 +34,7 @@ func main() {
 
 	mygo.Intercept(app.RedactErrors)
 	mygo.Bind(app.NewAppInfo(holder, windows), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
-		app.NewInsights(holder))
+		app.NewInsights(holder), app.NewArtifacts(holder))
 	// Nothing, except in e2e builds.
 	if services := app.E2EServices(os.Getenv("MYGO_GENERATE") != ""); len(services) > 0 {
 		mygo.Bind(services...)

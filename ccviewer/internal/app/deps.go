@@ -10,6 +10,7 @@ import (
 	"io"
 	"sync/atomic"
 
+	"ccviewer/internal/artifacts"
 	"ccviewer/internal/config"
 	"ccviewer/internal/insights"
 	"ccviewer/internal/projects"
@@ -20,11 +21,12 @@ import (
 // Deps is what the startup sequence prepares for the services. It does not
 // change once published.
 type Deps struct {
-	Config   config.Config
-	Store    *store.Store
-	Sessions *sessions.Service
-	Projects *projects.Service // projects and session tags
-	Insights *insights.Service
+	Config    config.Config
+	Store     *store.Store
+	Sessions  *sessions.Service
+	Projects  *projects.Service // projects and session tags
+	Insights  *insights.Service
+	Artifacts *artifacts.Service
 	// Locks keeps other processes off the data this one uses, until closed.
 	Locks io.Closer
 }

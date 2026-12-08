@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ccviewer/internal/app"
+	"ccviewer/internal/artifacts"
 	"ccviewer/internal/config"
 	"ccviewer/internal/insights"
 	"ccviewer/internal/projects"
@@ -123,7 +124,10 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 			Prompts:    cfg.Prompts,
 			Progress:   app.ReportInsightProgress,
 		}),
-		Locks: locks,
+		// The modules a TSX artifact may import come with the vendor bundle
+		// (S14).
+		Artifacts: artifacts.New(db.DB(), cfg.ArtifactsDir, nil),
+		Locks:     locks,
 	}, nil
 }
 

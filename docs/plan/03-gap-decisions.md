@@ -333,3 +333,36 @@ Resolved by agent 1 here so nothing waits on it:
 - Wiring the TSX tool into the app (10 line 59): **not wired**; it stays a separate CLI.
 - Empty session root: empty list, no message (02 line 65).
 - Data in memory when home is unknown (01 line 5): replaced by fatal startup error (B table).
+
+## G9. Artifacts metadata and Trash (09; added in S12)
+
+The capture gives the rules of spec 09 lines 9-47 but not every message or corner. Fills:
+
+- **Messages** not captured: "title is required", "title must be one line", "title is too long
+  (limit 200 characters)", "description is too long (limit 2000 characters)", "at most 30
+  tags", `tag "<tag>" longer than 40 chars` (the tag cut at 80 chars; a `redact.Safe`).
+  Wrong state (09 line 45, 409): "artifact is in Trash" (Update, Trash) and "artifact is not
+  in Trash" (Restore, Delete). A Markdown artifact whose file or folder is missing: "artifact
+  not found".
+- **States:** metadata of a trashed artifact cannot be edited, and only a trashed artifact can
+  be deleted permanently. `Get` and `Source` work in both states.
+- `Get` of an id that cannot name an artifact answers `state: "not_found"` without touching
+  disk or database (the viewer shows 400 and 404 alike, 09 line 85); every other method
+  returns "bad id".
+- **Ids:** a requested slug that is `new` or `trash` is numbered (`new-2`) like any other
+  taken base. The server slug has no leading hyphen (an id cannot start with one). "Original
+  name without its extension" removes only the extensions of 09 line 39, so a folder `v1.2`
+  keeps its name. Anything in `items/` with the name, also a file or a link, takes the id.
+- **Markdown title and preview:** fenced code blocks are skipped for the artifact title too.
+  The title keeps its Markdown marks (09 line 39 only collapses spaces); the preview strips
+  them. Preview title and headings are cut at 200 chars.
+- **TSX title** (10 §5; the shared cases are `ccviewer/testdata/tsx-titles.json`, whose
+  `title` is what the content alone gives): `@title` in a comment that starts its line; else
+  the name of `export default function|class Name`, `export default Name` or
+  `export { Name as default }` (not of a wrapper such as `memo(Name)`). A run of capitals
+  stays one word ("Q3APIReport" is "Q3 API Report"). The server's last fallbacks are those of
+  09 line 39 (original name, "Untitled"), not the CLI's "TSX artifact".
+- **Lists:** artifacts newest first (the page sorts anyway), Trash the last moved first, tags
+  by count then name. `List` has `itemsDir` and `tsxModules` but no `filesBase` (each artifact
+  has its own origin, `AppInfo.ArtifactURLs`); `tsxModules` is empty until S14 fills it from
+  the vendor manifest.

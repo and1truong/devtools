@@ -11,6 +11,53 @@ export interface ApplyRequest {
   tags?: string[];
 }
 
+export interface Artifact {
+  id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  kind: string;
+  entry: string;
+  source: string;
+  originName: string;
+  size: number;
+  files: number;
+  mdPreview?: MDPreview;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+export interface ArtifactList {
+  artifacts: Artifact[];
+  tags: ArtifactTag[];
+  trashCount: number;
+  itemsDir: string;
+  tsxModules: string[];
+}
+
+export interface ArtifactPatch {
+  title?: string;
+  description?: string;
+  tags?: string[];
+}
+
+export interface ArtifactSource {
+  text: string;
+  truncated: boolean;
+}
+
+export interface ArtifactTag {
+  name: string;
+  count: number;
+}
+
+export interface ArtifactView {
+  state: string;
+  artifact?: Artifact;
+  itemsDir: string;
+}
+
 export interface Block {
   index: number;
   type: string;
@@ -144,6 +191,12 @@ export interface InsightProgress {
 export interface ListResult {
   sessions: Row[];
   now: number;
+}
+
+export interface MDPreview {
+  title: string;
+  heads: string[];
+  para: string;
 }
 
 export interface Message {
@@ -464,6 +517,30 @@ export const Insights = {
    * that is looked for may take seconds.
    */
   status: bind<[boolean], ClaudeStatus>("Insights.Status", (recheck: boolean) => [recheck]),
+} as const;
+
+/**
+ * Artifacts gives the pages the artifacts and their metadata. Their files are
+ * served on the artifact scheme, never through here, except the text of a
+ * Markdown artifact.
+ */
+export const Artifacts = {
+  /** Delete removes an artifact in Trash and its files for good. */
+  delete: bind<[string], void>("Artifacts.Delete", (id: string) => [id]),
+  /** Get returns an artifact and its state: "ok", "trashed" or "not_found". */
+  get: bind<[string], ArtifactView>("Artifacts.Get", (id: string) => [id]),
+  /** List returns the artifacts in use, their tags and how many are in Trash. */
+  list: bind<[], ArtifactList>("Artifacts.List", () => []),
+  /** ListTrash returns the artifacts in Trash, the last moved there first. */
+  listTrash: bind<[], Artifact[]>("Artifacts.ListTrash", () => []),
+  /** Restore brings an artifact back from Trash and returns it. */
+  restore: bind<[string], Artifact>("Artifacts.Restore", (id: string) => [id]),
+  /** Source returns the text of a Markdown artifact, cut when very long. */
+  source: bind<[string], ArtifactSource>("Artifacts.Source", (id: string) => [id]),
+  /** Trash moves an artifact to Trash and returns it. */
+  trash: bind<[string], Artifact>("Artifacts.Trash", (id: string) => [id]),
+  /** Update changes the title, description or tags of an artifact and returns it. */
+  update: bind<[string, ArtifactPatch], Artifact>("Artifacts.Update", (id: string, patch: ArtifactPatch) => [id, patch]),
 } as const;
 
 // ---- Events ----
