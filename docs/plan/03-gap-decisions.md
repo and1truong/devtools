@@ -364,8 +364,8 @@ The capture gives the rules of spec 09 lines 9-47 but not every message or corne
   09 line 39 (original name, "Untitled"), not the CLI's "TSX artifact".
 - **Lists:** artifacts newest first (the page sorts anyway), Trash the last moved first, tags
   by count then name. `List` has `itemsDir` and `tsxModules` but no `filesBase` (each artifact
-  has its own origin, `AppInfo.ArtifactURLs`); `tsxModules` is empty until S14 fills it from
-  the vendor manifest.
+  has its own origin, `AppInfo.ArtifactURLs`); `tsxModules` comes from the vendor manifest
+  (S14).
 
 ## G10. Artifact import from paths (09 lines 23-39 and 79; added in S13)
 
@@ -439,3 +439,29 @@ multipart parts are dropped. Fills and choices:
    Choose the <sub> folder instead." `Inspect` runs the NFC + case-insensitive duplicate
    check that `Create` runs.
 
+
+## G12. TSX runtime, analysis and vendor bundle (10 §6, §9-§11; added in S14)
+
+- **One traversal:** the browser runtime, the analysis and (S20) the tool all call `walk()` of
+  `tools/tsx-artifact/analyze.ts`: sucrase with the browser's options (imports become
+  `require`), imports found with sucrase's tokenizer, one resolution order. Only a literal
+  string is an import. `.ts` files compile without JSX; `.jsx`/`.js` without TypeScript.
+- **Problem kinds:** an import of a non-script resource (CSS, image, JSON, …) that no
+  extension resolves is `unsupported-import`. `import.meta` is `syntax`. A URL or an absolute
+  path is a package that is not vendored. Hint and message texts are ours (not captured).
+- **Not found by the analysis:** what sucrase accepts and the engine refuses, such as a
+  top-level `await` or a name declared twice; the page shows "Syntax error" for it.
+- **Overlay titles:** `syntax` "Syntax error"; `unsupported-import` "Missing package";
+  `unresolved` and `outside` "Failed to start". The first problem or error is the one shown.
+  `data-ready` is "error" if the overlay came before the page was ready, and an error after
+  that leaves "1".
+- **React:** `vendor/react.js` is the four React packages in one file; the import map points all
+  four names at it, and the libraries import them by name.
+- **Tailwind:** candidates are every token of every source file the entry reaches, then the
+  class names that appear in the document.
+- **Bundle:** `manifest.json` lists `modules`, `versions` and `files` (name, size, SHA-256,
+  sorted by name; `wrapper.html` is one of them). `hash` = first 12 hex of SHA-256 over
+  "name\nsha256\n" of each file. `wrapper.html` has the placeholders `__ART_TITLE__`,
+  `__ART_ENTRY__`, `__ART_TAILWIND__` (`on`/`off`) and refers to files as `./vendor/…`.
+  Whoever fills it (S15, S20) replaces placeholders and prefix in one pass, HTML-escapes the
+  values and percent-encodes the entry segment by segment.

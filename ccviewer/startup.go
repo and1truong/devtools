@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"ccviewer/internal/redact"
 	"ccviewer/internal/sessions"
 	"ccviewer/internal/store"
+	"ccviewer/internal/tsxvendor"
 )
 
 // errorDialog shows the reason the app cannot start.
@@ -31,6 +33,8 @@ type errorDialog interface {
 type host struct {
 	getenv func(string) string
 	home   func() (string, error)
+	// vendor holds the TSX vendor bundle, the one built into the program.
+	vendor func() fs.FS
 	// userData is the system's data directory for the app.
 	userData func() (string, error)
 	logDir   func() (string, error)
@@ -109,7 +113,12 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 		db.Close()
 		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
-	// 5. The check of the embedded TSX vendor bundle comes here (S14).
+	// 5. The TSX vendor bundle and its wrapper page.
+	vendor, err := tsxvendor.Load(h.vendor())
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("TSX vendor bundle: %w", err)
+	}
 	list := sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir))
 	names := projects.New(db.DB(), list.ProjectRefs)
 	return &app.Deps{
@@ -124,9 +133,8 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 			Prompts:    cfg.Prompts,
 			Progress:   app.ReportInsightProgress,
 		}),
-		// The modules a TSX artifact may import come with the vendor bundle
-		// (S14).
-		Artifacts: artifacts.New(db.DB(), cfg.ArtifactsDir, nil),
+		// A TSX artifact may import what the vendor bundle holds.
+		Artifacts: artifacts.New(db.DB(), cfg.ArtifactsDir, vendor.Modules),
 		Locks:     locks,
 	}, nil
 }

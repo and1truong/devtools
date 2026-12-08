@@ -18,6 +18,7 @@ import (
 	"ccviewer/internal/artifactfs"
 	"ccviewer/internal/config"
 	"ccviewer/internal/redact"
+	"ccviewer/internal/tsxvendor"
 )
 
 func main() {
@@ -87,6 +88,7 @@ func nativeHost(windows *app.Windows) host {
 	return host{
 		getenv:         os.Getenv,
 		home:           os.UserHomeDir,
+		vendor:         tsxvendor.Dist,
 		userData:       func() (string, error) { return mygo.App.Path(mygo.PathUserData) },
 		logDir:         func() (string, error) { return mygo.App.Path(mygo.PathLogs) },
 		singleInstance: mygo.App.RequestSingleInstanceLock,

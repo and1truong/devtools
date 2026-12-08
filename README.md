@@ -18,7 +18,7 @@ At this stage the app is a scaffold: one window that shows "CC Viewer".
 
 ```sh
 make deps    # install npm packages (frozen lockfile) and download Go modules
-make build   # build the frontend and package the app
+make build   # build the TSX vendor bundle and the frontend, then package the app
 ```
 
 The result is in `ccviewer/build/darwin-<arch>/`: `CC Viewer.app` and a `.dmg`. The app is
@@ -35,6 +35,7 @@ open "ccviewer/build/darwin-arm64/CC Viewer.app"
 While editing, run only the checks for what you changed (`docs/plan/07-tests.md`).
 
 ```sh
+make vendor      # the TSX vendor bundle the app embeds (build and test-go run it)
 make vet         # gofmt and go vet
 make typecheck   # tsc --noEmit
 make generate    # regenerate ccviewer/frontend/src/mygo.ts after a bound Go signature changes

@@ -1,10 +1,9 @@
 # Every build and test entry point (docs/plan/07-tests.md section 2).
-# Later slices add: vendor (S14, also a prerequisite of build and e2e), release
-# (S21).
+# Later slices add: release (S21).
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
+.PHONY: dev deps vet typecheck generate vendor web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -38,12 +37,18 @@ typecheck:
 generate:
 	$(call guarded,go tool mygo generate)
 
+# The TSX vendor bundle the app embeds, from node_modules into
+# ccviewer/internal/tsxvendor/dist (not committed). The app refuses to start
+# without it, so every target that builds an app to run depends on it.
+vendor:
+	bun ccviewer/tsxvendor/build.ts
+
 web:
 	rm -rf ccviewer/frontend/dist
 	bun build ccviewer/frontend/src/main.tsx --outdir ccviewer/frontend/dist --target browser --production
 	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
 
-build: web generate
+build: vendor web generate
 	$(call guarded,go tool mygo build)
 
 # make dev: alias of run-sandbox, the only dev entry point (never `mygo dev`).
@@ -72,15 +77,16 @@ run-sandbox:
 # Part of run-sandbox and of the e2e harness. MYGO_INSPECTOR=1 keeps the tag
 # mygo_noinspector, which turns the automation plugin off, out of the build.
 # MYGO_AUTOMATION stays unset while main() runs in generate mode.
-sandbox-app:
+sandbox-app: vendor
 	@test -n "$(SANDBOX)" || { echo "error: use make run-sandbox" >&2; exit 1; }
 	$(call guarded,env -u MYGO_AUTOMATION GOFLAGS=-tags=e2e MYGO_INSPECTOR=1 go tool mygo build -skip-dmg -o '$(SANDBOX)/build')
 
-test-go:
+# vendor: one test checks the bundle that is built into the app.
+test-go: vendor
 	cd ccviewer && go test ./...
 
 test-ts:
-	bun test ccviewer/frontend tools/tsx-artifact
+	bun test ccviewer/frontend ccviewer/tsxvendor tools/tsx-artifact
 
 # Calls a model: one Haiku call with the claude of this machine, on an invented
 # session. Run only where docs/plan/07-tests.md names it; not part of test-all.
@@ -89,10 +95,10 @@ smoke-claude:
 
 # Opens a window: the isolation of artifacts in the real webview. Run only where
 # docs/plan/07-tests.md names it.
-e2e-spike: web
+e2e-spike: vendor web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 5m -run TestIsolationSpike ./e2e/
 
-e2e: web
+e2e: vendor web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...
 
 test-all: vet typecheck test-go test-ts e2e

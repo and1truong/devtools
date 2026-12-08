@@ -5,17 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/app"
 	"ccviewer/internal/testenv"
+	"ccviewer/internal/tsxvendor/tsxvendortest"
 )
 
 // fakeHost records what the startup sequence does instead of doing it. The
@@ -23,7 +26,8 @@ import (
 // directories.
 type fakeHost struct {
 	events []string
-	second bool // another instance already runs
+	second bool  // another instance already runs
+	vendor fs.FS // nil is a bundle that passes the check
 	title  string
 	detail string
 }
@@ -36,8 +40,14 @@ func (f *fakeHost) ShowError(title, detail string) {
 func (f *fakeHost) host(t *testing.T, d testenv.Dirs, holder *app.Holder) host {
 	t.Helper()
 	return host{
-		getenv:   os.Getenv,
-		home:     func() (string, error) { return d.Home, nil },
+		getenv: os.Getenv,
+		home:   func() (string, error) { return d.Home, nil },
+		vendor: func() fs.FS {
+			if f.vendor != nil {
+				return f.vendor
+			}
+			return tsxvendortest.Bundle()
+		},
 		userData: func() (string, error) { return filepath.Join(d.Root, "system-data"), nil },
 		logDir:   func() (string, error) { return filepath.Join(d.Root, "logs"), nil },
 		singleInstance: func() bool {
@@ -134,6 +144,10 @@ func TestStartup(t *testing.T) {
 	if list, err := deps.Projects.List(context.Background()); err != nil || len(list) != 0 {
 		t.Errorf("projects = %+v, %v", list, err)
 	}
+	// What a TSX artifact may import is what the vendor bundle holds.
+	if list, err := deps.Artifacts.List(context.Background()); err != nil || !slices.Equal(list.TSXModules, tsxvendortest.Modules) {
+		t.Errorf("TSX modules = %v, %v", list.TSXModules, err)
+	}
 	for _, dir := range []string{d.Data, d.Artifacts, filepath.Join(d.Artifacts, "staging")} {
 		wantMode(t, dir, 0o700)
 	}
@@ -192,11 +206,20 @@ func TestStartupSecondInstance(t *testing.T) {
 	}
 }
 
+// brokenWrapper is a bundle whose files are as listed but whose wrapper page
+// has nowhere to put the title.
+func brokenWrapper() fs.FS {
+	contents := tsxvendortest.Contents()
+	contents["wrapper.html"] = strings.Replace(tsxvendortest.Wrapper, "__ART_TITLE__", "", 1)
+	return tsxvendortest.FS(contents, tsxvendortest.Manifest(contents))
+}
+
 func TestStartupFatal(t *testing.T) {
 	fakeKey := "sk-ant-" + "api03-notARealKey"
 	cases := []struct {
 		name    string
 		arrange func(t *testing.T, d testenv.Dirs)
+		vendor  fs.FS
 		want    []string
 	}{
 		{
@@ -246,12 +269,24 @@ func TestStartupFatal(t *testing.T) {
 			},
 			want: []string{"artifact directory", "***"},
 		},
+		{
+			name:    "broken wrapper page",
+			arrange: func(*testing.T, testenv.Dirs) {},
+			vendor:  brokenWrapper(),
+			want:    []string{"TSX vendor bundle", "wrapper.html", "__ART_TITLE__"},
+		},
+		{
+			name:    "no vendor bundle",
+			arrange: func(*testing.T, testenv.Dirs) {},
+			vendor:  fstest.MapFS{},
+			want:    []string{"TSX vendor bundle", "make vendor"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := testenv.Isolate(t)
 			c.arrange(t, d)
-			f := &fakeHost{}
+			f := &fakeHost{vendor: c.vendor}
 			holder := run(t, d, f)
 
 			if want := []string{"dialog", "exit"}; !slices.Equal(f.events, want) {
