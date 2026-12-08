@@ -598,8 +598,19 @@ multipart parts are dropped. Fills and choices:
   output "through its marker files" and does not say which). An output folder carries
   `vendor/tsx-artifact.json`: each file written with its SHA-256. It is replaced only if it
   holds nothing but those files, unchanged (deleted ones do not matter); an added file or
-  folder, `.DS_Store` included, or a changed file is a refusal. The old folder is checked
-  again after it is moved aside, and removed file by file, never recursively. The zip's
+  folder, or a changed file is a refusal. The old folder is checked
+  again after it is moved aside, and removed file by file, never recursively.
+  **`.DS_Store`** *(Final review; approved by the user, 2026-12-08)*: a regular file of exactly
+  that name, in the output folder or in a folder of the list, does not block the replacement (a
+  link, a folder, or one inside a folder the tool did not make does). The files found by the
+  second check are copied, byte for byte, into the staged folder before it is renamed into
+  place; the originals are removed with the old folder, only after that. So a failure or a kill
+  at any point leaves them in the old output (back in place, or in `.tsx-artifact-staging-*/old`).
+  One that appears in the old folder after the check stays there, with a warning. **If the new
+  output has no folder for one, nothing is replaced** (the message names the file; the user
+  deletes it): it is neither dropped nor put elsewhere, and no folder is made for it. Not in the
+  list and not in the zip. Only its content is carried, not its dates or extended attributes. A
+  folder with `.DS_Store` files but no list is still not an output of this tool. The zip's
   comment holds the SHA-256 of what precedes its end record; an existing `<out>.zip` that is
   not such a zip, unchanged, is a refusal too (10 §4.1 names only non-regular targets and
   source files). The list is in `vendor/`, so an upload of the folder takes it along; it is

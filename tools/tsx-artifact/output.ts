@@ -1,7 +1,8 @@
 // Writing the artifact (spec 10 sections 4.1 and 4.2). The tool replaces and
 // removes only what it wrote itself: an output folder lists its files with their
 // hashes in vendor/tsx-artifact.json, and a zip says so in its comment (zip.ts).
-// Anything else found in either place is a refusal.
+// Anything else found in either place is a refusal, but for the .DS_Store files
+// Finder puts into a folder: those move along into the new output.
 
 import { createHash } from "node:crypto";
 import {
@@ -29,6 +30,7 @@ import { buildZip, isOwnZip, type Entry } from "./zip";
 export const markerPath = "vendor/tsx-artifact.json";
 
 const markerTool = "tsx-artifact";
+const finderName = ".DS_Store";
 const manifestName = "manifest.json";
 const wrapperName = "wrapper.html";
 // More than any list or zip of this tool takes.
@@ -134,13 +136,18 @@ interface Previous {
   /** What is there of the list, without the list itself. */
   files: string[];
   folders: string[];
+  /** The files of Finder in the folder and in those of the list. */
+  finder: string[];
 }
 
+const notReplacing = (folder: string, why: string) =>
+  new Refusal(`not replacing "${folder}": ${why}. Choose another --out, or remove the folder yourself.`);
+
 // What a previous run wrote into folder, if folder still holds that, unchanged,
-// and nothing else. A file of the list that is gone does not matter.
+// and nothing else but files of Finder. A file of the list that is gone does not
+// matter.
 function previousOutput(folder: string, shown = folder): Previous {
-  const refuse = (why: string) =>
-    new Refusal(`not replacing "${shown}": ${why}. Choose another --out, or remove the folder yourself.`);
+  const refuse = (why: string) => notReplacing(shown, why);
   const foreign = () => refuse("it is not empty and is not an output of this tool");
   let listed: Map<string, unknown>;
   try {
@@ -156,7 +163,7 @@ function previousOutput(folder: string, shown = folder): Previous {
   }
   if ([...listed.keys()].some((path) => pathProblem(path) !== null)) throw foreign();
   const folders = new Set(["vendor", ...[...listed.keys()].flatMap(foldersOf)]);
-  const found: Previous = { files: [], folders: [] };
+  const found: Previous = { files: [], folders: [], finder: [] };
   const visit = (inside: string) => {
     for (const name of readdirSync(join(folder, inside))) {
       const path = inside ? `${inside}/${name}` : name;
@@ -168,6 +175,11 @@ function previousOutput(folder: string, shown = folder): Previous {
         continue;
       }
       if (stat.isFile() && path === markerPath) continue;
+      // By that very name, and a regular file only: a link or a folder is not one.
+      if (stat.isFile() && name === finderName) {
+        found.finder.push(path);
+        continue;
+      }
       if (!stat.isFile() || !listed.has(path)) throw refuse(`this tool did not write "${path}" in it`);
       if (sha256(readRegular(join(folder, path), stat.size)) !== listed.get(path)) {
         throw refuse(`"${path}" in it was changed`);
@@ -179,10 +191,31 @@ function previousOutput(folder: string, shown = folder): Previous {
   return found;
 }
 
+function isFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Copies the files of Finder from the previous output into the new one, which is
+// not in place yet: the previous ones are removed only after it is. One whose
+// folder the new output does not have would be lost, so nothing is replaced.
+function carryOver(previous: string, fresh: string, finder: readonly string[], shown: string): void {
+  for (const path of finder) {
+    if (!isFolder(join(fresh, dirname(path)))) {
+      throw notReplacing(shown, `the new output has no folder for "${path}" (delete that file to go on)`);
+    }
+    const from = join(previous, path);
+    writeFileSync(join(fresh, path), readRegular(from, lstatSync(from).size), { flag: "wx" });
+  }
+}
+
 // Removes a previous output, file by file and then folder by folder. Nothing
 // recursive, so nothing else can go with it.
-function removePrevious(folder: string, { files, folders }: Previous): void {
-  for (const path of [...files, markerPath]) unlinkSync(join(folder, path));
+function removePrevious(folder: string, { files, folders, finder }: Previous): void {
+  for (const path of [...files, markerPath, ...finder]) unlinkSync(join(folder, path));
   for (const path of folders) rmdirSync(join(folder, path));
   rmdirSync(folder);
 }
@@ -288,6 +321,7 @@ export function writeOutput({ input, files, out, zip, beforeReplace }: WriteOpti
       try {
         // Once more, where nobody adds to it any more.
         previous = previousOutput(old, out);
+        carryOver(old, fresh, previous.finder, out);
         renameSync(fresh, out);
       } catch (error) {
         try {

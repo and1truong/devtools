@@ -123,9 +123,12 @@ named like a hidden file or `node_modules` is left out and not followed. A root 
 Only what it wrote itself:
 
 - An output folder is replaced if it is empty, or is an earlier output with nothing added or
-  changed (`vendor/tsx-artifact.json` lists its files). A file you put there, also a
-  `.DS_Store` that Finder made, makes the tool refuse: delete the folder yourself, or use
-  another `--out`.
+  changed (`vendor/tsx-artifact.json` lists its files). A file you put there makes the tool
+  refuse: delete the folder yourself, or use another `--out`.
+- The exception is `.DS_Store`, which Finder makes: a regular file of exactly that name, in the
+  output folder or one the tool made in it, is copied into the new output (it is not in the
+  zip). If the new output no longer has its folder, the tool refuses and names the file: delete
+  it and run again. A link or a folder named `.DS_Store` is refused like anything else.
 - A zip is replaced only if it is an unchanged zip of this tool (its comment says so).
 
 The output cannot be inside the source, contain it, or be a symlink. Files are first written

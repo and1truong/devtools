@@ -134,6 +134,76 @@ describe("replacing an earlier output", () => {
   });
 });
 
+describe("the files of Finder", () => {
+  // Not text, as the real ones are not: the bytes must come through as they are.
+  const bytes = (n: number) => Buffer.from([0, 1, 0xff, 0xfe, n]);
+  const finder = [".DS_Store", "lib/.DS_Store", "lib/deep/.DS_Store", "vendor/.DS_Store"];
+  const source = { "app/lib/deep/b.ts": "export default 2\n" };
+  const topLevel = (root: string) => Object.keys(tree(root)).filter((p) => !p.includes("/"));
+
+  async function visited() {
+    const root = workspace(source);
+    await built(root, "--zip");
+    finder.forEach((path, i) => writeFileSync(join(root, "out", path), bytes(i)));
+    return root;
+  }
+  const expectKept = (root: string) =>
+    finder.forEach((path, i) => expect(readFileSync(join(root, "out", path))).toEqual(bytes(i)));
+
+  test("do not stop a rebuild, move along at any depth and are not zipped", async () => {
+    const root = await visited();
+    put(root, { "app/new.ts": "n" });
+    // Twice: what was carried over is still not one of the tool's files.
+    for (let i = 0; i < 2; i++) {
+      await built(root, "--zip");
+      expectKept(root);
+    }
+    expect(tree(join(root, "out"))["new.ts"]).toBe("n");
+    const listed = JSON.parse(readFileSync(join(root, "out", markerPath), "utf8")) as { files: object };
+    expect(Object.keys(listed.files).filter((p) => p.includes(".DS_Store"))).toEqual([]);
+    const zipped = readZip(readFileSync(join(root, "out.zip"))).map((e) => e.name);
+    expect(zipped.filter((p) => p.includes(".DS_Store"))).toEqual([]);
+    // Nothing of the previous output is left behind.
+    expect(topLevel(root)).toEqual(["app", "out", "out.zip"]);
+  });
+
+  test("one whose folder the new output does not have stops it, with nothing touched", async () => {
+    const root = await visited();
+    rmSync(join(root, "app/lib/deep"), { recursive: true });
+    await refused(root, ["app", "--out", "out", "--zip"], 'no folder for "lib/deep/.DS_Store"');
+    expectKept(root);
+    // Deleting it, as said, is enough.
+    unlinkSync(join(root, "out/lib/deep/.DS_Store"));
+    await built(root);
+    expect(Object.keys(tree(join(root, "out")))).not.toContain("lib/deep");
+    expect(readFileSync(join(root, "out/lib/.DS_Store"))).toEqual(bytes(1));
+  });
+
+  test("also when a file takes the place of that folder", async () => {
+    const root = await visited();
+    rmSync(join(root, "app/lib"), { recursive: true });
+    put(root, { "app/lib": "now a file" });
+    await refused(root, ["app", "--out", "out"], "no folder for");
+  });
+
+  test("one that appears while the new output is written moves along too", async () => {
+    const root = workspace();
+    await built(root);
+    const input = await readInput(root, "app");
+    const files = artifactFiles(input, readVendor(fakeVendor()), "New", true);
+    const out = join(root, "out");
+    const written = writeOutput({ input, files, out, zip: false, beforeReplace: () => put(out, { "lib/.DS_Store": "late" }) });
+    expect(written.warnings).toEqual([]);
+    expect(tree(out)["lib/.DS_Store"]).toBe("late");
+    expect(topLevel(root)).toEqual(["app", "out"]);
+  });
+
+  test("a folder that holds nothing else is not an earlier output", async () => {
+    const root = workspace({ "out/lib/.DS_Store": "x" });
+    await refused(root, ["app", "--out", "out"], "is not an output of this tool");
+  });
+});
+
 describe("refused, with nothing touched", () => {
   test.each(["a file", "a link to an empty folder", "a link to an earlier output"])("the output is %s", async (what) => {
     const root = workspace();
@@ -164,7 +234,17 @@ describe("refused, with nothing touched", () => {
     ["a file added", (out) => put(out, { "notes.txt": "mine" }), 'did not write "notes.txt"'],
     ["a file added deeper", (out) => put(out, { "lib/mine.ts": "m" }), 'did not write "lib/mine.ts"'],
     ["a file added to vendor", (out) => put(out, { "vendor/mine.js": "m" }), 'did not write "vendor/mine.js"'],
-    ["a Finder file added", (out) => put(out, { ".DS_Store": "x" }), 'did not write ".DS_Store"'],
+    ["a folder named as a Finder file", (out) => mkdirSync(join(out, ".DS_Store")), 'did not write ".DS_Store"'],
+    ["a link named as a Finder file", (out) => symlinkSync("index.tsx", join(out, "lib/.DS_Store")), 'did not write "lib/.DS_Store"'],
+    ["a dangling link of that name", (out) => symlinkSync("gone", join(out, ".DS_Store")), 'did not write ".DS_Store"'],
+    ["a name that only looks like Finder's", (out) => put(out, { ".ds_store": "x" }), 'did not write ".ds_store"'],
+    ["another Finder-like file", (out) => put(out, { "._index.tsx": "x" }), 'did not write "._index.tsx"'],
+    ["a folder of the user with a Finder file", (out) => put(out, { "mine/.DS_Store": "x" }), 'did not write "mine"'],
+    [
+      "a Finder file next to a file added",
+      (out) => put(out, { ".DS_Store": "x", "notes.txt": "mine" }),
+      'did not write "notes.txt"',
+    ],
     ["an empty folder added", (out) => mkdirSync(join(out, "mine")), 'did not write "mine"'],
     ["a file changed", (out) => writeFileSync(join(out, "index.tsx"), "edited"), '"index.tsx" in it was changed'],
     [
