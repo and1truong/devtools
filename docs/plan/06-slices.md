@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12 … S15 →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12, S13 → **S13b** → S14, S15 →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -378,6 +378,21 @@ the repo root unless shown with `cd ccviewer`.
   client-side import warnings; zip bomb fixture generated in test.
 - Commit: `S13: artifact import from file, folder and zip`
 
+### S13b — Import safety and Unicode follow-ups from S13
+- Goal: decisions G11 (`03-gap-decisions.md`) before the artifact UI slices.
+- Files: `internal/artifacts/{import,pathrules,zip,entry,slug,validate}.go` + tests,
+  `internal/projects/*` (session tag normalization), `ccviewer/go.mod` (golang.org/x/text
+  moves from indirect to direct; no download, v0.43.0 is already in `go.sum`).
+- Accept: G11 items 1, 4 (Go side) and 5, each with tests:
+  - folder and zip imports skip hidden and sensitive paths, skip (not refuse) symlinks and
+    special files in folders, report the skips in `notes` (Inspect and Create alike);
+  - no shared-top-level removal for folders; the "choose the dist folder" hint;
+  - Inspect finds NFC/NFD and case duplicates as Create does;
+  - artifact tags and session tags NFC-normalized, marks kept ("báo" stays "báo", and the
+    NFD and NFC forms are one tag); server slug transliterates ("Báo cáo tài chính" →
+    `bao-cao-tai-chinh`, "Đổi tên" → `doi-ten`).
+- Commit: `S13b: skip hidden and sensitive files, keep diacritics, folder import fixes`
+
 ### S14 — TSX vendor bundle, runtime loader, shared analyzer
 - Files: `ccviewer/tsxvendor/{build.ts,entries/*.ts,runtime/*.ts,wrapper.html}`,
   `tools/tsx-artifact/{analyze.ts,titles.ts}` + tests, `internal/tsxvendor/{embed.go,manifest.go}`,
@@ -411,6 +426,10 @@ the repo root unless shown with `cd ccviewer`.
 - Spec: 09 lines 57-69, 01 §7.9 keys `cc.art.*`.
 - Accept: every string and behavior of those lines; thumbnails per R4; "Copy path" via
   `AppInfo.CopyText`; Undo toast 6 s; URL `q`/`tag` with replaceState.
+- Also (after S13): search is Unicode-folded on both sides (G11 item 4): NFC, lowercase,
+  and accent-insensitive (marks stripped, đ→d), so "bao cao" finds "Báo cáo". One shared
+  `src/lib/fold.ts` (tests), also used by the session list search (replaces S9's `folded`).
+  Tag chips and the tag filter compare NFC forms.
 - Commit: `S16: artifacts list, edit drawer and trash page`
 
 ### S17 — Artifacts UI: create form
@@ -421,6 +440,18 @@ the repo root unless shown with `cd ccviewer`.
   browser-form slug rule (NFD, strip diacritics, đ→d, ≤60); title autofill until edited;
   preview per R4 (`srcdoc` sandbox="" for HTML, first lines for TSX); amber import warnings
   from `analyze.ts` on Inspect's TSX sources; Create → navigate + toasts (notes after 2.4 s).
+- Also (after S13), Go side carried here (G11 items 2 and 3):
+  - `Artifacts.Inspect` additionally returns `title` (09 line 73 rules: HTML `<title>` or
+    file name; Markdown first `# ` heading; TSX `@title`, default export, file name; generic
+    names app/main/index excluded; cut at 200; empty for a folder/zip with only `index.tsx`,
+    reusing S12's title code), `previewHTML` (entry text, first 1 MiB, HTML only, for the
+    `srcdoc` preview with `sandbox=""`, which inherits the app page's CSP so nothing remote
+    loads), `mdPreview` (title, heads, para) for the Markdown thumbnail, and `tsxHead` (the
+    first 18 lines of the TSX entry).
+  - **Path grants:** `Inspect` and `Create` accept only a path the app handed out in this
+    process: a `PickFiles` result or a path from the window's `OnFileDrop` event (Go records
+    both; drops are recorded in Go from the event, not from the page). Anything else: "bad
+    path". Tests: an un-granted absolute path is refused; a picked or dropped path works.
 - Commit: `S17: artifact create form`
 
 ### S18 — Artifacts UI: viewer
@@ -512,7 +543,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S11b (running-state call, clipping); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
+Covers: S11b (running-state call, clipping); S13b (skip rules, symlinks, Unicode, slugs); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens

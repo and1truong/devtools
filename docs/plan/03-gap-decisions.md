@@ -408,3 +408,34 @@ multipart parts are dropped. Fills and choices:
 - **`Create`** takes `{paths, slug?, title?, description?, tags?}`; the id comes from the slug,
   else the final title, else the original name. `PickFiles(mode)` takes "file" or "folder".
 - **TSX title** (G9): names with combining marks are read whole.
+
+## G11. Import safety and Unicode (decided after S13)
+
+1. **Hidden and sensitive files are not imported** (departure from 09 line 35 "Other dotfiles
+   are kept"; matches the TSX tool's folder mode, 10 §3.2). Folder and zip imports skip,
+   without reading them: any path with a segment that starts with `.` (except `.well-known`),
+   any `node_modules` directory, and files named `*.pem`, `*.key`, `*.p12`, `*.pfx`,
+   `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`. Reason: an artifact's script can read its
+   own files and send them out (R10), so a project folder's `.env` or `.git` must not land
+   there. Skipped files count towards neither limit. `notes` gets "Skipped N hidden or
+   sensitive files: <up to 5 paths>, …" (Inspect and Create), shown by the create form
+   before upload. A single chosen file that is itself hidden or sensitive is refused: "<name>
+   looks like a hidden or sensitive file and was not imported".
+2. Create-form data (S17): `Inspect` returns `title`, `previewHTML`, `mdPreview`, `tsxHead`.
+3. **Path grants** (S17): `Inspect`/`Create` take only paths the app handed out in this
+   process (picker result or window drop event).
+4. **Unicode** (S13b, S16): Go uses `golang.org/x/text/unicode/norm` (already a MyGo
+   requirement in `go.sum`, now a direct import). Artifact tags and session tags are NFC
+   before every other rule, and combining marks are kept, so "báo" stays "báo" and its NFD
+   form is the same tag. The **server slug** transliterates like the form (NFD, marks
+   removed, đ→d) before keeping ASCII letters and digits (departure from 09 line 17 "not
+   transliterated"; the "ugly id" the spec warns about is avoided). Search in both lists is
+   NFC, lowercase and accent-insensitive on both sides (S16).
+5. **Folder import fixes** (S13b): symlinks and special files inside a chosen folder are
+   skipped and reported ("Skipped N links or special files"), not refused (G10 revised;
+   zips keep refusing symlink entries per 09 line 33). The shared-top-level removal applies
+   to zips only, not to folders (the browser reason for it does not exist here); a folder
+   whose entry sits only in one subfolder gets the secondary line "Found <sub>/index.html.
+   Choose the <sub> folder instead." `Inspect` runs the NFC + case-insensitive duplicate
+   check that `Create` runs.
+
