@@ -362,6 +362,22 @@ func (s *Service) Running(id string) ([]string, error) {
 	return running, nil
 }
 
+// RunningAll returns the kinds being generated for every session that has any,
+// by session id, in the order of Get. The result is never nil.
+func (s *Service) RunningAll() map[string][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running := map[string][]string{}
+	for _, kind := range kinds() {
+		for g := range s.busy {
+			if g.kind == kind {
+				running[g.session] = append(running[g.session], kind)
+			}
+		}
+	}
+	return running
+}
+
 // Cancel stops the generation of the kind for the session with the id, which
 // then stores nothing and is reported as canceled. When none is under way, as
 // when it has just ended, there is nothing to do. No file is looked at.

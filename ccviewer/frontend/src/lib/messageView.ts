@@ -60,18 +60,12 @@ export function splitBlocks(blocks: readonly Block[]): { content: Block[]; calls
   return { content, calls };
 }
 
-/**
- * The blocks with any text longer than max cut and marked, so that a pasted log
- * of megabytes does not stall the page. The app has all of it.
- */
-export function boundText(blocks: readonly Block[], max: number): Block[] {
-  return blocks.map((block) => {
-    const { text } = block;
-    if (!text || text.length <= max) return block;
-    // Not between the halves of a character.
-    const end = /[\uD800-\uDBFF]/.test(text.charAt(max - 1)) ? max - 1 : max;
-    return { ...block, text: text.slice(0, end), truncated: true };
-  });
+/** The block with the index among those fetched whole (Sessions.MessageText). */
+export function blockAt(blocks: readonly Block[], index: number): Block {
+  const block = blocks.find((other) => other.index === index);
+  // As the app says of what is no longer there.
+  if (!block) throw new Error("not found");
+  return block;
 }
 
 /** A system prompt as it was: its text, or its parts as JSON when it has several. */

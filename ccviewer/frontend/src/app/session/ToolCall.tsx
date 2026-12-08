@@ -3,15 +3,28 @@
 // matched to the call by its id. On the page of one message it is open (spec
 // 02b section 10).
 
-import { argumentsText, bashCommand, isClipped, toolStatus } from "../../lib/conversation.ts";
+import {
+  argumentsText,
+  bashCommand,
+  type FetchedCall,
+  fullCallSource,
+  isClipped,
+  shownCall,
+  toolStatus,
+} from "../../lib/conversation.ts";
 import { type Block, Sessions } from "../../mygo.ts";
 import type { Scope } from "./Conversation.tsx";
 import { SubagentBlock } from "./SubagentBlock.tsx";
 import { Collapsible, type Full, ShowFull, useFull } from "./Turn.tsx";
 
 export function ToolCall({ block, scope, open = false }: { block: Block; scope: Scope; open?: boolean }) {
-  const full = useFull(() => Sessions.toolCall(scope.file, block.toolUseId ?? ""));
-  const shown = full.value ?? block;
+  const full = useFull(async (): Promise<FetchedCall> => {
+    const id = block.toolUseId ?? "";
+    return fullCallSource(block) === "input"
+      ? { input: await Sessions.toolInput(scope.file, id) }
+      : { call: await Sessions.toolCall(scope.file, id) };
+  });
+  const shown = shownCall(block, full.value);
   const status = toolStatus(shown);
   const label = (
     <>
@@ -38,7 +51,7 @@ export function ToolCall({ block, scope, open = false }: { block: Block; scope: 
   );
 }
 
-function ToolBody({ block, full }: { block: Block; full: Full<Block> }) {
+function ToolBody({ block, full }: { block: Block; full: Full<FetchedCall> }) {
   return (
     <>
       {block.name === "Bash" ? <Terminal block={block} /> : <Arguments block={block} />}

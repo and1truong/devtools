@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { clockTime } from "../../lib/formats.ts";
 import { createLatest } from "../../lib/latest.ts";
 import {
-  boundText,
   costText,
   currentTurn,
   infoParts,
@@ -23,7 +22,7 @@ import { errorText, useApp, useScreenKeys } from "../context.ts";
 import type { Scope } from "../session/Conversation.tsx";
 import { type PanelSection, RightPanel, usePanel } from "../session/RightPanel.tsx";
 import { ToolCall } from "../session/ToolCall.tsx";
-import { Collapsible, MessageBlocks } from "../session/Turn.tsx";
+import { Collapsible, MessageBlocks, ShowFull, useFull } from "../session/Turn.tsx";
 import { showToast } from "../Toasts.tsx";
 import { TopBar } from "../TopBar.tsx";
 
@@ -33,10 +32,9 @@ const RAIL = [
 ];
 const SECTION_IDS = RAIL.map((section) => section.id);
 
-// A message is not paged: these keep one of hundreds of tool calls, or one of a
-// pasted log, from stalling the page. The rest is there for the asking.
+// A message is not paged: this keeps one of hundreds of tool calls from stalling
+// the page. The app cuts what is long in it; all of that is there for the asking.
 const CALLS = 50;
-const TEXT = 100_000;
 
 export function MessagePage({ file, messageId }: { file: string; messageId: string }) {
   const { router, sessions } = useApp();
@@ -177,16 +175,8 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
 }
 
 function Body({ entry, message, file }: { entry: Entry; message: Message; file: string }) {
-  const scope: Scope = { file, agentId: "", depth: 0, showAll: false };
-  if (message.role === "system-prompt") {
-    return (
-      <div className="message">
-        <Collapsible label="system prompt">
-          <pre className="system-prompt">{systemPromptText(message.blocks)}</pre>
-        </Collapsible>
-      </div>
-    );
-  }
+  const scope: Scope = { file, agentId: "", depth: 0, showAll: false, messageId: entry.id };
+  if (message.role === "system-prompt") return <SystemPrompt file={file} entry={entry} message={message} />;
   const { content, calls } = splitBlocks(message.blocks);
   const classes = ["message", `message-${message.role}`];
   if (message.apiError) classes.push("failed");
@@ -194,11 +184,25 @@ function Body({ entry, message, file }: { entry: Entry; message: Message; file: 
     <>
       {content.length > 0 && (
         <div className={classes.join(" ")}>
-          <MessageBlocks entry={entry} message={{ ...message, blocks: boundText(content, TEXT) }} scope={scope} />
+          <MessageBlocks entry={entry} message={{ ...message, blocks: content }} scope={scope} />
         </div>
       )}
       {calls.length > 0 && <Calls calls={calls} scope={scope} />}
     </>
+  );
+}
+
+function SystemPrompt({ file, entry, message }: { file: string; entry: Entry; message: Message }) {
+  // Held here: what was fetched stays when the prompt is folded away.
+  const full = useFull(() => Sessions.messageText(file, entry.id));
+  const clipped = !full.value && message.blocks.some((block) => block.truncated);
+  return (
+    <div className="message">
+      <Collapsible label="system prompt">
+        <pre className="system-prompt">{systemPromptText(full.value ?? message.blocks)}</pre>
+        {clipped && <ShowFull full={full} />}
+      </Collapsible>
+    </div>
   );
 }
 

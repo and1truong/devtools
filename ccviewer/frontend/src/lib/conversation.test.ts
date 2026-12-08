@@ -5,11 +5,13 @@ import {
   bashCommand,
   compactLine,
   firstLine,
+  fullCallSource,
   idleLabel,
   isClipped,
   type Item,
   layoutConversation,
   omittedIndexes,
+  shownCall,
   toolStatus,
   turnFooter,
 } from "./conversation.ts";
@@ -124,6 +126,25 @@ describe("tool calls", () => {
     expect(isClipped({ ...block, truncated: true })).toBe(true);
     expect(isClipped({ ...block, inputTruncated: true })).toBe(true);
     expect(isClipped({ ...block, result: { ...result, truncated: true } })).toBe(true);
+  });
+
+  test("the arguments alone are fetched when only they were cut", () => {
+    expect(fullCallSource({ ...block, inputTruncated: true })).toBe("input");
+    expect(fullCallSource({ ...block, inputTruncated: true, result })).toBe("input");
+    expect(fullCallSource({ ...block, inputTruncated: true, result: { ...result, truncated: true } })).toBe("call");
+    expect(fullCallSource({ ...block, result: { ...result, truncated: true } })).toBe("call");
+  });
+
+  test("what was fetched takes the place of what was cut", () => {
+    const cut: Block = { ...block, input: { command: "l" }, inputTruncated: true };
+    expect(shownCall(cut, null)).toBe(cut);
+    const input = { command: "ls" };
+    expect(shownCall(cut, { input })).toEqual({ ...block, input, inputTruncated: false });
+    // A result that came after the arguments were fetched still shows.
+    expect(shownCall({ ...cut, result }, { input }).result).toBe(result);
+    const call: Block = { ...block, input };
+    expect(shownCall(cut, { call })).toBe(call);
+    expect(isClipped(shownCall(cut, { input }))).toBe(false);
   });
 
   test("arguments", () => {

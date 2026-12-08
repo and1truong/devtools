@@ -9,7 +9,7 @@ import { displayName, subagentLabel, summaryNotes } from "../../lib/sessionFilte
 import { AppInfo, type Row } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
 import { errorText, isComposing, useApp } from "../context.ts";
-import { askInsightRunningOnce, summarize as startSummary, useInsightRunning } from "../insightRuns.ts";
+import { summarize as startSummary, useInsightRunning } from "../insightRuns.ts";
 import { showToast } from "../Toasts.tsx";
 import { SummaryPopover } from "./SummaryPopover.tsx";
 
@@ -29,8 +29,6 @@ export interface Rename {
 export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
   const { router } = useApp();
   const running = useInsightRunning(row.file, "summary");
-  // A summary may have been started before this page was open.
-  useEffect(() => askInsightRunningOnce(row.id, row.file, "summary"), [row.id, row.file]);
   const canSummarize = !row.hasSummary || row.summaryStale;
   const editing = rename.draft !== null;
   const path = sessionPath(row.file);

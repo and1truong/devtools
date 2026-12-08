@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/egoist/mygo"
 
@@ -78,7 +79,21 @@ func (s *Sessions) Block(ctx context.Context, file, agentID string, entryIndex, 
 	})
 }
 
-// Message returns one message with its place in the session.
+// ToolInput returns the whole arguments of a tool call.
+func (s *Sessions) ToolInput(ctx context.Context, file, toolUseID string) (json.RawMessage, error) {
+	return with(s, func(v *sessions.Service) (json.RawMessage, error) {
+		return v.ToolInput(ctx, file, toolUseID)
+	})
+}
+
+// MessageText returns the text and thinking blocks of a message, whole.
+func (s *Sessions) MessageText(ctx context.Context, file, messageID string) ([]sessions.Block, error) {
+	return with(s, func(v *sessions.Service) ([]sessions.Block, error) {
+		return v.MessageText(ctx, file, messageID)
+	})
+}
+
+// Message returns one message with its place in the session, long content cut.
 func (s *Sessions) Message(ctx context.Context, file, messageID string) (sessions.MessagePage, error) {
 	return with(s, func(v *sessions.Service) (sessions.MessagePage, error) {
 		return v.Message(ctx, file, messageID)

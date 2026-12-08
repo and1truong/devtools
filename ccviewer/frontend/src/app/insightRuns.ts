@@ -2,10 +2,13 @@
 // the start of the page, so that a screen opened later knows what runs.
 
 import { useSyncExternalStore } from "react";
+import { createLatest } from "../lib/latest.ts";
 import { createRunTracker, failureToast } from "../lib/runs.ts";
+import { deleteInsightConfirm } from "../lib/sessionEdit.ts";
 import { events, Insights } from "../mygo.ts";
 import { checkClaude } from "./claudeStatus.ts";
 import { errorText } from "./context.ts";
+import { confirmDialog } from "./Dialogs.tsx";
 import { showToast } from "./Toasts.tsx";
 
 const runs = createRunTracker();
@@ -51,6 +54,18 @@ export function generate(file: string, kind: string): void {
 
 export const summarize = (file: string): void => generate(file, "summary");
 
+/** Deletes an insight if the user says so; tells whether it did. */
+export async function removeInsight(file: string, kind: string): Promise<boolean> {
+  if (!(await confirmDialog(deleteInsightConfirm(kind)))) return false;
+  try {
+    await Insights.delete(file, kind);
+  } catch (error) {
+    showToast(`Delete failed: ${errorText(error)}`);
+    return false;
+  }
+  return true;
+}
+
 /** Asks whether a generation runs that began before this page heard of any. */
 export function askInsightRunning(id: string, file: string, kind: string): void {
   const answer = runs.ask(file, kind);
@@ -61,15 +76,17 @@ export function askInsightRunning(id: string, file: string, kind: string): void 
   );
 }
 
-const asked = new Set<string>();
+const latestAll = createLatest();
 
 /**
- * The same, once for the page: for the rows of the list, which come and go with
- * every filter. What starts later is heard of in the events.
+ * The same for all the sessions of the list, in one call each time it is read.
+ * What starts later is heard of in the events.
  */
-export function askInsightRunningOnce(id: string, file: string, kind: string): void {
-  const entry = `${kind}\n${file}`;
-  if (asked.has(entry)) return;
-  asked.add(entry);
-  askInsightRunning(id, file, kind);
+export function askAllInsightsRunning(sessions: readonly { id: string; file: string }[]): void {
+  const isLatest = latestAll.take();
+  const answer = runs.askAll();
+  Insights.runningAll().then(
+    (running) => isLatest() && answer(sessions, running),
+    () => {},
+  );
 }

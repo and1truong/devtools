@@ -9,6 +9,9 @@ export interface Progress {
   state: string;
 }
 
+/** What the app says runs: the kinds, by session id (Insights.RunningAll). */
+export type RunningKinds = Readonly<Record<string, readonly string[]>>;
+
 /**
  * The toast for a generation this window asked for that gave nothing, or null.
  * One that was canceled, by hand, by moving the session to the Trash or with a
@@ -73,6 +76,26 @@ export function createRunTracker() {
       const before = heard.get(entry);
       return (running) => {
         if (heard.get(entry) === before) change(reported, entry, running);
+      };
+    },
+    /**
+     * The same for all that runs at once: call before asking, and give the
+     * result the answer with the sessions it is for. Of those, what it does not
+     * name does not run. An event that came in between is newer than the answer.
+     */
+    askAll(): (sessions: readonly { id: string; file: string }[], running: RunningKinds) => void {
+      const before = new Map(heard);
+      return (sessions, running) => {
+        // A Map: an id may be "constructor".
+        const kinds = new Map(Object.entries(running));
+        const files = new Set(sessions.map(({ file }) => file));
+        const named = new Set(sessions.flatMap(({ id, file }) => (kinds.get(id) ?? []).map((kind) => key(file, kind))));
+        const unheard = (entry: string) => heard.get(entry) === before.get(entry);
+        for (const entry of [...reported]) {
+          const file = entry.slice(entry.indexOf("\n") + 1);
+          if (files.has(file) && !named.has(entry) && unheard(entry)) change(reported, entry, false);
+        }
+        for (const entry of named) if (unheard(entry)) change(reported, entry, true);
       };
     },
     subscribe(listener: () => void): () => void {

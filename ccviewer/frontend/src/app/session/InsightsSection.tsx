@@ -6,7 +6,7 @@ import { isStale } from "../../lib/sessionPanel.ts";
 import { type Detail, type Insight, Insights } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
 import { errorText } from "../context.ts";
-import { generate } from "../insightRuns.ts";
+import { generate, removeInsight } from "../insightRuns.ts";
 import { Markdown } from "../Markdown.tsx";
 import { showToast } from "../Toasts.tsx";
 
@@ -54,13 +54,7 @@ function InsightBlock({
   };
 
   const remove = async () => {
-    try {
-      await Insights.delete(detail.file, kind);
-    } catch (error) {
-      showToast(`Delete failed: ${errorText(error)}`);
-      return;
-    }
-    await reload();
+    if (await removeInsight(detail.file, kind)) await reload();
   };
 
   return (

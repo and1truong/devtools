@@ -347,8 +347,10 @@ the repo root unless shown with `cd ccviewer`.
      longer than 200,000 chars clipped with `truncated: true`; every string inside a tool
      input longer than 20,000 chars clipped, the call marked `inputTruncated: true`; tool
      results clipped at 20,000 as in `Entries`. Full values on demand: existing
-     `Sessions.ToolResult`, new `Sessions.ToolInput(file, toolUseID)` and
-     `Sessions.MessageText(file, messageID)`. The page shows "Show full" where truncated.
+     `Sessions.ToolCall` (arguments and result; *corrected in S11b*: this said
+     `Sessions.ToolResult`, which review 1 had replaced), new
+     `Sessions.ToolInput(file, toolUseID)` and `Sessions.MessageText(file, messageID)`
+     (the message's text and thinking blocks, whole). The page shows "Show full" where truncated.
      Apply the same input clipping to `Entries` if it does not already do so (check S4).
 - Commit: `S11b: insight delete confirmation, one running-state call, message clipping`
 

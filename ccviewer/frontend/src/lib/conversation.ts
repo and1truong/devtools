@@ -107,6 +107,23 @@ export function isClipped(block: Block): boolean {
   return Boolean(block.truncated || block.inputTruncated || block.result?.truncated);
 }
 
+/**
+ * What fetches the rest of a clipped call: its arguments alone when only they
+ * were cut (Sessions.ToolInput), else all of it (Sessions.ToolCall).
+ */
+export function fullCallSource(block: Block): "input" | "call" {
+  return block.inputTruncated && !block.result?.truncated ? "input" : "call";
+}
+
+export type FetchedCall = { call: Block } | { input: unknown };
+
+/** The call as shown, with what has been fetched of what the page left out. */
+export function shownCall(block: Block, fetched: FetchedCall | null): Block {
+  if (!fetched) return block;
+  // The rest stays the page's, which is read again as the transcript grows.
+  return "call" in fetched ? fetched.call : { ...block, input: fetched.input, inputTruncated: false };
+}
+
 /** The command of a shell call, or null if its arguments hold none. */
 export function bashCommand(input: unknown): string | null {
   const command = (input as { command?: unknown } | null | undefined)?.command;

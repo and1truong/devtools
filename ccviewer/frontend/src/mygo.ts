@@ -378,8 +378,10 @@ export const Sessions = {
   entries: bind<[string, number, number], EntriesResult>("Sessions.Entries", (file: string, from: number, count: number) => [file, from, count]),
   /** List scans the sessions and returns them, the last active first. */
   list: bind<[], ListResult>("Sessions.List", () => []),
-  /** Message returns one message with its place in the session. */
+  /** Message returns one message with its place in the session, long content cut. */
   message: bind<[string, string], MessagePage>("Sessions.Message", (file: string, messageID: string) => [file, messageID]),
+  /** MessageText returns the text and thinking blocks of a message, whole. */
+  messageText: bind<[string, string], Block[]>("Sessions.MessageText", (file: string, messageID: string) => [file, messageID]),
   /** Rename sets the name of the session with the id; "" clears it. */
   rename: bind<[string, string], void>("Sessions.Rename", (id: string, name: string) => [id, name]),
   /**
@@ -389,6 +391,8 @@ export const Sessions = {
   subagent: bind<[string, string, number, number], SubagentResult>("Sessions.Subagent", (file: string, toolUseID: string, from: number, count: number) => [file, toolUseID, from, count]),
   /** ToolCall returns a tool call with its whole arguments and result. */
   toolCall: bind<[string, string], Block>("Sessions.ToolCall", (file: string, toolUseID: string) => [file, toolUseID]),
+  /** ToolInput returns the whole arguments of a tool call. */
+  toolInput: bind<[string, string], unknown>("Sessions.ToolInput", (file: string, toolUseID: string) => [file, toolUseID]),
   /** Trash moves the session file to the Trash. */
   trash: bind<[string], void>("Sessions.Trash", (file: string) => [file]),
 } as const;
@@ -452,6 +456,8 @@ export const Insights = {
   get: bind<[string], InsightList>("Insights.Get", (file: string) => [file]),
   /** Running returns the kinds being generated for the session with the id. */
   running: bind<[string], string[]>("Insights.Running", (id: string) => [id]),
+  /** RunningAll returns the kinds being generated, by session id. */
+  runningAll: bind<[], Record<string, string[]>>("Insights.RunningAll", () => []),
   /**
    * Status says whether Claude Code can be run, and if not why. A problem is
    * remembered for 30 seconds; with recheck claude is looked for afresh. An answer
@@ -466,7 +472,7 @@ export const Insights = {
 export const events = {
   /**
    * InsightProgress tells the pages that the generation of an insight started or
-   * ended. A page that comes later asks Insights.Running.
+   * ended. A page that comes later asks Insights.Running or RunningAll.
    */
   insightProgress: event<InsightProgress>("InsightProgress"),
 } as const;

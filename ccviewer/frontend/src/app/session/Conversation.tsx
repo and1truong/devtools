@@ -18,6 +18,8 @@ export interface Scope {
   /** 1 inside a sub-agent. */
   depth: number;
   showAll: boolean;
+  /** On the page of one message, its id: how the whole of its text is asked for. */
+  messageId?: string;
 }
 
 // Kept in memory only (G5): until the page is reloaded.

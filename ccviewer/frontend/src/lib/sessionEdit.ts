@@ -1,4 +1,5 @@
-// What the controls of a session page make of what is typed (G5 items 3 and 4).
+// What the controls of a session page make of what is typed and clicked (G5
+// items 3, 4 and 6).
 
 import type { Project } from "../mygo.ts";
 import { nameKey } from "./sessionFilters.ts";
@@ -19,6 +20,13 @@ export function projectChoices(projects: readonly Project[], search: string): Pr
   const wanted = nameKey(search);
   return projects.filter((project) => nameKey(project.name).includes(wanted));
 }
+
+/** What is asked before an insight is deleted (G5). */
+export const deleteInsightConfirm = (kind: string) => ({
+  message: `Delete the ${kind}? Generating it again calls the model.`,
+  confirmLabel: "Delete",
+  cancelIsDefault: true,
+});
 
 /** The TL;DR line a summary starts with, and the rest (spec 03 section 7). */
 export function summaryParts(content: string): { tldr: string; rest: string } {

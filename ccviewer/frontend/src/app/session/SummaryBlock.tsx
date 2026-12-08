@@ -7,7 +7,7 @@ import { prefs } from "../../lib/storage.ts";
 import { type Detail, type Insight, Insights } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
 import { errorText } from "../context.ts";
-import { summarize } from "../insightRuns.ts";
+import { removeInsight, summarize } from "../insightRuns.ts";
 import { Markdown } from "../Markdown.tsx";
 import { showToast } from "../Toasts.tsx";
 
@@ -34,13 +34,7 @@ export function SummaryBlock({
   };
 
   const remove = async () => {
-    try {
-      await Insights.delete(detail.file, "summary");
-    } catch (error) {
-      showToast(`Delete failed: ${errorText(error)}`);
-      return;
-    }
-    await reload();
+    if (await removeInsight(detail.file, "summary")) await reload();
   };
 
   const generate = (

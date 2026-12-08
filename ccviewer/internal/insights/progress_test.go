@@ -90,6 +90,10 @@ func TestRunningAndDone(t *testing.T) {
 	r.want(t, progress(KindLearnings, "running"))
 	e.wantRunning(id, KindLearnings, KindSummary)
 	e.wantRunning(other)
+	// By session id, the kinds in the order of Get; none for the others.
+	if got := e.RunningAll(); len(got) != 1 || !slices.Equal(got[id], []string{KindLearnings, KindSummary}) {
+		t.Errorf("running all = %v", got)
+	}
 	// A refused call reports nothing.
 	if _, err := e.Create(ctx, file, KindSummary); !errors.Is(err, ErrBusy) {
 		t.Error(err)
@@ -103,6 +107,9 @@ func TestRunningAndDone(t *testing.T) {
 		}
 	}
 	e.wantRunning(id)
+	if got := e.RunningAll(); got == nil || len(got) != 0 {
+		t.Errorf("running all = %#v", got)
+	}
 	r.mu.Lock()
 	slices.SortFunc(r.list, func(a, b InsightProgress) int { return strings.Compare(a.Kind, b.Kind) })
 	r.mu.Unlock()

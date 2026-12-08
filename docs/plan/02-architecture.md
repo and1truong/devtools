@@ -197,7 +197,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 |---|---|
 | (02, missing) list sessions | `Sessions.List() (ListResult)` rows + filters metadata (see gap G4) |
 | (02, missing) session detail | `Sessions.Detail(file) (Detail)`; `Sessions.Entries(file, from, count)` and `Sessions.Subagent(file, toolUseID, from, count)` (bounded pages, §4.1); `Sessions.ToolCall(file, toolUseID)` (full arguments and result); `Sessions.Block(file, agentID, entryIndex, blockIndex)` (one full block) |
-| (02, missing) single message | `Sessions.Message(file, messageID)` (clipped; full values via `Sessions.MessageText`, `ToolInput`, `ToolResult`, S11b) |
+| (02, missing) single message | `Sessions.Message(file, messageID)` (clipped; full values via `Sessions.MessageText`, `ToolInput`, `ToolCall`, S11b) |
 | (02, missing) rename | `Sessions.Rename(id, name)` |
 | DELETE /api/session?file= | `Sessions.Trash(file)` |
 | (04, missing) set project | `Projects.SetSessionProject(id, projectName)` ("" = automatic) |
@@ -250,9 +250,12 @@ therefore bound bytes too (constants in `internal/sessions/detail.go`):
 `block.index` is the block's position in the transcript's message; `agentID` is "" for the
 session's own transcript, else `subagent.agentId`. Both paged replies carry `from` and
 `total`; `Subagent.turns` covers the whole sub-agent and its indexes are `entry.index`.
-`Message` shows one message and keeps its text and inputs whole (results are cut as above).
-`ToolCall`, `Block` and `Message` answer an explicit request and have no byte bound;
-`Detail` grows with the number of turns, user messages and unlinked sub-agents.
+`Message` shows one message *(revised in S11b)*: the text of a block (thinking and system
+prompt too) is cut at 200,000 chars (`block.truncated`; whole through `MessageText`), tool
+inputs and results as in the table (whole through `ToolInput` and `ToolCall`). It has no bound
+on the number of blocks or on their sum. `ToolCall`, `ToolInput`, `MessageText` and `Block`
+answer an explicit request and have no byte bound; `Detail` grows with the number of turns,
+user messages and unlinked sub-agents.
 
 ## 5. Frontend
 

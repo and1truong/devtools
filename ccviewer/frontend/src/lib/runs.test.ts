@@ -60,6 +60,65 @@ describe("createRunTracker", () => {
   });
 });
 
+describe("askAll, the one question of the list", () => {
+  const rows = [
+    { id: "a", file: FILE },
+    { id: "b", file: "p/b.jsonl" },
+    { id: "constructor", file: "p/constructor.jsonl" },
+  ];
+
+  test("marks what the app names, by the id of each session", () => {
+    const runs = createRunTracker();
+    runs.askAll()(rows, { a: ["learnings", "summary"], elsewhere: ["summary"] });
+    expect(runs.isRunning(FILE, "summary")).toBe(true);
+    expect(runs.isRunning(FILE, "learnings")).toBe(true);
+    expect(runs.isRunning("p/b.jsonl", "summary")).toBe(false);
+    expect(runs.isRunning("p/constructor.jsonl", "summary")).toBe(false);
+  });
+
+  test("what it does not name of these sessions does not run", () => {
+    const runs = createRunTracker();
+    runs.report({ file: FILE, kind: "summary", state: "running" });
+    runs.report({ file: "p/new.jsonl", kind: "summary", state: "running" });
+    runs.askAll()(rows, {});
+    expect(runs.isRunning(FILE, "summary")).toBe(false);
+    // Not among the sessions asked about: the answer says nothing of it.
+    expect(runs.isRunning("p/new.jsonl", "summary")).toBe(true);
+  });
+
+  test("an event that came after the question is newer than the answer", () => {
+    const runs = createRunTracker();
+    runs.report({ file: "p/b.jsonl", kind: "summary", state: "running" });
+    const answer = runs.askAll();
+    runs.report({ file: FILE, kind: "summary", state: "running" });
+    runs.report({ file: FILE, kind: "summary", state: "done" });
+    runs.report({ file: "p/b.jsonl", kind: "learnings", state: "running" });
+    answer(rows, { a: ["summary"] });
+    expect(runs.isRunning(FILE, "summary")).toBe(false);
+    expect(runs.isRunning("p/b.jsonl", "learnings")).toBe(true);
+    // Heard of before the question: the answer is newer.
+    expect(runs.isRunning("p/b.jsonl", "summary")).toBe(false);
+  });
+
+  test("the events go on from the answer", () => {
+    const runs = createRunTracker();
+    let changes = 0;
+    runs.subscribe(() => changes++);
+    runs.askAll()(rows, { a: ["summary"] });
+    runs.report({ file: "p/b.jsonl", kind: "summary", state: "running" });
+    runs.report({ file: FILE, kind: "summary", state: "done" });
+    expect(runs.isRunning(FILE, "summary")).toBe(false);
+    expect(runs.isRunning("p/b.jsonl", "summary")).toBe(true);
+    expect(changes).toBe(3);
+    // A call of this window runs whatever the answer says.
+    const end = runs.wait(FILE, "summary");
+    runs.askAll()(rows, {});
+    expect(runs.isRunning(FILE, "summary")).toBe(true);
+    end();
+    expect(runs.isRunning(FILE, "summary")).toBe(false);
+  });
+});
+
 describe("failureToast", () => {
   test("says why a generation failed", () => {
     expect(failureToast("summary", "failed", "Claude Code CLI timed out")).toBe("Summarize failed: Claude Code CLI timed out");

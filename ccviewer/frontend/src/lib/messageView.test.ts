@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Block, Message, MessageRef } from "../mygo.ts";
 import {
-  boundText,
+  blockAt,
   currentTurn,
   infoParts,
   messageTitle,
@@ -83,15 +83,10 @@ describe("content", () => {
     expect(calls.map((b) => b.index)).toEqual([1, 3]);
   });
 
-  test("only a text that is too long is cut", () => {
-    const short = block(0, "text", "abcd");
-    const [kept, cut] = boundText([short, block(1, "text", "abcdef")], 4);
-    expect(kept).toBe(short);
-    expect(cut).toEqual({ index: 1, type: "text", text: "abcd", truncated: true });
-  });
-
-  test("a cut does not split a character", () => {
-    expect(boundText([block(0, "text", "abc😀d")], 4)[0]!.text).toBe("abc");
+  test("the whole of a block is the one of its index", () => {
+    const whole = [block(0, "thinking", "a"), block(2, "text", "b")];
+    expect(blockAt(whole, 2)).toBe(whole[1]!);
+    expect(() => blockAt(whole, 1)).toThrow("not found");
   });
 
   test("a system prompt of one part is its text, of several their JSON", () => {

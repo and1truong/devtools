@@ -42,7 +42,7 @@ function SubagentConversation({ agentId, id, scope }: { agentId: string; id: str
     <Transcript
       pages={pages}
       turns={pages.page?.turns ?? []}
-      scope={{ ...scope, agentId, depth: scope.depth + 1 }}
+      scope={{ ...scope, agentId, depth: scope.depth + 1, messageId: undefined }}
     />
   );
 }

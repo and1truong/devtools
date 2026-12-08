@@ -21,6 +21,7 @@ import { weekRange } from "../../lib/weeks.ts";
 import { Projects, type Row, Sessions, Tags } from "../../mygo.ts";
 import { errorText, useApp, useScreenKeys } from "../context.ts";
 import { confirmDialog, promptDialog } from "../Dialogs.tsx";
+import { askAllInsightsRunning } from "../insightRuns.ts";
 import { showToast } from "../Toasts.tsx";
 import { TopBar } from "../TopBar.tsx";
 import { FilterBar } from "./FilterBar.tsx";
@@ -43,6 +44,10 @@ export function SessionList({ query }: { query: SessionsQuery }) {
   const [search, setSearch] = useState(memory.search);
   const searchInput = useRef<HTMLInputElement>(null);
   useScreenKeys({ search: () => searchInput.current?.focus() });
+
+  // A summary may have been started before this page was open, or have ended
+  // without its event being heard.
+  useEffect(() => askAllInsightsRunning(sessions.sessions), [sessions]);
 
   const [registered, setRegistered] = useState(memory.registered);
   useEffect(() => {

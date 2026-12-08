@@ -10,7 +10,7 @@ import (
 )
 
 // InsightProgress tells the pages that the generation of an insight started or
-// ended. A page that comes later asks Insights.Running.
+// ended. A page that comes later asks Insights.Running or RunningAll.
 var InsightProgress = mygo.NewEvent[insights.InsightProgress]("InsightProgress")
 
 // ReportInsightProgress sends the change to every app window; untrusted pages
@@ -57,6 +57,15 @@ func (i *Insights) Running(id string) ([]string, error) {
 		return nil, err
 	}
 	return d.Insights.Running(id)
+}
+
+// RunningAll returns the kinds being generated, by session id.
+func (i *Insights) RunningAll() (map[string][]string, error) {
+	d, err := i.deps.Get()
+	if err != nil {
+		return nil, err
+	}
+	return d.Insights.RunningAll(), nil
 }
 
 // Cancel stops the generation of the kind for the session with the id, if one

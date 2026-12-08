@@ -31,6 +31,7 @@ func TestInsightsService(t *testing.T) {
 		},
 		"DismissSuggestion": func() error { _, err := service.DismissSuggestion(ctx, "one.jsonl"); return err },
 		"Running":           func() error { _, err := service.Running("one"); return err },
+		"RunningAll":        func() error { _, err := service.RunningAll(); return err },
 		"Cancel":            func() error { return service.Cancel("one", "summary") },
 		"Status":            func() error { _, err := service.Status(ctx, false); return err },
 	} {
@@ -75,6 +76,9 @@ func TestInsightsService(t *testing.T) {
 	}
 	if got, err := service.Running("one"); err != nil || len(got) != 0 {
 		t.Errorf("running = %v, %v", got, err)
+	}
+	if got, err := service.RunningAll(); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("running all = %#v, %v", got, err)
 	}
 	if err := service.Cancel("one", "summary"); err != nil {
 		t.Error(err)

@@ -4,6 +4,7 @@
 import { type ReactNode, useState } from "react";
 import { type Item, omittedIndexes, turnFooter } from "../../lib/conversation.ts";
 import { shortDateTime } from "../../lib/formats.ts";
+import { blockAt } from "../../lib/messageView.ts";
 import { messagePath } from "../../lib/router.ts";
 import { type Block, type Entry, type Message, Sessions, type Turn as TurnTotals } from "../../mygo.ts";
 import { errorText } from "../context.ts";
@@ -196,7 +197,12 @@ function TextBlock({
   plain: boolean;
   className?: string;
 }) {
-  const full = useFull(() => Sessions.block(scope.file, scope.agentId, entry.index, block.index));
+  const { file, agentId, messageId } = scope;
+  const full = useFull(async () =>
+    messageId === undefined
+      ? Sessions.block(file, agentId, entry.index, block.index)
+      : blockAt(await Sessions.messageText(file, messageId), block.index),
+  );
   const text = full.value?.text ?? block.text ?? "";
   return (
     <div className={className}>

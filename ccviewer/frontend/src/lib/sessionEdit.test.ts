@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { automaticLabel, projectChoices, splitTags, summaryParts, typedTags } from "./sessionEdit.ts";
+import {
+  automaticLabel,
+  deleteInsightConfirm,
+  projectChoices,
+  splitTags,
+  summaryParts,
+  typedTags,
+} from "./sessionEdit.ts";
 
 describe("tags", () => {
   test("a comma ends a tag", () => {
@@ -38,4 +45,13 @@ describe("summaryParts", () => {
     expect(summaryParts("TL;DR: done.")).toEqual({ tldr: "TL;DR: done.", rest: "" });
     expect(summaryParts("## What\nTL;DR: later")).toEqual({ tldr: "", rest: "## What\nTL;DR: later" });
   });
+});
+
+test("deleting an insight is asked about first, Cancel the default", () => {
+  expect(deleteInsightConfirm("summary")).toEqual({
+    message: "Delete the summary? Generating it again calls the model.",
+    confirmLabel: "Delete",
+    cancelIsDefault: true,
+  });
+  expect(deleteInsightConfirm("learnings").message).toBe("Delete the learnings? Generating it again calls the model.");
 });
