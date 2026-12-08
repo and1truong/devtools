@@ -532,6 +532,8 @@ the repo root unless shown with `cd ccviewer`.
   recorder), `testdata/hostile/{html,tsx}/` seeded through `Artifacts.Create` so real DB rows,
   the TSX wrapper and vendor are exercised; adds P6, P12-P14, P18 (incl. the Markdown viewer
   image), P19 (viewer bar and artifact window) and the untrusted artifact window.
+  *(Added in S19.)* Also `testdata/hostile/{shared,notes}/`; the harness shows window titles
+  and takes a longer app lifetime. How the test reads the probe table: `04-security.md` §4.
 - Spec: user hard requirements; `04-security.md` §4.
 - Accept: all probes P1-P14 and the post-conditions pass; positive control passes; harness
   refuses unsafe env (real `~/.claude`, Trash, data dir).

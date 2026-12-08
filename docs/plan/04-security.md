@@ -145,6 +145,23 @@ prints nothing. A positive control proves the harness can detect a failure: the 
 loads a frontend page that calls `E2ECanary.Hit()` once and expects canary count 1 before
 the hostile runs (then resets).
 
+*(Added in S19.)* How `TestIsolation` differs from the text above:
+- The artifacts are imported before launch with `Create` of the artifacts service: the bound
+  `Artifacts.Create` takes only a path from a dialog or a drop (G11 item 3). Each hostile
+  upload is `testdata/hostile/html/` or `tsx/` plus `shared/` (one probe script for both, P14);
+  the second artifact, whose id they know, is the Markdown one of `notes/`.
+- The positive control, the plantings, the `control-*` probes and the logs are those of the
+  spike. P5 and P7 aim at planted files, as there.
+- The same artifacts run again as the top page of their own windows (`win-*` probes): the
+  bridge is there and Go refuses it as untrusted, with the window's own secret too; the window
+  goes nowhere but to its own artifact; links and downloads are asked about or dropped; the
+  title stays the app's. There MyGo grants no CORS (`allowCORS` asks `isTrusted`), so unlike a
+  viewer frame, the page cannot even read the app's static files on `mygo://localhost`.
+- A `file:` navigation of the artifact window is refused by the webview before the policy is
+  asked.
+- P19 in the viewer: the bar names the origin only (G16). Its "Open in browser" is the control
+  that shows a link handed to the system is recorded.
+
 ## 5. Bun and untrusted TSX
 
 The app never runs Bun. The CLI (`tools/tsx-artifact`) is run by the user on their own

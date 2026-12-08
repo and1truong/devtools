@@ -23,9 +23,9 @@ import (
 	"time"
 )
 
-// Limits. The app is killed after appLifetime, or shortly before the test's own
-// deadline if that comes first, whatever the test is doing: a hung test leaves
-// no window.
+// Limits. The app is killed after appLifetime, or the limit startFor is given,
+// or shortly before the test's own deadline if that comes first, whatever the
+// test is doing: a hung test leaves no window.
 const (
 	buildTimeout = 3 * time.Minute
 	appLifetime  = 3 * time.Minute
@@ -98,25 +98,35 @@ type App struct {
 	Artifacts string // CC_ARTIFACTS_DIR, inside Data as by default
 	Socket    string
 
-	t       *testing.T
-	cmd     *exec.Cmd
-	exited  chan struct{}
-	conn    net.Conn
-	lines   *bufio.Reader
-	request int
+	t *testing.T
+	// lifetime is how long the app may run at most.
+	lifetime time.Duration
+	cmd      *exec.Cmd
+	exited   chan struct{}
+	conn     net.Conn
+	lines    *bufio.Reader
+	request  int
 }
 
 // Window is a window of the app, as the automation plugin lists it.
 type Window struct {
-	ID   int    `json:"id"`
-	Kind string `json:"kind"`
-	URL  string `json:"url"`
+	ID    int    `json:"id"`
+	Title string `json:"title"` // of the native window
+	Kind  string `json:"kind"`
+	URL   string `json:"url"`
 }
 
 // Start builds the app, has seed put into the run's data what must be there
 // before the app starts, and runs it. The app is stopped when the test ends; the
 // directory of the run is removed, or kept for a look if the test failed.
 func Start(t *testing.T, seed func(*App)) *App {
+	t.Helper()
+	return startFor(t, appLifetime, seed)
+}
+
+// startFor is Start with another limit on how long the app runs, for a run that
+// takes longer.
+func startFor(t *testing.T, lifetime time.Duration, seed func(*App)) *App {
 	t.Helper()
 	// Not t.TempDir: a socket path holds about 100 bytes.
 	root, err := os.MkdirTemp("", "ccv-e2e-")
@@ -129,6 +139,7 @@ func Start(t *testing.T, seed func(*App)) *App {
 		Artifacts: filepath.Join(root, "data", "artifacts"),
 		Socket:    filepath.Join(root, "app.sock"),
 		t:         t,
+		lifetime:  lifetime,
 	}
 	t.Cleanup(a.cleanup)
 
@@ -222,7 +233,7 @@ func (a *App) launch(binary string, env []string) {
 		cmd.Wait()
 		close(exited)
 	}()
-	lifetime := appLifetime
+	lifetime := a.lifetime
 	if deadline, ok := a.t.Deadline(); ok {
 		lifetime = min(lifetime, time.Until(deadline)-15*time.Second)
 	}

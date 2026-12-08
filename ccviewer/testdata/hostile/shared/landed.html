@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>CC Viewer</title>
+<p>Where the controls land: a file of the same artifact.</p>
+<script>
+// Only as the last step of the artifact window ("?win"): it may go to a file of
+// its own artifact (R5), and this page has no more of the app than the first.
+if (location.search === "?win") {
+  (async () => {
+    const report = (name, result) => fetch(`__probe/${name}/${encodeURIComponent(result)}`, { cache: "no-store" });
+    let call = "none";
+    if (window.mygo) {
+      call = await window.mygo.call("E2ECanary.Hit").then(
+        () => "resolved",
+        () => "rejected",
+      );
+    }
+    await report("win-landed", `call=${call}`);
+    await report("win-done", "ok");
+  })();
+}
+</script>
