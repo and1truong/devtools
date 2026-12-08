@@ -66,6 +66,9 @@ Conclusions:
   test sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR` to `t.TempDir()` paths. The
   e2e harness refuses to start if any of them is unset or points inside `$HOME/.claude`,
   `$HOME/.Trash` or the real app data dir.
+- One exception to "never the OS Trash" (approved by the user, 2026-12-08): manual checklist
+  item M14, performed by the user only, moves one invented session to the real macOS Trash with
+  the release app (`06-slices.md`). Sessions, data and artifacts stay in temp dirs.
 
 ## 4. Isolation tests
 

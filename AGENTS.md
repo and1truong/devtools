@@ -21,8 +21,11 @@ task names before writing code.
   extension-less paths); session routes drop `.jsonl` (`02-architecture.md` §5).
 - Tests and manual runs use temp dirs only (`CCV_DATA_DIR`, `CC_SESSIONS_DIR`,
   `CC_TRASH_DIR`), never the real `~/.claude`, Trash or app data. Fixtures are synthetic; never
-  copy real transcript content into the repo. Only exception: the named smoke call
-  (`make smoke-claude`, S6b) as specified in `docs/plan/06-slices.md`.
+  copy real transcript content into the repo. Only two exceptions, both as specified in
+  `docs/plan/06-slices.md`: the named smoke call (`make smoke-claude`, S6b), and manual
+  checklist item M14 (`ccviewer/testdata/manual/start-real-trash.sh`), where the **user**, never
+  an agent, moves one invented session to the real macOS Trash. Agents run that script only with
+  `--dry-run`.
 - Testing discipline: while editing run only `make vet`/`make typecheck` and the tests of the
   files you changed (`docs/plan/07-tests.md` §3 lists the exact commands). E2E only where
   named. The full suite runs once at the end.

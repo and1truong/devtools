@@ -16,7 +16,8 @@ Rules (from the user's instructions, binding for every agent):
   it: the coordinator runs `make e2e-spike` once on ff19c5a.)
 - Never run tests against the real `~/.claude`, OS Trash or app data dir. Every Go test
   uses `t.TempDir()` and sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`
-  (helper `internal/testenv.Isolate(t)` from S2). TS tests touch no real paths.
+  (helper `internal/testenv.Isolate(t)` from S2). TS tests touch no real paths. Only exception
+  for the OS Trash: manual checklist item M14, which the user performs (`06-slices.md`).
 - No test calls the real `claude` CLI (fake executable only) or the network, except the
   named smoke call `make smoke-claude` (S6b) and the summary the user generates in the
   manual checklist, both with invented content. The smoke test's only access to `~/.claude` is one `os.Stat` of a path named
