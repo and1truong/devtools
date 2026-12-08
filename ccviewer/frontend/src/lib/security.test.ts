@@ -143,7 +143,7 @@ describe("R7 TSX runtime", () => {
 
 // The files that may render an <iframe>, relative to src. A frame added here is
 // held to the rules of frameProblems.
-const frameFiles = new Set(["app/artifacts/ArtifactFrame.tsx", "app/artifacts/Thumbnail.tsx"]);
+const frameFiles = new Set(["app/artifacts/ArtifactFrame.tsx", "app/artifacts/Thumbnail.tsx", "app/artifacts/PreviewPane.tsx"]);
 
 const anywhere: [string, RegExp][] = [
   ["createObjectURL", /\bcreateObjectURL\b/],
@@ -367,8 +367,54 @@ describe("R4 thumbnails", () => {
   });
 });
 
+// R4: the HTML preview of the create page is a srcdoc frame with an empty
+// sandbox: no script, an opaque origin, and no address to load.
+describe("R4 create-page preview", () => {
+  const previewProblems = (code: string): string[] => {
+    const frames = [...code.matchAll(/<iframe(?=[\s/>])/g)];
+    if (frames.length === 0) return ["no iframe"];
+    return frames.flatMap((match) => {
+      const found = attributes(code, match.index + match[0].length);
+      const get = (name: string) => found.find((attribute) => attribute.name === name)?.value;
+      const problems: string[] = [];
+      if (get("{...}") !== undefined) problems.push("spread attributes");
+      if (get("sandbox") !== '""') problems.push('sandbox is not the literal ""');
+      if (get("srcdoc") === undefined) problems.push("no srcDoc");
+      if (get("referrerpolicy") !== '"no-referrer"') problems.push("no referrerPolicy no-referrer");
+      if (get("src") !== undefined) problems.push("a src");
+      return problems;
+    });
+  };
+
+  test("the preview frame is sandbox=\"\", srcDoc, no-referrer, with no src", () => {
+    const code = readFileSync(join(sources, "app/artifacts/PreviewPane.tsx"), "utf8");
+    expect(previewProblems(code)).toEqual([]);
+  });
+
+  test("the check can fail", () => {
+    const good = '<iframe sandbox="" srcDoc={html} referrerPolicy="no-referrer" />';
+    expect(previewProblems(good)).toEqual([]);
+    expect(previewProblems('<iframe\n  title="Preview"\n  sandbox=""\n  referrerPolicy="no-referrer"\n  srcDoc={html}\n/>')).toEqual([]);
+    for (const code of [
+      "<div />",
+      '<iframe sandbox="allow-scripts" srcDoc={html} referrerPolicy="no-referrer" />',
+      '<iframe sandbox="allow-same-origin" srcDoc={html} referrerPolicy="no-referrer" />',
+      "<iframe sandbox={SANDBOX} srcDoc={html} referrerPolicy=\"no-referrer\" />",
+      '<iframe srcDoc={html} referrerPolicy="no-referrer" />',
+      '<iframe sandbox="" referrerPolicy="no-referrer" />',
+      '<iframe sandbox="" srcDoc={html} />',
+      '<iframe sandbox="" srcDoc={html} referrerPolicy="origin" />',
+      '<iframe sandbox="" srcDoc={html} referrerPolicy="no-referrer" src={url} />',
+      '<iframe sandbox="" srcDoc={html} referrerPolicy="no-referrer" {...props} />',
+      `${good}<iframe sandbox="allow-scripts" srcDoc={html} referrerPolicy="no-referrer" />`,
+    ]) {
+      expect([code, previewProblems(code)]).not.toEqual([code, []]);
+    }
+  });
+});
+
 describe("R6", () => {
-  const page = readFileSync(join(frontend, "index.html"), "utf8");
+  const page =readFileSync(join(frontend, "index.html"), "utf8");
 
   test("index.html carries exactly the policy", () => {
     const policies = [...page.matchAll(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/g)];

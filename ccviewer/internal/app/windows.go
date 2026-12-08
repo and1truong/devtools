@@ -17,6 +17,8 @@ type Windows struct {
 	session *mygo.Session
 	// prompts asks the user before a link opens or a download is saved.
 	prompts prompter
+	// grants are the paths the pages may import from.
+	grants *pathGrants
 
 	mu   sync.Mutex
 	open []*mygo.Window // oldest first; may hold closed ones
@@ -29,7 +31,7 @@ type Windows struct {
 // the app, which SetPath does not move, so a run with its own data directory
 // would otherwise read and write that of the user's app.
 func NewWindows(isolateStorage bool) *Windows {
-	w := &Windows{prompts: newPrompter()}
+	w := &Windows{prompts: newPrompter(), grants: &pathGrants{}}
 	if isolateStorage {
 		w.session = mygo.NewEphemeralSession()
 	}
@@ -60,12 +62,18 @@ func (ws *Windows) Open(route string) error {
 	// Each window has its own gates: what it was asked is no other's business.
 	page.SetWindowOpenHandler(openHandler(w, ws.prompts, newGate()))
 	page.OnWillDownload(downloadHandler(w, ws.prompts, newGate()))
+	// What the user drops may be imported. Learned here, in Go, and not from
+	// the page; MyGo calls this before it tells the page.
+	w.OnFileDrop(ws.fileDropped)
 
 	ws.mu.Lock()
 	ws.open = append(ws.open, w)
 	ws.mu.Unlock()
 	return page.LoadURL(route)
 }
+
+// fileDropped records what was dropped on an app window.
+func (ws *Windows) fileDropped(e *mygo.FileDropEvent) { ws.grants.add(e.Paths) }
 
 // OpenMain opens the window the app starts with.
 func (ws *Windows) OpenMain() {

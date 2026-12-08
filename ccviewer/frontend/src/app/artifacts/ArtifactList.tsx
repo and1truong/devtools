@@ -1,7 +1,6 @@
 // The list of artifacts (spec 09 lines 59 to 63). The search and the selected
 // tags are those of the address; sort and layout are kept in localStorage.
 
-import { onFileDrop } from "mygo-runtime";
 import { useEffect, useRef, useState } from "react";
 import {
   filterArtifacts,
@@ -21,6 +20,7 @@ import { useApp, useScreenKeys } from "../context.ts";
 import { TopBar } from "../TopBar.tsx";
 import { ArtifactCard } from "./ArtifactCard.tsx";
 import { keepDrop, useArtifactData, useThumbnailURLs } from "./data.ts";
+import { useFileDrop } from "./DropZone.tsx";
 import { EditDrawer } from "./EditDrawer.tsx";
 import { TagRow } from "./TagRow.tsx";
 
@@ -54,47 +54,10 @@ function TrashLink({ count }: { count: number }) {
 // With no artifact at all. A file dropped here goes to the create form.
 function Empty({ trashCount }: { trashCount: number }) {
   const { router } = useApp();
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    // Every element entered is also left, so the drag is over the page while
-    // more were entered than left.
-    let depth = 0;
-    const files = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
-    const over = (next: number) => {
-      depth = Math.max(0, next);
-      setDragging(depth > 0);
-    };
-    const onDrag = (event: DragEvent) => {
-      if (!files(event)) return;
-      event.preventDefault();
-      if (event.type === "dragenter") over(depth + 1);
-    };
-    const onLeave = (event: DragEvent) => {
-      if (files(event)) over(depth - 1);
-    };
-    const onDrop = (event: DragEvent) => {
-      if (files(event)) event.preventDefault();
-      over(0);
-    };
-    document.addEventListener("dragenter", onDrag);
-    document.addEventListener("dragover", onDrag);
-    document.addEventListener("dragleave", onLeave);
-    document.addEventListener("drop", onDrop);
-    // The page's own events do not tell the paths.
-    const stop = onFileDrop(({ paths }) => {
-      if (paths.length === 0) return;
-      keepDrop(paths);
-      router.navigate(artifactNewPath());
-    });
-    return () => {
-      document.removeEventListener("dragenter", onDrag);
-      document.removeEventListener("dragover", onDrag);
-      document.removeEventListener("dragleave", onLeave);
-      document.removeEventListener("drop", onDrop);
-      stop();
-    };
-  }, [router]);
+  const dragging = useFileDrop((paths) => {
+    keepDrop(paths);
+    router.navigate(artifactNewPath());
+  });
 
   return (
     <>

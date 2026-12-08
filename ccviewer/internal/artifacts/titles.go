@@ -51,17 +51,7 @@ func cleanDerived(title string) string {
 // starts with content: what the content says, else the original name without
 // its extension, else "Untitled".
 func deriveTitle(kind string, content []byte, originName string) string {
-	content = head(content, maxEntryRead)
-	var found string
-	switch kind {
-	case KindHTML:
-		found = htmlTitle(head(content, maxHTMLTitleScan))
-	case KindMarkdown:
-		found = markdownTitle(content)
-	case KindTSX:
-		found = tsxTitle(content)
-	}
-	if title := cleanDerived(found); title != "" {
+	if title := contentTitle(kind, content); title != "" {
 		return title
 	}
 	name := trimKnownExt(originName)
@@ -73,6 +63,43 @@ func deriveTitle(kind string, content []byte, originName string) string {
 		return title
 	}
 	return untitled
+}
+
+// contentTitle is what an entry file of a kind, which starts with content, says
+// its title is, "" for nothing.
+func contentTitle(kind string, content []byte) string {
+	content = head(content, maxEntryRead)
+	var found string
+	switch kind {
+	case KindHTML:
+		found = htmlTitle(head(content, maxHTMLTitleScan))
+	case KindMarkdown:
+		found = markdownTitle(content)
+	case KindTSX:
+		found = tsxTitle(content)
+	}
+	return cleanDerived(found)
+}
+
+// File names that say nothing about a component.
+var genericFileNames = []string{"app", "main", "index"}
+
+// formTitle is the title the create form starts with (spec 09 line 73), which
+// may be none: the form then asks for one. Unlike deriveTitle, which must name
+// every artifact, it takes no file name for Markdown and has no "Untitled".
+func formTitle(kind, source string, files int, content []byte, originName string) string {
+	// A folder or zip that holds nothing but a component.
+	if kind == KindTSX && source != SourceFile && files == 1 {
+		return ""
+	}
+	if title := contentTitle(kind, content); title != "" || kind == KindMarkdown {
+		return title
+	}
+	name := cleanDerived(trimKnownExt(originName))
+	if kind == KindTSX && slices.Contains(genericFileNames, strings.ToLower(name)) {
+		return ""
+	}
+	return name
 }
 
 // A title element, or what a title element in it would not be one: a comment, a

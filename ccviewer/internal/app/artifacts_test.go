@@ -43,6 +43,10 @@ func TestArtifactsServiceImports(t *testing.T) {
 	if err := os.WriteFile(page, []byte("<title>Page</title>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	service.open = func(mygo.OpenDialogOptions) ([]string, error) { return []string{page}, nil }
+	if _, err := service.PickFiles(ctx, "file"); err != nil {
+		t.Fatal(err)
+	}
 	inspected, err := service.Inspect(ctx, []string{page})
 	if err != nil || inspected.Entry != "index.html" {
 		t.Fatalf("%+v, %v", inspected, err)

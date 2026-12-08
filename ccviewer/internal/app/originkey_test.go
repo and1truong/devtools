@@ -62,6 +62,7 @@ func TestOriginKeyInNoBindingResult(t *testing.T) {
 		}
 		results = append(results, result)
 	}
+	service.grants.add([]string{page}) // as if the user had picked it
 	add(info.Get())
 	add(info.ArtifactURL("notes"))
 	add(info.ArtifactURLs([]string{"notes", "other"}))

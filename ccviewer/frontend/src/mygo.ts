@@ -52,6 +52,10 @@ export interface ArtifactInspection {
   notes: string[];
   sources: ArtifactSourceFile[];
   sourcesOmitted: boolean;
+  title: string;
+  previewHTML: string;
+  mdPreview?: MDPreview;
+  tsxHead: string;
 }
 
 export interface ArtifactList {
@@ -556,13 +560,20 @@ export const Insights = {
  * Markdown artifact.
  */
 export const Artifacts = {
-  /** Create makes an artifact of a file, folder or zip and returns it. */
+  /**
+   * Create makes an artifact of a file, folder or zip and returns it. Its path
+   * must be one Inspect would take.
+   */
   create: bind<[ArtifactCreate], ArtifactCreated>("Artifacts.Create", (req: ArtifactCreate) => [req]),
   /** Delete removes an artifact in Trash and its files for good. */
   delete: bind<[string], void>("Artifacts.Delete", (id: string) => [id]),
   /** Get returns an artifact and its state: "ok", "trashed" or "not_found". */
   get: bind<[string], ArtifactView>("Artifacts.Get", (id: string) => [id]),
-  /** Inspect says what artifact the file, folder or zip at the one path would make. */
+  /**
+   * Inspect says what artifact the file, folder or zip at the one path would make.
+   * The path must be one PickFiles returned or one dropped on a window of the app,
+   * else "bad path".
+   */
   inspect: bind<[string[]], ArtifactInspection>("Artifacts.Inspect", (paths: string[]) => [paths]),
   /** List returns the artifacts in use, their tags and how many are in Trash. */
   list: bind<[], ArtifactList>("Artifacts.List", () => []),

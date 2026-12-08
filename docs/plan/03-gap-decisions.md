@@ -514,3 +514,42 @@ multipart parts are dropped. Fills and choices:
 - **Search in the address:** WebKit refuses more than 100 history writes in 10 s, so the
   router writes a `replace` at most every 150 ms; the screen follows every change at once.
 
+
+## G15. Create form (09 lines 71-83; added in S17)
+
+- **Title (`Inspect`):** the file name that stands in for a missing title is the name of what
+  was chosen (file, folder or zip) without its extension. Markdown has none (09 line 73 names
+  none): the form asks. "A folder or zip that contains only index.tsx" is read literally: when
+  it holds that one component and nothing else, the title is empty even if the file names
+  itself.
+- **Previews:** the HTML preview is a page of 1280 by 800 scaled to the pane, as on a card; it
+  cannot be clicked or scrolled, so that a drop on it reaches the app's page and nothing in it
+  can be followed.
+- **Path grants (G11 item 3):** a grant is the cleaned path together with where it led, every
+  symlink followed, when it was handed out. `Inspect` and `Create` answer "bad path" when it
+  leads elsewhere by then (a link turned, a file or a parent folder become a link). New content
+  at the same place is accepted, as editors save by renaming. A path that is gone is let
+  through, so that the answer is "<name> could not be read". Grants last as long as the process
+  and are not per window. The check is made before the import opens the path, not as it opens
+  it: whoever can swap a link in between can write the user's files.
+- **Wording not captured:** the hints of the idle drop zone; "Reading…" while a choice is
+  looked at; the error state's buttons to choose again are "Choose file" and "Choose folder";
+  "N file(s)" is a plural ("1 file", "2 files"), as in G14.
+- **Errors of `Create`** (09 line 83, without HTTP statuses): the size and count limits get
+  "Try a smaller or simpler upload."; a refusal the app words itself gets no second line; any
+  other error gets "The server could not store the upload. See the server log.". "Could not
+  reach the viewer" is dropped with the server (decision B). The selection is kept after every
+  error.
+- **Import warnings:** an import of a file that is not a script, such as `./data.json`, reads
+  "Not found in this folder or zip:" (the analyzer does not read such files). Syntax errors
+  have no warning.
+- **Cancel** while uploading cancels the call; leaving the page another way lets it finish.
+- **Bundle and R7** (user's choice, 2026-12-08): the form checks imports with
+  `tools/tsx-artifact/analyze.ts`, so sucrase is part of the app's bundle, and one of its files
+  holds `eval(` in a string: the method its react-hot-loader transform writes into classes. The
+  analyzer never turns that transform on. `ccviewer/frontend/build.ts` empties exactly that
+  string while it bundles `node_modules/sucrase/dist/esm/transformers/RootTransformer.js`; the
+  file on disk stays. The build fails unless that file is bundled once and holds that string
+  once (`build.test.ts`), so an update of sucrase, or the form dropping the analyzer, has to be
+  looked at. The R7 scan of the Makefile is as strict as before. Rejected: an exception in the
+  scan; a second analyzer in Go; no warnings.

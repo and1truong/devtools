@@ -19,11 +19,14 @@ type Artifacts struct {
 	open func(mygo.OpenDialogOptions) ([]string, error)
 	// show opens the window of an artifact.
 	show func(key artifactfs.OriginKey, id, title string) error
+	// grants are the paths that may be imported: those of PickFiles and of
+	// drops on the app's windows.
+	grants *pathGrants
 }
 
 // NewArtifacts returns the service.
 func NewArtifacts(deps *Holder, windows *Windows) *Artifacts {
-	return &Artifacts{deps: deps, open: mygo.Dialog.Open, show: windows.OpenArtifact}
+	return &Artifacts{deps: deps, open: mygo.Dialog.Open, show: windows.OpenArtifact, grants: windows.grants}
 }
 
 // OpenWindow shows an artifact, in use or in Trash, in a window of its own that
@@ -72,22 +75,32 @@ func (a *Artifacts) PickFiles(ctx context.Context, mode string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
+	a.grants.add(paths)
 	return append([]string{}, paths...), nil
 }
 
 // Inspect says what artifact the file, folder or zip at the one path would make.
+// The path must be one PickFiles returned or one dropped on a window of the app,
+// else "bad path".
 func (a *Artifacts) Inspect(ctx context.Context, paths []string) (artifacts.ArtifactInspection, error) {
 	d, err := a.deps.Get()
 	if err != nil {
 		return artifacts.ArtifactInspection{}, err
 	}
+	if paths, err = a.grants.check(paths); err != nil {
+		return artifacts.ArtifactInspection{}, err
+	}
 	return d.Artifacts.Inspect(ctx, paths)
 }
 
-// Create makes an artifact of a file, folder or zip and returns it.
+// Create makes an artifact of a file, folder or zip and returns it. Its path
+// must be one Inspect would take.
 func (a *Artifacts) Create(ctx context.Context, req artifacts.ArtifactCreate) (artifacts.ArtifactCreated, error) {
 	d, err := a.deps.Get()
 	if err != nil {
+		return artifacts.ArtifactCreated{}, err
+	}
+	if req.Paths, err = a.grants.check(req.Paths); err != nil {
 		return artifacts.ArtifactCreated{}, err
 	}
 	return d.Artifacts.Create(ctx, req)

@@ -168,7 +168,8 @@ export function EditDrawer({
   );
 }
 
-function TagField({
+/** The tags of the drawer, and of the create form. */
+export function TagField({
   tags,
   existing,
   onChange,

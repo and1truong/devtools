@@ -45,10 +45,11 @@ vendor:
 
 # The last step: the app's pages make no code out of strings
 # (docs/plan/04-security.md R7), also not through something bundled into them,
-# such as the TSX runtime, which does.
+# such as the TSX runtime, which does. The only step that bundles the app's
+# pages: `mygo build` runs it too (buildCommand in ccviewer/mygo.json).
 web:
 	rm -rf ccviewer/frontend/dist
-	bun build ccviewer/frontend/src/main.tsx --outdir ccviewer/frontend/dist --target browser --production
+	bun ccviewer/frontend/build.ts
 	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
 	@grep -qE 'new Function\(|(^|[^A-Za-z0-9_$$])eval\(' ccviewer/frontend/dist/*.js; status=$$?; \
 	if [ $$status -ne 1 ]; then \

@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"ccviewer/internal/redact"
 )
@@ -40,6 +41,8 @@ const (
 	maxSourcesBytes = 5 << 20
 	// maxTreeFiles is how many paths an inspection returns.
 	maxTreeFiles = 60
+	// tsxHeadLines is how many lines of a component an inspection returns.
+	tsxHeadLines = 18
 )
 
 // uploadFile is one file of what was chosen.
@@ -447,6 +450,53 @@ func checkNotBlank(ctx context.Context, u *upload) error {
 	return nil
 }
 
+// entryStart returns the first maxEntryRead bytes of the entry of u.
+func entryStart(ctx context.Context, u *upload, entry string) ([]byte, error) {
+	i := slices.IndexFunc(u.files, func(f uploadFile) bool { return f.path == entry })
+	r, err := u.files[i].open()
+	if err != nil {
+		return nil, readFailure(u, sourceError{err})
+	}
+	defer r.Close()
+	data, err := io.ReadAll(io.LimitReader(contextReader{ctx, r}, maxEntryRead))
+	if err != nil {
+		return nil, readFailure(u, err)
+	}
+	return data, nil
+}
+
+// previewText makes text of the start of a file for a page to show: no byte
+// order mark, no character cut in half at the read limit, and nothing a binding
+// cannot carry.
+func previewText(start []byte) string {
+	if len(start) == maxEntryRead {
+		// Back to where the last character begins, and drop it if the limit cut it.
+		i := len(start) - 1
+		for i > 0 && len(start)-i < utf8.UTFMax && !utf8.RuneStart(start[i]) {
+			i--
+		}
+		if !utf8.FullRune(start[i:]) {
+			start = start[:i]
+		}
+	}
+	return strings.ToValidUTF8(string(bytes.TrimPrefix(start, []byte("\ufeff"))), "�")
+}
+
+// firstLines returns the first n lines of text, without their line ends at the
+// end.
+func firstLines(text string, n int) string {
+	var b strings.Builder
+	for line := range strings.Lines(text) {
+		if n == 0 {
+			break
+		}
+		n--
+		b.WriteString(strings.TrimRight(line, "\r\n"))
+		b.WriteByte('\n')
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
 // Inspect checks the file, folder or zip at the one path and says what artifact
 // it would make, writing nothing. Content is only read where the answer needs
 // it, so Create can still refuse a damaged zip.
@@ -484,6 +534,20 @@ func (s *Service) Inspect(ctx context.Context, paths []string) (ArtifactInspecti
 	// it comes after all those shown.
 	if !slices.Contains(result.Files, entry) {
 		result.Files[len(result.Files)-1] = entry
+	}
+	start, err := entryStart(ctx, u, entry)
+	if err != nil {
+		return none, err
+	}
+	result.Title = formTitle(result.Kind, u.source, len(u.files), start, u.name)
+	switch result.Kind {
+	case KindHTML:
+		result.PreviewHTML = previewText(start)
+	case KindMarkdown:
+		preview := markdownPreview(start)
+		result.MDPreview = &preview
+	case KindTSX:
+		result.TSXHead = firstLines(previewText(start), tsxHeadLines)
 	}
 	if result.Kind == KindTSX {
 		sources, ok, err := s.sources(ctx, u)

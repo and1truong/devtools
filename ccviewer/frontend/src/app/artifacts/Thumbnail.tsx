@@ -7,28 +7,15 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { artifactFrameURL } from "../../lib/frames.ts";
-import type { Artifact } from "../../mygo.ts";
+import type { Artifact, MDPreview } from "../../mygo.ts";
 
 /** The size of the window an HTML page is shown in before it is scaled down. */
-const WIDTH = 1280;
-const HEIGHT = 800;
+export const PAGE_WIDTH = 1280;
+export const PAGE_HEIGHT = 800;
 
 export function Thumbnail({ artifact, url }: { artifact: Artifact; url: string | undefined }) {
   if (artifact.kind === "html") return <PageThumbnail url={url} />;
-  if (artifact.kind === "md") {
-    const { title = "", para = "", heads = [] } = artifact.mdPreview ?? {};
-    return (
-      <div className="thumb thumb-text" aria-hidden="true">
-        {title && <strong>{title}</strong>}
-        {para && <span className="thumb-para">{para}</span>}
-        {heads.slice(0, 3).map((head, i) => (
-          <span key={i} className="thumb-head">
-            {head}
-          </span>
-        ))}
-      </div>
-    );
-  }
+  if (artifact.kind === "md") return <MarkdownThumbnail preview={artifact.mdPreview} />;
   return (
     <div className="thumb thumb-tile" aria-hidden="true">
       <strong>React component</strong>
@@ -37,20 +24,40 @@ export function Thumbnail({ artifact, url }: { artifact: Artifact; url: string |
   );
 }
 
-function PageThumbnail({ url }: { url: string | undefined }) {
+export function MarkdownThumbnail({ preview }: { preview: MDPreview | undefined }) {
+  const { title = "", para = "", heads = [] } = preview ?? {};
+  return (
+    <div className="thumb thumb-text" aria-hidden="true">
+      {title && <strong>{title}</strong>}
+      {para && <span className="thumb-para">{para}</span>}
+      {heads.slice(0, 3).map((head, i) => (
+        <span key={i} className="thumb-head">
+          {head}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A box, and what a page of PAGE_WIDTH must be scaled by to fit its width. */
+export function usePageScale() {
   const box = useRef<HTMLDivElement>(null);
   // 0 until the box is measured: no page is shown at full size.
   const [scale, setScale] = useState(0);
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    const measure = () => setScale(element.clientWidth / WIDTH);
+    const measure = () => setScale(element.clientWidth / PAGE_WIDTH);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  return { box, scale };
+}
 
+function PageThumbnail({ url }: { url: string | undefined }) {
+  const { box, scale } = usePageScale();
   return (
     <div className="thumb thumb-page" ref={box} aria-hidden="true" inert>
       {url !== undefined && artifactFrameURL(url) !== null && scale > 0 && (
@@ -60,8 +67,8 @@ function PageThumbnail({ url }: { url: string | undefined }) {
           referrerPolicy="no-referrer"
           loading="lazy"
           tabIndex={-1}
-          width={WIDTH}
-          height={HEIGHT}
+          width={PAGE_WIDTH}
+          height={PAGE_HEIGHT}
           style={{ transform: `scale(${scale})` }}
           src={artifactFrameURL(url)!}
         />

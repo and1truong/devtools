@@ -143,6 +143,17 @@ type ArtifactInspection struct {
 	// for other kinds. SourcesOmitted marks scripts too large to send.
 	Sources        []ArtifactSourceFile `json:"sources"`
 	SourcesOmitted bool                 `json:"sourcesOmitted"`
+	// Title is what the create form starts with, "" when nothing says one.
+	Title string `json:"title"`
+	// PreviewHTML is the start of the entry of an HTML upload, 1 MiB at most,
+	// "" for other kinds. It is untrusted: the page shows it only in a frame
+	// that runs no script (docs/plan/04-security.md R4).
+	PreviewHTML string `json:"previewHTML"`
+	// MDPreview is there for Markdown only.
+	MDPreview *MDPreview `json:"mdPreview,omitempty"`
+	// TSXHead is the first lines of the entry of a TSX upload, "" for other
+	// kinds.
+	TSXHead string `json:"tsxHead"`
 }
 
 // ArtifactCreate asks for a new artifact. Paths holds the one file, folder or
