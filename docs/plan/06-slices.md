@@ -8,7 +8,7 @@ given below and whose message ends with:
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
-Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12, S13 → S14, S15 (S13b lands when the user approves `golang.org/x/text`; see S13b) →
+Order: S1 … S6 → **Review 1** (+ fixes) → **S6b** → S7 → **S7b (early isolation proof)** → **S7c** → S8 … S11 → **S11b** → S12, S13 → S14, S15 → **S13b** →
 **Review 2** → S16 … S21 → **Final review**. Reviews are described at the end of this file.
 No slice starts while a review finding is unfixed or while S7b is red.
 
@@ -379,15 +379,16 @@ the repo root unless shown with `cd ccviewer`.
 - Commit: `S13: artifact import from file, folder and zip`
 
 ### S13b — Import safety and Unicode follow-ups from S13
-- **Waiting for the user's approval** of `golang.org/x/text` as a direct import (it is
-  in `go.sum` already; no download). S14 and S15 run before it; nothing in them depends
-  on S13b (checked: S15's handler reads stored files and ids, not import or tag rules).
-  S13b must land before S17, which also edits `Inspect`. If the user says no, S13b uses
-  the fallback in G11 item 4 and needs no approval.
+- The user **approved** `golang.org/x/text` as a direct import (it was in `go.sum`
+  already; no download). It ran after S14 and S15; nothing in them depends on S13b
+  (checked: S15's handler reads stored files and ids, not import or tag rules). S13b must
+  land before S17, which also edits `Inspect`.
 - Goal: decisions G11 (`03-gap-decisions.md`) before the artifact UI slices.
 - Files: `internal/artifacts/{import,pathrules,zip,entry,slug,validate}.go` + tests,
   `internal/projects/*` (session tag normalization), `ccviewer/go.mod` (golang.org/x/text
-  moves from indirect to direct; no download, v0.43.0 is already in `go.sum`).
+  moves from indirect to direct; no download, v0.43.0 is already in `go.sum`),
+  `ccviewer/startup.go` + test (*added in S13b*: session tags recorded by an earlier build
+  are normalized at start, G11 item 4).
 - Accept: G11 items 1, 4 (Go side) and 5, each with tests:
   - folder and zip imports skip hidden and sensitive paths, skip (not refuse) symlinks and
     special files in folders, report the skips in `notes` (Inspect and Create alike);
@@ -592,8 +593,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 and S13b (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15, S13b)
-Starts when both S15 and S13b are committed (S16 may start meanwhile only if S13b is still
-waiting on the user; S13b then gets reviewed as part of Review 2 when it lands, before S17).
+Starts when both S15 and S13b are committed.
 Covers: S15's vendor serving (manifest-only names, content types, one-pass escaped wrapper, no `tsxvendor` import in the frontend, no `new Function`/`eval` in the built frontend) and the TSX runtime subtest; S11b (running-state call, clipping); S13b (skip rules, symlinks, Unicode, slugs); S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict

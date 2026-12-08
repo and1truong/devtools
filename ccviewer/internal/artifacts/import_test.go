@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -315,7 +316,6 @@ func TestImportFolder(t *testing.T) {
 		"Index.HTML":        "<p>home</p>",
 		"index.md":          "# md",
 		"assets/app.js":     "1",
-		".env.example":      "KEPT",
 		".DS_Store":         "junk",
 		"assets/.DS_Store":  "junk",
 		"__MACOSX/._x":      "junk",
@@ -327,34 +327,192 @@ func TestImportFolder(t *testing.T) {
 	got := f.create(dir)
 	a := got.Artifact
 	if a.Source != SourceFolder || a.Kind != KindHTML || a.Entry != "index.html" || a.OriginName != "My Site v1.2" ||
-		a.Title != "My Site v1.2" || a.ID != "my-site-v1-2" || a.Files != 4 || a.Size != 11+4+1+4 {
+		a.Title != "My Site v1.2" || a.ID != "my-site-v1-2" || a.Files != 3 || a.Size != 11+4+1 {
 		t.Errorf("%+v", a)
 	}
 	if !slices.Equal(got.Notes, []string{"Both index.html and index.md found, using index.html."}) {
 		t.Errorf("notes %q", got.Notes)
 	}
 	files := f.stored(a.ID)
-	if len(files) != 4 || files["index.html"] != "<p>home</p>" || files["assets/app.js"] != "1" || files[".env.example"] != "KEPT" {
+	if len(files) != 3 || files["index.html"] != "<p>home</p>" || files["assets/app.js"] != "1" {
 		t.Errorf("stored %q", files)
 	}
-	if top := f.names(filepath.Join(f.items, a.ID)); !slices.Equal(top, []string{".env.example", "assets", "index.html", "index.md"}) {
+	if top := f.names(filepath.Join(f.items, a.ID)); !slices.Equal(top, []string{"assets", "index.html", "index.md"}) {
 		t.Errorf("top %q", top)
 	}
+}
 
-	// One directory around everything goes away, once.
-	wrapped := f.create(f.folder("wrap", map[string]string{"dist/index.md": "# T", "dist/img/a.png": "p"}))
-	if files := f.stored(wrapped.Artifact.ID); len(files) != 2 || files["index.md"] != "# T" || files["img/a.png"] != "p" {
+// A chosen folder keeps its directories, also one around everything; the error
+// names the one to choose instead.
+func TestImportFolderKeepsItsDirectories(t *testing.T) {
+	f := newFixture(t)
+	kept := f.create(f.folder("keep", map[string]string{"index.html": "x", "dist/index.html": "y"}))
+	if files := f.stored(kept.Artifact.ID); len(files) != 2 || files["dist/index.html"] != "y" {
 		t.Errorf("stored %q", files)
 	}
+	clearItems(f)
+
+	missing := "No index.html, index.md, index.tsx or index.jsx found in this folder"
+	f.refused(f.folder("wrap", map[string]string{"dist/index.html": "x", "dist/img/a.png": "p", ".env": "X=invented"}),
+		missing+"\nFound dist/index.html. Choose the dist folder instead.")
+	// The name as it is, the entry that wins, at any depth.
+	f.refused(f.folder("deeper", map[string]string{"readme.txt": "x", "a/b/index.jsx": "1", "a/b/Index.MD": "2"}),
+		missing+"\nFound a/b/Index.MD. Choose the a/b folder instead.")
+	// Two places: none is the one.
+	f.refused(f.folder("two", map[string]string{"a/index.html": "x", "b/index.html": "x"}), missing)
+	// A zip has no such directory to choose.
+	f.refused(f.zipFile("z.zip", plain("a/index.html", "x"), plain("b.txt", "x")),
+		"No index.html, index.md, index.tsx or index.jsx found in this zip")
+}
+
+// Both Inspect and Create report the notes.
+func (f *fixture) bothNotes(path string, want ...string) ArtifactCreated {
+	f.t.Helper()
+	inspected, err := f.Inspect(ctx, []string{path})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	created := f.create(path)
+	if !slices.Equal(inspected.Notes, want) || !slices.Equal(created.Notes, want) {
+		f.t.Errorf("notes of Inspect %q, of Create %q, want %q", inspected.Notes, created.Notes, want)
+	}
+	if inspected.FileCount != created.Artifact.Files || inspected.Size != created.Artifact.Size {
+		f.t.Errorf("inspected %d files of %d bytes, made %d of %d", inspected.FileCount, inspected.Size,
+			created.Artifact.Files, created.Artifact.Size)
+	}
+	return created
+}
+
+// Hidden and sensitive files, with invented content.
+var private = map[string]string{
+	".env":                      "SECRET=invented",
+	".git/config":               "invented",
+	".git/objects/aa":           "invented",
+	"assets/.cache":             "invented",
+	"node_modules/pkg/index.js": "invented",
+	"sub/Node_Modules/x.js":     "invented",
+	"cert.PEM":                  "invented",
+	"keys/server.key":           "invented",
+	"keys/a.p12":                "invented",
+	"keys/b.pfx":                "invented",
+	"id_rsa":                    "invented",
+	"id_dsa.pub":                "invented",
+	"ID_ECDSA":                  "invented",
+	"deep/id_ed25519_work":      "invented",
+	".well-known/.hidden":       "invented",
+}
+
+// What is not private, though it comes close.
+var public = map[string]string{
+	"index.html":               "x",
+	".well-known/security.txt": "x",
+	"monkey.txt":               "x",
+	"keys.txt":                 "x",
+	"my_id_rsa":                "x",
+	"node_modules.md":          "x",
+	"docs/node_modules":        "x",
+	"backup.key/readme.txt":    "x",
+}
+
+// The private files above: each directory left out is one.
+const privateNote = "Skipped 14 hidden or sensitive files: .env, .git/, .well-known/.hidden, ID_ECDSA, assets/.cache, …"
+
+func TestImportSkipsHiddenAndSensitive(t *testing.T) {
+	all := maps.Clone(public)
+	maps.Copy(all, private)
+	var members []member
+	for _, p := range slices.Sorted(maps.Keys(all)) {
+		members = append(members, plain(p, all[p]))
+	}
+	for source, make := range map[string]func(*fixture) string{
+		"folder": func(f *fixture) string { return f.folder("site", all) },
+		"zip":    func(f *fixture) string { return f.zipFile("site.zip", members...) },
+	} {
+		t.Run(source, func(t *testing.T) {
+			f := newFixture(t)
+			p := make(f)
+			got := f.bothNotes(p, privateNote)
+			if files := f.stored(got.Artifact.ID); !maps.Equal(files, public) {
+				t.Errorf("stored %q", slices.Sorted(maps.Keys(files)))
+			}
+		})
+	}
+}
+
+func TestImportSkipNotes(t *testing.T) {
+	f := newFixture(t)
+	// Five paths are named whole; junk is dropped without a word.
+	f.bothNotes(f.folder("five", map[string]string{"index.html": "x", "index.md": "x", ".e": "", ".d": "", ".c": "",
+		".b": "", ".a\nb": "", ".DS_Store": "", "__MACOSX/.env": ""}),
+		"Both index.html and index.md found, using index.html.",
+		"Skipped 5 hidden or sensitive files: .ab, .b, .c, .d, .e")
+	// A zip loses the directory around what is left.
+	got := f.bothNotes(f.zipFile("w.zip", plain("proj/index.html", "x"), plain(".gitignore", "x")),
+		"Skipped 1 hidden or sensitive files: .gitignore")
+	if files := f.stored(got.Artifact.ID); len(files) != 1 || files["index.html"] != "x" {
+		t.Errorf("stored %q", files)
+	}
+}
+
+// What is left out counts towards no limit and is not read.
+func TestImportSkippedCountTowardsNothing(t *testing.T) {
+	f := newFixture(t)
+	f.limit = limits{bytes: 10, files: 3}
+	big := strings.Repeat("s", 100)
+	files := map[string]string{"index.html": "x", "a": "", "b": "", ".env": big, "x.pem": big}
+	for i := range 20 {
+		files["node_modules/"+strconv.Itoa(i)+"/index.js"] = big
+	}
+	dir := f.folder("site", files)
+	if os.Geteuid() != 0 {
+		// Opening either would fail.
+		for _, p := range []string{".env", "node_modules"} {
+			p = filepath.Join(dir, p)
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(p, 0o700) })
+		}
+	}
+	if got := f.bothNotes(dir, "Skipped 3 hidden or sensitive files: .env, node_modules/, x.pem"); got.Artifact.Files != 3 {
+		t.Errorf("%+v", got.Artifact)
+	}
+	// A zip keeps its bound on how many entries it lists, and on its own size.
+	f.limit.bytes = 1000
+	got := f.bothNotes(f.zipFile("t.zip", plain("index.html", "x"), plain("a", ""), plain("b", ""),
+		plain(".env", strings.Repeat("s", 5000)), member{name: "node_modules/x", content: "x",
+			change: func(h *zip.FileHeader) { h.CRC32++ }}),
+		"Skipped 2 hidden or sensitive files: .env, node_modules/")
+	if got.Artifact.Files != 3 || got.Artifact.Size != 1 {
+		t.Errorf("%+v", got.Artifact)
+	}
+}
+
+// A bad path or a link refuses a zip, also where nothing would be imported.
+func TestZipChecksWhatItSkips(t *testing.T) {
+	f := newFixture(t)
+	index := plain("index.html", "x")
+	f.refused(f.zipFile("t.zip", index, plain(".git/../../evil", "x")), "unsafe path in upload: .git/../../evil")
+	f.refused(f.zipFile("t.zip", index, member{name: "node_modules/.bin/x", content: "y", mode: fs.ModeSymlink | 0o777}),
+		"symlinks are not allowed: node_modules/.bin/x")
+	f.refused(f.zipFile("t.zip", plain(".env", "x")), "This zip is empty")
+	f.refused(f.folder("only", map[string]string{".env": "x"}), "This folder is empty")
+}
+
+func TestImportRefusesPrivateFile(t *testing.T) {
+	f := newFixture(t)
+	for _, name := range []string{".notes.md", ".env", "id_rsa.md", "ID_ED25519.html", "server.key", "cert.pem"} {
+		f.refused(f.file(name, "invented"), name+" looks like a hidden or sensitive file and was not imported")
+	}
+	// A zip is judged by what it holds.
+	f.create(f.zipFile(".site.zip", plain("index.html", "x")))
 }
 
 func TestImportRefusesFolder(t *testing.T) {
 	f := newFixture(t)
 	f.refused(f.folder("empty", nil), "This folder is empty")
 	f.refused(f.folder("junk", map[string]string{".DS_Store": "x"}), "This folder is empty")
-	f.refused(f.folder("none", map[string]string{"a.txt": "x", "sub/index.html": "x"}),
-		"No index.html, index.md, index.tsx or index.jsx found in this folder")
-	f.refused(f.folder("twice", map[string]string{"a/b/index.html": "x"}),
+	f.refused(f.folder("none", map[string]string{"a.txt": "x"}),
 		"No index.html, index.md, index.tsx or index.jsx found in this folder")
 	f.refused(f.folder("back", map[string]string{"index.html": "x", `a\b`: "x"}), `unsafe path in upload: a\b`)
 	f.refused(f.folder("ctrl", map[string]string{"index.html": "x", "a\\\nb": "x"}), `unsafe path in upload: a\b`)
@@ -366,14 +524,6 @@ func TestImportRefusesFolder(t *testing.T) {
 	f.refused(f.folder("endless", map[string]string{"index.html": "x", endless: "x"}),
 		"unsafe path in upload: "+shownPath(endless))
 
-	secret := f.file("secret", "SECRET")
-	for name, target := range map[string]string{"file": secret, "dir": filepath.Dir(secret), "dangling": "/nowhere", "inside": "index.html"} {
-		dir := f.folder(name, map[string]string{"index.html": "x"})
-		if err := os.Symlink(target, filepath.Join(dir, "link")); err != nil {
-			t.Fatal(err)
-		}
-		f.refused(dir, "symlinks are not allowed: link")
-	}
 	if os.Geteuid() != 0 {
 		locked := f.folder("locked", map[string]string{"index.html": "x", "sub/a": "x"})
 		sub := filepath.Join(locked, "sub")
@@ -389,6 +539,37 @@ func TestImportRefusesFolder(t *testing.T) {
 		}
 		f.refusedByCreate(unread, "The folder could not be read")
 	}
+}
+
+// A link inside a folder is left out, never followed.
+func TestImportSkipsLinks(t *testing.T) {
+	f := newFixture(t)
+	secret := f.file("secret", "SECRET")
+	dir := f.folder("links", map[string]string{"index.html": "x", ".env": "X=invented"})
+	for name, target := range map[string]string{"file": secret, "dir": filepath.Dir(secret), "dangling": "/nowhere",
+		"inside": ".env", "index.md": "index.html"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A hidden link is one of the hidden; junk says nothing.
+	for _, name := range []string{".link", ".DS_Store"} {
+		if err := os.Symlink(secret, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := f.bothNotes(dir, "Skipped 2 hidden or sensitive files: .env, .link", "Skipped 5 links or special files")
+	if files := f.stored(got.Artifact.ID); len(files) != 1 || files["index.html"] != "x" {
+		t.Errorf("stored %q", files)
+	}
+	clearItems(f)
+
+	// A link is no entry.
+	only := f.folder("only", map[string]string{"a.txt": "x"})
+	if err := os.Symlink(secret, filepath.Join(only, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	f.refused(only, "No index.html, index.md, index.tsx or index.jsx found in this folder")
 }
 
 func TestImportFolderLimits(t *testing.T) {
@@ -530,26 +711,26 @@ func TestImportVietnameseNames(t *testing.T) {
 					t.Errorf("%s: inspected %+q, %v", source, got.Files, err)
 				}
 			}
-			// The server's slug is ASCII (spec 09 line 17): the marks are
-			// lost, and each form differently. Only the id suffers.
-			want := map[string]string{"nfc": "b-o-c-o-t-i", "nfd": "ba-o-ca-o-e-ta-i"}[form]
-			if ids := f.names(f.items); !slices.Contains(ids, want) {
-				t.Errorf("ids %q, want %q", ids, want)
+			// The server's slug is ASCII: both forms lose their accents alike.
+			if ids := f.names(f.items); !slices.Contains(ids, "bao-cao-de-tai") {
+				t.Errorf("ids %q", ids)
 			}
 		})
 	}
 }
 
-// Both forms of one name are two paths, but one file to macOS.
+// Both forms of one name are two paths, but one file to macOS: Inspect says so
+// as Create does, whatever the file system.
 func TestImportBothFormsOfOneName(t *testing.T) {
 	f := newFixture(t)
-	probe := t.TempDir()
-	f.write(filepath.Join(probe, nfcName), "x")
-	if _, err := os.Lstat(filepath.Join(probe, nfdName)); err != nil {
-		t.Skip("this file system tells the forms apart")
-	}
 	p := f.zipFile("both.zip", plain("index.md", "x"), plain(nfdName, "1"), plain(nfcName, "2"))
-	f.refusedByCreate(p, "duplicate path in upload: "+nfcName)
+	f.refused(p, "duplicate path in upload: "+nfcName)
+	// Case and form together, and a file against a directory.
+	upper := "B\u00c1O"
+	f.refused(f.zipFile("case.zip", plain("index.md", "x"), plain("Ba\u0301o", "1"), plain(upper, "2")),
+		"duplicate path in upload: "+upper)
+	f.refused(f.zipFile("dir.zip", plain("index.md", "x"), plain("Ba\u0301o", "1"), plain("b\u00e1o/c", "2")),
+		"duplicate path in upload: b\u00e1o/c")
 }
 
 func TestImportNotUTF8Content(t *testing.T) {
@@ -606,6 +787,7 @@ func TestPathSettle(t *testing.T) {
 			files = append(files, uploadFile{path: p})
 		}
 		files, err := settle(files)
+		unwrap(files)
 		out := []string{}
 		for _, f := range files {
 			out = append(out, f.path)
@@ -626,7 +808,7 @@ func TestPathSettle(t *testing.T) {
 		}
 	}
 	for _, paths := range [][]string{
-		{"a", "a"}, {"a", "A"}, {"d/\u0110", "d/\u0111"},
+		{"a", "a"}, {"a", "A"}, {"d/\u0110", "d/\u0111"}, {"\u00e9", "E\u0301"},
 		{"a", "a/b"}, {"A", "a/b"}, {"a/b/c", "a/B"}, {"a.txt", "a/b", "a"},
 	} {
 		if _, err := run(paths...); err == nil || !strings.HasPrefix(err.Error(), "duplicate path in upload: ") {
@@ -833,8 +1015,8 @@ func TestZipHugeDirectory(t *testing.T) {
 
 func TestInspectResult(t *testing.T) {
 	f := newFixture(t)
-	files := map[string]string{"top/index.tsx": "import './b'", "top/index.jsx": "3", "top/b.TS": "export {}",
-		"top/c.js": "1", "top/d.jsx": "2", "top/data.json": "{}"}
+	files := map[string]string{"index.tsx": "import './b'", "index.jsx": "3", "b.TS": "export {}",
+		"c.js": "1", "d.jsx": "2", "data.json": "{}"}
 	got, err := f.Inspect(ctx, []string{f.folder("proj", files)})
 	if err != nil {
 		t.Fatal(err)

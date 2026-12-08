@@ -7,6 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"ccviewer/internal/redact"
 )
 
@@ -59,25 +61,32 @@ func cleanDescription(description string) (string, error) {
 	return description, nil
 }
 
-// normalizeTag lowercases a tag and keeps its letters and digits, with one
-// hyphen for each run of spaces and hyphens between them. These rules are
-// stricter than those of session tags, on purpose.
+// normalizeTag lowercases a tag and keeps its letters, their accents and its
+// digits, with one hyphen for each run of spaces and hyphens between them. The
+// result is NFC, so one tag typed in two ways is one. These rules are stricter
+// than those of session tags, on purpose.
 func normalizeTag(tag string) string {
 	var b strings.Builder
 	gap := false
-	for _, r := range strings.ToLower(tag) {
+	// A mark stays only after the character it belongs to.
+	kept := false
+	for _, r := range strings.ToLower(norm.NFC.String(tag)) {
 		switch {
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
 			if gap && b.Len() > 0 {
 				b.WriteByte('-')
 			}
-			gap = false
+			gap, kept = false, true
 			b.WriteRune(r)
-		case r == '-' || unicode.IsSpace(r):
-			gap = true
+		case kept && unicode.In(r, unicode.Mn, unicode.Mc):
+			b.WriteRune(r)
+		default:
+			gap = gap || r == '-' || unicode.IsSpace(r)
+			kept = false
 		}
 	}
-	return b.String()
+	// Lowercasing and what was removed can leave characters that compose.
+	return norm.NFC.String(b.String())
 }
 
 // cleanTags returns the tags as they are stored: normalized, without empty ones

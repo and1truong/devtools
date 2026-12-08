@@ -50,6 +50,49 @@ func TestNormalizeTags(t *testing.T) {
 	}
 }
 
+// Accents stay, and one tag written composed or decomposed is one. Spelled with
+// escapes so that no editor can change the form.
+func TestNormalizeTagsUnicode(t *testing.T) {
+	got, err := NormalizeTags([]string{"b\u00e1o", "Ba\u0301o", "B\u00c1O", "bao", "\u0110o\u0302\u0309i te\u0302n"})
+	want := []string{"bao", "b\u00e1o", "\u0111\u1ed5i-t\u00ean"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("NormalizeTags = %+q, %v, want %+q", got, err, want)
+	}
+	// The limit counts what is stored.
+	if _, err := NormalizeTags([]string{strings.Repeat("a\u0301", 40)}); err != nil {
+		t.Errorf("40 characters, decomposed: %v", err)
+	}
+}
+
+// Tags an earlier build recorded decomposed become the composed ones.
+func TestNormalizeStoredTags(t *testing.T) {
+	e := newEnv(t, listed("one", "two", "three")...)
+	const nfc, nfd = "b\u00e1o", "ba\u0301o"
+	for _, row := range [][2]string{{"one", nfd}, {"two", nfd}, {"two", nfc}, {"two", "wip"}, {"three", nfc},
+		{"trashed", "ca\u0301o"}} {
+		if _, err := e.db.Exec("INSERT INTO session_tags (session_id, tag) VALUES (?, ?)", row[0], row[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Twice: the second run finds nothing to do.
+	for range 2 {
+		if err := e.NormalizeStoredTags(ctx); err != nil {
+			t.Fatal(err)
+		}
+		e.wantTags(TagCount{nfc, 3}, TagCount{"wip", 1})
+		for id, want := range map[string][]string{"one": {nfc}, "two": {nfc, "wip"}, "trashed": {"c\u00e1o"}} {
+			if got := e.tagsOf(id); !slices.Equal(got, want) {
+				t.Errorf("tags of %s = %+q", id, got)
+			}
+		}
+	}
+	// A rename reaches it whichever way the name is written.
+	if got, err := e.RenameTag(ctx, nfd, "report"); err != nil || got.Name != "report" {
+		t.Fatalf("rename = %+v, %v", got, err)
+	}
+	e.wantTags(TagCount{"report", 3}, TagCount{"wip", 1})
+}
+
 // listed are sessions of a scan.
 func listed(ids ...string) []SessionRef {
 	refs := make([]SessionRef, len(ids))

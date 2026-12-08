@@ -85,6 +85,9 @@ func (s *Service) openZip(f *os.File, size int64, name string) (_ *upload, err e
 		return nil, ErrTooManyFiles
 	}
 	var files []uploadFile
+	var left skips
+	// A directory left out is one, however many files it holds.
+	skippedDirs := map[string]bool{}
 	for _, member := range z.File {
 		if strings.HasSuffix(member.Name, "/") {
 			continue // a directory
@@ -100,6 +103,15 @@ func (s *Service) openZip(f *os.File, size int64, name string) (_ *upload, err e
 			return nil, broken
 		}
 		if junkPath(member.Name) {
+			continue
+		}
+		if part := skippedPart(member.Name, false); part != "" {
+			if !skippedDirs[part] {
+				left.addHidden(part)
+			}
+			if strings.HasSuffix(part, "/") {
+				skippedDirs[part] = true
+			}
 			continue
 		}
 		if len(files) == s.limit.files {
@@ -127,5 +139,6 @@ func (s *Service) openZip(f *os.File, size int64, name string) (_ *upload, err e
 	if files, err = settle(files); err != nil {
 		return nil, err
 	}
-	return &upload{source: SourceZip, name: name, files: files, unreadable: broken, close: f.Close}, nil
+	unwrap(files)
+	return &upload{source: SourceZip, name: name, files: files, notes: left.notes(), unreadable: broken, close: f.Close}, nil
 }

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A named pipe is refused without being waited for.
+// A chosen named pipe is refused, one in a folder left out, neither waited for.
 func TestImportRefusesPipes(t *testing.T) {
 	f := newFixture(t)
 	pipe := filepath.Join(t.TempDir(), "pipe.html")
@@ -21,5 +21,8 @@ func TestImportRefusesPipes(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.refused(dir, "symlinks are not allowed: pipe")
+	got := f.bothNotes(dir, "Skipped 1 links or special files")
+	if files := f.stored(got.Artifact.ID); len(files) != 1 {
+		t.Errorf("stored %q", files)
+	}
 }

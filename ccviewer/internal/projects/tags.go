@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"ccviewer/internal/redact"
 	"ccviewer/internal/transcript"
 )
@@ -42,9 +44,12 @@ type TagName struct {
 	Name string `json:"name"`
 }
 
-// normalizeTag lowercases a tag and joins its words with dashes.
+// normalizeTag lowercases a tag and joins its words with dashes. The result is
+// NFC, so a tag with accents typed in two ways is one (G11).
 func normalizeTag(tag string) string {
-	return strings.Join(strings.Fields(strings.ToLower(tag)), "-")
+	tag = strings.Join(strings.Fields(strings.ToLower(norm.NFC.String(tag))), "-")
+	// Lowercasing can leave characters that compose.
+	return norm.NFC.String(tag)
 }
 
 // checkTagLength names the tag it refuses, which the user typed.
@@ -190,16 +195,48 @@ func (s *Service) RenameTag(ctx context.Context, name, newName string) (TagName,
 		if newName == name {
 			return nil
 		}
-		// A session that has both keeps one.
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO session_tags (session_id, tag)
-			SELECT session_id, ? FROM session_tags WHERE tag = ?`, newName, name); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM session_tags WHERE tag = ?", name)
-		return err
+		return moveTag(ctx, tx, name, newName)
 	})
 	if err != nil {
 		return none, err
 	}
 	return TagName{Name: newName}, nil
+}
+
+// moveTag gives the sessions that have the tag from the tag to instead. A
+// session that has both keeps one. The two must differ.
+func moveTag(ctx context.Context, tx *sql.Tx, from, to string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO session_tags (session_id, tag)
+		SELECT session_id, ? FROM session_tags WHERE tag = ?`, to, from); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM session_tags WHERE tag = ?", from)
+	return err
+}
+
+// NormalizeStoredTags rewrites the recorded tags that NormalizeTags would write
+// otherwise, as an earlier build kept decomposed (NFD) text. Left alone, one tag
+// would be listed twice and the older one could not be renamed. It changes
+// nothing when there are none, so it runs at every start.
+func (s *Service) NormalizeStoredTags(ctx context.Context) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		stale := map[string]string{} // as recorded → as it is written now
+		err := each(ctx, tx, func(rows *sql.Rows) error {
+			var tag string
+			err := rows.Scan(&tag)
+			if clean := normalizeTag(tag); clean != tag && clean != "" {
+				stale[tag] = clean
+			}
+			return err
+		}, "SELECT DISTINCT tag FROM session_tags")
+		if err != nil {
+			return err
+		}
+		for from, to := range stale {
+			if err := moveTag(ctx, tx, from, to); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

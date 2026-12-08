@@ -3,6 +3,9 @@ package artifacts
 import (
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"ccviewer/internal/artifactfs"
 )
@@ -21,10 +24,26 @@ const (
 // reserved reports the two ids that are pages of the app.
 func reserved(id string) bool { return id == "new" || id == "trash" }
 
-// artSlug is the server's slug of a name: ASCII letters, lowercased, and
-// digits; every run of anything else is one hyphen. Nothing is transliterated,
-// so "Phân tích" is "ph-n-t-ch". It may be "".
+// unaccent takes the marks off the letters of name and writes đ as d, as the
+// slug of the create form does (spec 09 line 15).
+func unaccent(name string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsMark(r):
+			return -1
+		case r == 'đ' || r == 'Đ':
+			return 'd'
+		}
+		return r
+	}, norm.NFD.String(name))
+}
+
+// artSlug is the server's slug of a name, without its accents: ASCII letters,
+// lowercased, and digits; every run of anything else is one hyphen. So "Phân
+// tích" is "phan-tich" (G11, where spec 09 line 17 drops accented letters). It
+// may be "".
 func artSlug(name string) string {
+	name = unaccent(name)
 	var slug []byte
 	gap := false
 	for i := 0; i < len(name) && len(slug) < maxSlugBytes; i++ {

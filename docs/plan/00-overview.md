@@ -26,7 +26,7 @@ Precedence when documents disagree: user instructions > `01-decisions.vi.md` >
 
 Pipeline (Sonnet high per slice, one commit each): S1-S6 → Opus (high) Review 1 → Sonnet
 fixes → S6b (S5/S6 follow-ups, one real smoke call) → S7 → S7b early real-webview isolation proof (pipeline stops if red) → S7c (security and
-insights follow-ups) → S8-S11 → S11b (session UI follow-ups) → S12, S13 → S14, S15 → S13b (import safety, Unicode; waits
-for the user's approval of golang.org/x/text, lands before S17) →
+insights follow-ups) → S8-S11 → S11b (session UI follow-ups) → S12, S13 → S14, S15 → S13b (import safety, Unicode;
+golang.org/x/text approved, lands before S17) →
 Opus Review 2 → Sonnet fixes → S16-S21 (full suite once) → Opus final review → Sonnet
 fixes, one commit per finding → full suite once more.

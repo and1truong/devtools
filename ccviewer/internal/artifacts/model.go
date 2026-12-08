@@ -135,9 +135,10 @@ type ArtifactInspection struct {
 	// Files are the first paths in order, 60 at most, the entry among them.
 	Files []string `json:"files"`
 	// FileCount and Size cover every file that would be stored.
-	FileCount int      `json:"fileCount"`
-	Size      int64    `json:"size"`
-	Notes     []string `json:"notes"`
+	FileCount int   `json:"fileCount"`
+	Size      int64 `json:"size"`
+	// Notes tell of the choice of the entry and of what is left out.
+	Notes []string `json:"notes"`
 	// Sources are the scripts of a TSX upload, for the import warnings, empty
 	// for other kinds. SourcesOmitted marks scripts too large to send.
 	Sources        []ArtifactSourceFile `json:"sources"`
@@ -155,8 +156,8 @@ type ArtifactCreate struct {
 	Tags        []string `json:"tags,omitempty"`
 }
 
-// ArtifactCreated is a new artifact and what its creator should know about the
-// choice of its entry.
+// ArtifactCreated is a new artifact and what its creator should know: how its
+// entry was chosen and what was left out.
 type ArtifactCreated struct {
 	Artifact Artifact `json:"artifact"`
 	Notes    []string `json:"notes"`

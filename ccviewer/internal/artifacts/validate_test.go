@@ -16,11 +16,15 @@ func TestArtSlug(t *testing.T) {
 		"Weekly Report":                     "weekly-report",
 		"  --Hello,   World!!--  ":          "hello-world",
 		"v1.2 (final)":                      "v1-2-final",
-		"Phân tích":                         "ph-n-t-ch",
+		"Phân tích":                         "phan-tich",
+		"Báo cáo tài chính":                 "bao-cao-tai-chinh",
+		"Ba\u0301o ca\u0301o":               "bao-cao",
+		"Đổi tên":                           "doi-ten",
+		"Straße":                            "stra-e", // a letter of its own, not an accented one
 		"日本語":                               "",
 		"":                                  "",
 		"---":                               "",
-		"\u212Aelvin":                       "elvin", // the Kelvin sign is not a K
+		"\u212Aelvin":                       "kelvin", // the Kelvin sign decomposes to K
 		strings.Repeat("a", 70):             strings.Repeat("a", 60),
 		strings.Repeat("a", 59) + " bcd":    strings.Repeat("a", 59),
 		strings.Repeat("ab ", 30):           strings.Repeat("ab-", 19) + "ab",
@@ -48,7 +52,7 @@ func TestSlugBase(t *testing.T) {
 		{"x-", "My Title", "", "my-title"},
 		{"../x", "My Title", "", "my-title"},
 		{strings.Repeat("a", 65), "My Title", "", "my-title"},
-		{"", "Phân tích", "a.html", "ph-n-t-ch"},
+		{"", "Phân tích", "a.html", "phan-tich"},
 		{"", "日本語", "Notes 2026.MD", "notes-2026"},
 		{"", "日本語", "報告.html", "artifact"},
 		{"", "", "", "artifact"},
@@ -146,6 +150,31 @@ func TestCleanTags(t *testing.T) {
 	}
 	if _, err := cleanTags([]string{strings.Repeat("é", 40)}); err != nil {
 		t.Errorf("40 characters: %v", err)
+	}
+}
+
+// Accents stay, and one tag written composed or decomposed is one. Spelled with
+// escapes so that no editor can change the form.
+func TestCleanTagsUnicode(t *testing.T) {
+	got, err := cleanTags([]string{
+		"b\u00e1o", "Ba\u0301o", "B\u00c1O", // báo
+		"\u0110o\u0302\u0309i te\u0302n",       // Đổi tên, decomposed
+		"q\u030c",                              // no composed form: the mark stays
+		"\u0939\u093f\u0928\u094d\u0926\u0940", // Hindi, whose vowels are marks
+		"\u0301x", "y!\u0301z", "-\u0302",      // marks with nothing to sit on
+	})
+	want := []string{"b\u00e1o", "q\u030c", "x", "yz", "\u0111\u1ed5i-t\u00ean", "\u0939\u093f\u0928\u094d\u0926\u0940"}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("cleanTags = %+q, %v, want %+q", got, err, want)
+	}
+	// Normalizing again changes nothing.
+	if again, err := cleanTags(got); err != nil || !slices.Equal(again, got) {
+		t.Errorf("again = %+q, %v", again, err)
+	}
+	// The limit counts what is stored.
+	if _, err := cleanTags([]string{strings.Repeat("a\u0301", 40)}); err != nil {
+		t.Errorf("40 characters, decomposed: %v", err)
 	}
 }
 

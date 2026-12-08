@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/app"
+	"ccviewer/internal/store"
 	"ccviewer/internal/testenv"
 	"ccviewer/internal/tsxvendor/tsxvendortest"
 )
@@ -186,6 +187,27 @@ func TestStartupKeepsOriginKey(t *testing.T) {
 	}
 	if hosts[0] != hosts[1] {
 		t.Errorf("the host changed across a restart: %v", hosts)
+	}
+}
+
+// Session tags an earlier build recorded decomposed (NFD) are composed at start.
+func TestStartupNormalizesStoredTags(t *testing.T) {
+	d := testenv.Isolate(t)
+	db, err := store.Open(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.DB().Exec("INSERT INTO session_tags (session_id, tag) VALUES ('s', ?)", "ba\u0301o")
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	deps, err := run(t, d, &fakeHost{}).Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tag string
+	if err := deps.Store.DB().QueryRow("SELECT tag FROM session_tags").Scan(&tag); err != nil || tag != "b\u00e1o" {
+		t.Errorf("tag = %+q, %v", tag, err)
 	}
 }
 

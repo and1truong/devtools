@@ -1,6 +1,7 @@
 package artifacts
 
 import (
+	"path"
 	"slices"
 	"strings"
 
@@ -37,6 +38,30 @@ func fileEntry(name string) (entry string, ok bool) {
 	return "", false
 }
 
+// subfolderHint is the second line of the error for a folder with no entry at its
+// root, when one directory below holds one, "" else.
+func subfolderHint(files []uploadFile) string {
+	sub, found, rank := "", "", len(entryNames)
+	for _, f := range files {
+		dir, name := path.Dir(f.path), path.Base(f.path)
+		i := slices.Index(entryNames, strings.ToLower(name))
+		if i < 0 || dir == "." {
+			continue
+		}
+		if sub != "" && dir != sub {
+			return ""
+		}
+		sub = dir
+		if i < rank {
+			found, rank = name, i
+		}
+	}
+	if sub == "" {
+		return ""
+	}
+	return "\nFound " + shownPath(sub+"/"+found) + ". Choose the " + shownPath(sub) + " folder instead."
+}
+
 // selectEntry finds the entry among the files at the root, whatever their case,
 // and gives it its lowercase name, the one the artifact records: so the file is
 // there under that name on every file system. notes tell of the other entries
@@ -60,7 +85,12 @@ func selectEntry(source string, files []uploadFile) (entry string, notes []strin
 	notes = []string{}
 	switch len(found) {
 	case 0:
-		return "", nil, redact.Safe("No index.html, index.md, index.tsx or index.jsx found in this " + source)
+		message := "No index.html, index.md, index.tsx or index.jsx found in this " + source
+		// A zip lost its wrapping directory already.
+		if source == SourceFolder {
+			message += subfolderHint(files)
+		}
+		return "", nil, redact.Safe(message)
 	case 1:
 	case 2:
 		notes = append(notes, "Both "+found[0]+" and "+found[1]+" found, using "+found[0]+".")

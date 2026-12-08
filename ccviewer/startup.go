@@ -127,6 +127,10 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 	}
 	list := sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir))
 	names := projects.New(db.DB(), list.ProjectRefs)
+	if err := names.NormalizeStoredTags(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database: %w", err)
+	}
 	return &app.Deps{
 		Config:   cfg,
 		Store:    db,

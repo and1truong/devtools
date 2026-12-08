@@ -378,12 +378,11 @@ multipart parts are dropped. Fills and choices:
   path". A symlink that *is* the chosen path is followed.
 - **Unreadable:** "<name> could not be read", or "The folder could not be read" (09 line 79);
   the cause goes to the log.
-- **Folder paths** are relative to the chosen folder: its own name is never part of them (the
-  browser added it, and the shared-directory step took it away). That step still applies, so a
-  folder holding only `dist/…` is imported as the content of `dist`.
-- **Symlinks and special files inside a folder** refuse it with "symlinks are not allowed:
-  <path>", as in a zip: following one would copy any file of the machine into an artifact whose
-  script can send it away (R10).
+- **Folder paths** are relative to the chosen folder: its own name is never part of them. The
+  shared-directory step applies to zips only *(revised, G11 item 5)*.
+- **Symlinks and special files inside a folder** are never followed: following one would copy
+  any file of the machine into an artifact whose script can send it away (R10). They are left
+  out and counted in a note *(revised, G11 item 5; zips still refuse them)*.
 - **Folder limits:** junk counts towards 2000 files and 200 MiB (09 line 31). The walk also
   ends at 10,000 directories ("too many files (limit 2000)") or 64 levels ("unsafe path in
   upload: …").
@@ -391,13 +390,14 @@ multipart parts are dropped. Fills and choices:
   2000)", so that a crafted list cannot exhaust memory before the entries are counted.
   Encrypted entries and names that are not UTF-8 are refused ("could not be read as a zip" /
   "unsafe path in upload: …"). The CRC-32 is checked also when the zip says 0.
-- **Same file to the file system:** paths that differ only in Unicode form (NFC/NFD) are one
-  file on macOS: "duplicate path in upload: <path>", found while writing, so by `Create` only.
+- **Same file to the file system:** paths that differ only in Unicode form (NFC/NFD) or case
+  are one file on macOS: "duplicate path in upload: <path>", by `Inspect` and `Create`
+  *(revised, G11 item 5; writing still refuses a name the file system finds taken)*.
 - **Entry file:** it is stored under its lowercase name (`Index.HTML` becomes `index.html`),
   the recorded `entry`, so that it is found on a case-sensitive file system too. Four entries:
   "Found A, B, C and D, using A."
-- **Names:** stored byte for byte, composed or decomposed. Server ids are ASCII (09 line 17)
-  and lose Vietnamese letters; the form's slug (09 line 15) does not.
+- **Names:** stored byte for byte, composed or decomposed. Server ids are ASCII (09 line 17);
+  accented letters keep their base letter *(revised, G11 item 4)*.
 - **Inspect** writes nothing. It reads content only for the blank-file check and the TSX
   sources, so a damaged zip entry may only be refused by `Create`. `files` holds the first 60
   paths, the entry always among them; `fileCount` and `size` cover all. `sources` are every
@@ -421,22 +421,28 @@ multipart parts are dropped. Fills and choices:
    sensitive files: <up to 5 paths>, …" (Inspect and Create), shown by the create form
    before upload. A single chosen file that is itself hidden or sensitive is refused: "<name>
    looks like a hidden or sensitive file and was not imported".
+   *(Filled in S13b.)* Names are matched without regard to case. A directory left out is not
+   walked; it counts as one in N and is named with a trailing "/" (a zip's entries under it
+   count the same way). The 5 paths shown are the first in byte order; ", …" follows only when
+   there are more. Junk stays silent and, in folders, still counts towards the limits. A zip is
+   judged by its entries, whatever its own name; its entry-count (2x), size and path checks and
+   the symlink refusal still cover what is left out. When everything is left out the error is
+   "This folder/zip is empty".
 2. Create-form data (S17): `Inspect` returns `title`, `previewHTML`, `mdPreview`, `tsxHead`.
 3. **Path grants** (S17): `Inspect`/`Create` take only paths the app handed out in this
    process (picker result or window drop event).
 4. **Unicode** (S13b, S16): Go uses `golang.org/x/text/unicode/norm` (already a MyGo
-   requirement in `go.sum`, now a direct import). Artifact tags and session tags are NFC
-   before every other rule, and combining marks are kept, so "báo" stays "báo" and its NFD
-   form is the same tag. The **server slug** transliterates like the form (NFD, marks
-   removed, đ→d) before keeping ASCII letters and digits (departure from 09 line 17 "not
+   requirement in `go.sum`, a direct import approved by the user). Artifact tags and session
+   tags are NFC before every other rule, and combining marks are kept, so "báo" stays "báo"
+   and its NFD form is the same tag. The **server slug** transliterates like the form (NFD,
+   marks removed, đ→d) before keeping ASCII letters and digits (departure from 09 line 17 "not
    transliterated"; the "ugly id" the spec warns about is avoided). Search in both lists is
    NFC, lowercase and accent-insensitive on both sides (S16).
-   **Fallback if the user does not approve the direct import:** Go keeps combining marks
-   (Unicode categories Mn/Mc) in artifact tags instead of dropping them, without NFC; the
-   frontend sends NFC (`String.prototype.normalize`) for every tag and title it submits;
-   server slugs transliterate through a small table in our code (Latin-1, Latin
-   Extended-A/B and Vietnamese precomposed letters → base letter, đ→d), and an NFD input
-   is folded by dropping Mn after the base letter. Tests are the same.
+   *(Filled in S13b.)* An artifact tag keeps a mark only after the letter, digit or mark it
+   belongs to. Session tags an earlier build recorded decomposed are rewritten at every start
+   (nothing to do after the first), merging with the composed tag. Artifact tags are not
+   rewritten: the earlier rule dropped combining marks, which cannot be recovered, and no
+   screen could create them. Project names are not normalized.
 5. **Folder import fixes** (S13b): symlinks and special files inside a chosen folder are
    skipped and reported ("Skipped N links or special files"), not refused (G10 revised;
    zips keep refusing symlink entries per 09 line 33). The shared-top-level removal applies
@@ -444,6 +450,9 @@ multipart parts are dropped. Fills and choices:
    whose entry sits only in one subfolder gets the secondary line "Found <sub>/index.html.
    Choose the <sub> folder instead." `Inspect` runs the NFC + case-insensitive duplicate
    check that `Create` runs.
+   *(Filled in S13b.)* The secondary line is the part of the error message after a line feed
+   (S17 shows it as such). It appears when exactly one directory, at any depth, holds an entry
+   file; the entry is named as it is on disk.
 
 
 ## G12. TSX runtime, analysis and vendor bundle (10 §6, §9-§11; added in S14)

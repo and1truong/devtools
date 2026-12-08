@@ -59,6 +59,8 @@ type upload struct {
 	name string
 	// files are sorted by path.
 	files []uploadFile
+	// notes tell what was left out.
+	notes []string
 	// unreadable is what to say when content cannot be read.
 	unreadable error
 	close      func() error
@@ -117,6 +119,10 @@ func (s *Service) openUpload(ctx context.Context, paths []string) (*upload, erro
 		return s.openFolder(ctx, chosen, name)
 	}
 	isZip := strings.EqualFold(filepath.Ext(chosen), ".zip")
+	// What a zip holds is looked at file by file.
+	if !isZip && skippedPart(filepath.Base(chosen), false) != "" {
+		return nil, redact.Safe(name + " looks like a hidden or sensitive file and was not imported")
+	}
 	// By the name on disk: name may have lost its end to the length limit.
 	entry, supported := fileEntry(filepath.Base(chosen))
 	if !isZip && !supported {
@@ -156,7 +162,8 @@ func (s *Service) openFolder(ctx context.Context, dir, name string) (_ *upload, 
 			root.Close()
 		}
 	}()
-	files, err := s.walk(ctx, root)
+	var left skips
+	files, err := s.walk(ctx, root, &left)
 	var source sourceError
 	if errors.As(err, &source) {
 		log.Printf("import: %v", source.err)
@@ -181,14 +188,16 @@ func (s *Service) openFolder(ctx context.Context, dir, name string) (_ *upload, 
 	if files, err = settle(files); err != nil {
 		return nil, err
 	}
-	return &upload{source: SourceFolder, name: name, files: files, unreadable: ErrFolderUnreadable, close: root.Close}, nil
+	return &upload{source: SourceFolder, name: name, files: files, notes: left.notes(),
+		unreadable: ErrFolderUnreadable, close: root.Close}, nil
 }
 
-// walk returns every file under root. A symlink or a special file refuses the
-// folder: following one could copy a file from anywhere on the machine into an
-// artifact, whose script can send it away. It stops as soon as there are too
-// many files.
-func (s *Service) walk(ctx context.Context, root *os.Root) ([]uploadFile, error) {
+// walk returns the files under root that can be imported and records the rest in
+// left. Symlinks and special files are left out, never followed: following one
+// could copy a file from anywhere on the machine into an artifact, whose script
+// can send it away. Hidden and sensitive paths are left out unopened. It stops as
+// soon as there are too many files.
+func (s *Service) walk(ctx context.Context, root *os.Root, left *skips) ([]uploadFile, error) {
 	var files []uploadFile
 	// Directories count apart, generously, so that a huge tree of empty ones
 	// ends too.
@@ -208,9 +217,18 @@ func (s *Service) walk(ctx context.Context, root *os.Root) ([]uploadFile, error)
 			for _, e := range entries {
 				name := path.Join(dir, e.Name())
 				info, err := root.Lstat(name)
-				switch {
-				case err != nil:
+				if err != nil {
 					return sourceError{err}
+				}
+				// Junk is dropped without a word, by settle.
+				junk := junkPath(name)
+				if !junk {
+					if part := skippedPart(name, info.IsDir()); part != "" {
+						left.addHidden(part)
+						continue
+					}
+				}
+				switch {
 				case info.IsDir():
 					if depth == maxWalkDepth {
 						return unsafePath(name)
@@ -222,7 +240,9 @@ func (s *Service) walk(ctx context.Context, root *os.Root) ([]uploadFile, error)
 						return err
 					}
 				case !info.Mode().IsRegular():
-					return symlinkPath(name)
+					if !junk {
+						left.links++
+					}
 				default:
 					if len(files) == s.limit.files {
 						return ErrTooManyFiles
@@ -454,7 +474,7 @@ func (s *Service) Inspect(ctx context.Context, paths []string) (ArtifactInspecti
 		Files:     []string{},
 		FileCount: len(u.files),
 		Size:      u.size(),
-		Notes:     notes,
+		Notes:     append(notes, u.notes...),
 		Sources:   []ArtifactSourceFile{},
 	}
 	for _, f := range u.files[:min(len(u.files), maxTreeFiles)] {
@@ -541,7 +561,7 @@ func (s *Service) Create(ctx context.Context, req ArtifactCreate) (ArtifactCreat
 	if err := s.publish(ctx, staged, req.Slug, &a); err != nil {
 		return none, err
 	}
-	return ArtifactCreated{Artifact: a, Notes: notes}, nil
+	return ArtifactCreated{Artifact: a, Notes: append(notes, u.notes...)}, nil
 }
 
 // publish gives the staged files an id, moves them to items/ and records the
