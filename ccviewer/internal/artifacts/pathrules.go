@@ -1,12 +1,15 @@
 package artifacts
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -89,22 +92,24 @@ func junkPath(p string) bool {
 	return false
 }
 
-// sensitiveNames are the files that hold keys, credentials or other secrets
-// (G11 item 1), as path.Match patterns of a lowercase name.
-var sensitiveNames = []string{
-	// Keys and key stores.
-	"*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
-	"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
-	// Credentials and settings that carry secrets.
-	"*.env", "credentials*.json", "client_secret*.json", "service-account*.json", "serviceaccountkey.json",
-	"secrets.yaml", "secrets.yml",
-	// State and data.
-	"*.tfstate", "*.tfstate.backup", "*.tfvars", "*.sqlite", "*.sqlite3", "*.sqlite-wal", "*.sqlite-journal",
-}
+// sensitive.json lists the files that hold keys, credentials or other secrets
+// (G11 item 1). The TSX tool reads the same file.
+//
+//go:embed sensitive.json
+var sensitiveJSON []byte
+
+// sensitiveNames are its path.Match patterns of a lowercase name.
+var sensitiveNames = sync.OnceValue(func() []string {
+	var list struct{ Names []string }
+	if err := json.Unmarshal(sensitiveJSON, &list); err != nil {
+		panic("sensitive.json: " + err.Error())
+	}
+	return list.Names
+})
 
 // sensitive reports the lowercase name of a file that sensitiveNames covers.
 func sensitive(name string) bool {
-	return slices.ContainsFunc(sensitiveNames, func(pattern string) bool {
+	return slices.ContainsFunc(sensitiveNames(), func(pattern string) bool {
 		// It fails on a malformed pattern only, and none of these is.
 		matched, _ := path.Match(pattern, name)
 		return matched

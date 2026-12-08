@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, truncateSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 
 import { limits, readInput } from "./input";
@@ -93,6 +93,11 @@ describe("a single file", () => {
     await expect(readInput(root, "a.tsx")).rejects.toThrow("is not a regular file");
   });
 
+  test.each(["id_rsa.tsx", ".hidden.tsx"])("%s is refused, as the app refuses it", async (name) => {
+    const root = put(folder(), { [name]: component });
+    await expect(readInput(root, name)).rejects.toThrow("looks like a hidden or sensitive file");
+  });
+
   test("what is not there", async () => {
     await expect(readInput(folder(), "gone.tsx")).rejects.toThrow("does not exist");
   });
@@ -121,19 +126,79 @@ describe("a folder", () => {
     symlinkSync("/", join(root, "app/lib/.venv"));
     const input = await readInput(root, "app");
     expect([...input.files.keys()].sort()).toEqual(["data.csv", "index.tsx", "lib/unused.tsx"]);
+    // Each is named, a folder as one; what macOS adds is not worth a word.
+    expect(input.skipped).toEqual([
+      ".env",
+      ".git/",
+      ".link",
+      "lib/.hidden",
+      "lib/.venv",
+      "lib/node_modules/",
+      "node_modules/",
+    ]);
     expect(input).toMatchObject({ mode: "folder", root: join(root, "app"), name: "app", entry: "index.tsx" });
     // Only what the entry reaches is analyzed, as in the page.
     expect(input.graph.problems).toEqual([]);
   });
 
-  test("what was left out is not there for the analysis either", async () => {
+  test("leaves out the sensitive files of the app's import, without opening them", async () => {
+    const left = [
+      "AuthKey.P8",
+      "cert.pem",
+      "deploy/PROD.ENV",
+      "deploy/secrets.yml",
+      "infra/terraform.tfstate.backup",
+      "keys/id_rsa",
+      "keys/serviceAccountKey.json",
+      "store.sqlite-wal",
+      "store.sqlite3",
+    ];
+    // Near-misses, and folders of such a name, which the app takes too.
+    const taken = ["env.ts", "index.tsx", "keys.txt", "my-secrets.yml", "old.env/readme.txt", "x.key/a.ts"];
     const root = put(folder(), {
-      "index.tsx": 'import "./.secret"\nimport "./node_modules/p/index.js"',
-      ".secret.ts": "",
-      "node_modules/p/index.js": "",
+      ...Object.fromEntries(taken.map((path) => [path, component])),
+      ...Object.fromEntries(left.map((path) => [path, "invented"])),
+      "Node_Modules/p/index.js": "x",
+      ".DS_Store": "x",
     });
-    const input = await readInput(root, ".");
-    expect(input.graph.problems.map((p) => p.kind)).toEqual(["unresolved", "unresolved"]);
+    for (const path of left) chmodSync(join(root, path), 0);
+    // Neither read nor counted towards a limit.
+    const input = await readInput(root, ".", { ...limits, files: taken.length });
+    expect([...input.files.keys()].sort()).toEqual(taken);
+    expect(input.skipped).toEqual(["Node_Modules/", ...left].sort());
+  });
+
+  test("a link or a special file of a sensitive name is refused, as any other", async () => {
+    const linked = put(folder(), { "index.tsx": component });
+    symlinkSync("index.tsx", join(linked, "a.pem"));
+    await expect(readInput(linked, ".")).rejects.toThrow("is a symlink");
+    const piped = put(folder(), { "index.tsx": component });
+    fifo(join(piped, "a.key"));
+    await expect(readInput(piped, ".")).rejects.toThrow("is not a regular file");
+  });
+
+  test.each<[string, string]>([
+    ["./id_rsa", "id_rsa.ts"],
+    ["./lib/ID_ED25519_work.js", "lib/ID_ED25519_work.js"],
+    // The next candidate is not taken in its place.
+    ["./id_dsa", "id_dsa.tsx"],
+    ["./.secret", ".secret.ts"],
+    ["./.cache/a", ".cache/a.ts"],
+    ["./node_modules/p/index.js", "node_modules/p/index.js"],
+  ])("an import of %s, which is left out, is refused", async (specifier, file) => {
+    const files = { [file]: "export default 1", "id_dsa.ts": "export default 2" };
+    const root = put(folder(), { "index.tsx": `import "${specifier}"\n${component}`, ...files });
+    const message = `an import leads to "${file}", a hidden or sensitive file`;
+    await expect(readInput(root, ".")).rejects.toThrow(message);
+    await expect(readInput(root, "index.tsx")).rejects.toThrow(message);
+  });
+
+  test("an import of what is not there is only unresolved, whatever its name", async () => {
+    const root = put(folder(), { "index.tsx": 'import "./.gone"\nimport "./id_rsa_gone"\nimport "./node_modules/p"' });
+    for (const name of [".", "index.tsx"]) {
+      const input = await readInput(root, name);
+      expect(input.graph.problems.map((p) => p.kind)).toEqual(["unresolved", "unresolved", "unresolved"]);
+    }
   });
 
   test.each(["index.jsx", "main.tsx", "lib/index.tsx"])("needs index.tsx, not %s", async (name) => {

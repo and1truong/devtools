@@ -23,12 +23,16 @@ function problemLines(label: string, graph: Graph): string[] {
 
 const text = (lines: readonly string[]) => lines.map((line) => `${line}\n`).join("");
 
+// Every file that was not copied, by name: the artifact does not have it.
+const skippedLines = (skipped: readonly string[]) => skipped.map((path) => `skipped (hidden or sensitive): ${printable(path)}`);
+
 /** The output of --check. */
-export function checkReport(graph: Graph): string {
+export function checkReport(graph: Graph, skipped: readonly string[]): string {
   const bare = printable(graph.bare.join(", ")) || "none";
   return text([
     `checked ${graph.files.length} file(s); bare imports: ${bare}`,
     ...(graph.problems.length ? problemLines("FAIL", graph) : ["ok: every import is available"]),
+    ...skippedLines(skipped),
   ]);
 }
 
@@ -38,7 +42,13 @@ export function warningReport(graph: Graph): string {
 }
 
 /** What was written. */
-export function buildReport(out: string, title: string, files: readonly Entry[], written: Written): string {
+export function buildReport(
+  out: string,
+  title: string,
+  files: readonly Entry[],
+  skipped: readonly string[],
+  written: Written,
+): string {
   const isVendor = (entry: Entry) => entry.name.startsWith("vendor/");
   const size = (entries: readonly Entry[]) => formatSize(entries.reduce((sum, e) => sum + e.data.length, 0));
   const own = files.filter((e) => !isVendor(e));
@@ -51,6 +61,7 @@ export function buildReport(out: string, title: string, files: readonly Entry[],
     `Vendor: ${vendor.length} files, ${size(vendor)} (vendor/)`,
     `Total: ${files.length} files, ${size(files)}`,
     ...(written.zip ? [`Zip: ${printable(written.zip.path)} (${formatSize(written.zip.size)})`] : []),
+    ...skippedLines(skipped),
     "",
     `Next: upload the folder ${printable(basename(out))}/ at /artifacts/new (or re-run with --zip)`,
   ]);

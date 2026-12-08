@@ -423,7 +423,8 @@ multipart parts are dropped. Fills and choices:
    `client_secret*.json`, `service-account*.json`, `secrets.yaml`, `*.tfstate`, `*.tfvars`,
    `*.sqlite` and, added at the final review (approved by the user, 2026-12-08),
    `*.tfstate.backup`, `*.sqlite3`, `*.sqlite-wal`, `*.sqlite-journal`, `secrets.yml`,
-   `serviceAccountKey.json`. The list is of names only, so it does not find every secret. Reason: an
+   `serviceAccountKey.json`. The list is of names only, so it does not find every secret. It is
+   `internal/artifacts/sensitive.json`, which the TSX tool reads too (G17). Reason: an
    artifact's script can read its own files and send them out (R10), so a project folder's
    `.env` or `.git` must not land there. Skipped files count towards neither limit. `notes` gets
    "Skipped N hidden or
@@ -614,17 +615,30 @@ multipart parts are dropped. Fills and choices:
   `--out=-x`); a repeated option takes the last value; `--zip=x` is a usage error.
 - **Input:** "5 MB" and "50 MB" are MiB. The extension of a file input must be lowercase, as
   the page compiles by it. A file over 16 levels is refused, not left out. Dot names,
-  `node_modules` and `__MACOSX` are left out by exact name before they are looked at, so a
-  symlink with such a name is ignored. In single-file mode a symlink or special file on the
-  way to an import is refused.
+  `node_modules` (in any case, see below) and `__MACOSX` are left out by name, without being
+  opened or followed, so a symlink with such a name is ignored. In single-file mode a symlink
+  or special file on the way to an import is refused.
 - **Paths:** as the server, duplicates also differ only in Unicode form (G10); a root
   `index.html` or `vendor`, file or folder, in any case, is refused.
 - **Output texts** not captured: "Artifact folder:", "Title:", "Vendor: N files, SIZE
   (vendor/)", "Total: N files, SIZE", "Zip: PATH (SIZE)", "bare imports: none". The final hint
   is the captured sentence, also after `--zip`. Warnings go to standard error.
-- **Sensitive files (open, for the user):** the folder mode copies what 10 §3.2 says, which is
-  more than the app imports (G11 item 1): keys, key stores, `*.env`, credential and state
-  files, `*.sqlite`, and `node_modules` spelled in another case. The upload leaves them out;
-  the output folder and the zip hold them. The tool does not copy `.well-known`, which the app
-  would keep. The README says so.
+- **Sensitive files** *(Final review; approved by the user, 2026-12-08; departure from 10 §3.2,
+  which copies the whole folder but dot names, `node_modules` and `__MACOSX`)*: the tool leaves
+  out the files the app's import leaves out (G11 item 1), in folder mode, so in the zip too.
+  **One list:** `ccviewer/internal/artifacts/sensitive.json`, which Go embeds (parsed at first
+  use) and `paths.ts` imports; its patterns are lowercase with no special character but `*`
+  (tested on both sides). As in the app, the names are of files only, case does not count, and
+  `node_modules` folders are left out in any case. Such a file is not opened and counts towards
+  no limit; a **link or special file** with such a name is still refused (10 §3), unlike a dot
+  name. The tool still does not copy `.well-known`, which the app keeps.
+  **Named:** the report and `--check` print "skipped (hidden or sensitive): <path>" for every one
+  (also dot names and `node_modules`; not `.DS_Store` and `__MACOSX`, which the app drops
+  silently too).
+  **Refused:** an import that leads to a file left out (by any of these rules), in either mode,
+  and a single input file that is one, as the app refuses it: exit status 2, also with
+  `--check`, nothing written. A later candidate of the import is not taken in its place.
+  Single-file mode reads only what is imported, so it leaves nothing else out.
+  An output written before this change may hold such files: the next build replaces the folder,
+  and the zip only with `--zip`.
 

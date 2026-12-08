@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { checkDuplicates, checkPath, checkReserved, pathProblem } from "./paths";
+import sensitive from "../../ccviewer/internal/artifacts/sensitive.json";
+import { checkDuplicates, checkPath, checkReserved, isLeftOut, isSensitiveName, pathProblem } from "./paths";
 
 const deep = (segments: number) => Array.from({ length: segments }, () => "a").join("/");
 
@@ -75,5 +76,65 @@ describe("reserved names", () => {
 
   test.each(["index.tsx", "lib/index.html", "lib/vendor/a.js", "vendors/a.js", "vendor.tsx"])("%j is free", (path) => {
     expect(() => checkReserved(path)).not.toThrow();
+  });
+});
+
+// The list of ccviewer/internal/artifacts/sensitive.json, which the app's Go code
+// matches with path.Match (TestSensitiveList there holds it to the same shape).
+describe("sensitive names", () => {
+  test("every pattern is lowercase, with no special character but *", () => {
+    expect(sensitive.names.length).toBeGreaterThanOrEqual(27);
+    for (const pattern of sensitive.names) {
+      expect(pattern).toBe(pattern.toLowerCase());
+      expect(pattern).not.toMatch(/^$|[?[\]\\/]/);
+    }
+  });
+
+  // One name for each pattern, made from it.
+  test.each(sensitive.names)("%s covers its names, in either case", (pattern) => {
+    const name = pattern.replace("*", "x");
+    expect(isSensitiveName(name)).toBe(true);
+    expect(isSensitiveName(name.toUpperCase())).toBe(true);
+    expect(isSensitiveName(`${name}.md`)).toBe(pattern.endsWith("*"));
+  });
+
+  test.each([
+    "serviceAccountKey.json",
+    "a.TFState.BACKUP",
+    "id_rsa.pub",
+    ".env",
+    "line\nbreak.pem",
+    // As strings.ToLower of Go has it.
+    "\u0130D_RSA",
+  ])("%j is one", (name) => {
+    expect(isSensitiveName(name)).toBe(true);
+  });
+
+  test.each([
+    "apem",
+    "a.pemx",
+    "tfstate.backup",
+    "a.tfstate-backup",
+    "a.sqlite_wal",
+    "sqlite3",
+    "my-secrets.yml",
+    "secrets.ym",
+    "myServiceAccountKey.json",
+    "serviceAccountKey-2.json",
+    "my_id_rsa",
+    "env.ts",
+    "credentials.md",
+  ])("%j is not", (name) => {
+    expect(isSensitiveName(name)).toBe(false);
+  });
+
+  test("a file is left out by its own name or that of a folder it is in", () => {
+    for (const path of [".a.ts", ".git/a.ts", "a/Node_Modules/b.js", "__MACOSX/a.ts", "a/id_rsa.ts"]) {
+      expect(isLeftOut(path)).toBe(true);
+    }
+    // A name of the list says nothing about a folder.
+    for (const path of ["index.tsx", "a.key/b.ts", "node_modules", "lib/node_modules.ts"]) {
+      expect(isLeftOut(path)).toBe(false);
+    }
   });
 });

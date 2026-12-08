@@ -91,16 +91,32 @@ compiled code.
 
 - **A file** (`.tsx`, `.jsx` or `.ts`): that file and what it imports with a relative path,
   recursively. An import that leaves the file's folder is reported and not read.
-- **A folder** with `index.tsx`: the whole folder except names starting with `.`,
-  `node_modules` and `__MACOSX`.
+- **A folder** with `index.tsx`: the whole folder except what follows.
 
-> **Look at the folder before packaging it.** Everything else is copied, secrets included
-> (`*.pem`, `*.key`, `*.env`, `credentials*.json`, ...), into the output folder and the zip.
-> The app leaves such files out when you upload; they are still in what the tool wrote, which
-> is what you might pass on.
+Left out, never opened, whatever the mode (an artifact's script can read its own files and
+send them away):
 
-Limits: 5 MB a file, 50 MB in all, 1984 files, 16 folder levels. Symlinks and special files
-are refused. A root `index.html` or `vendor` is refused: the tool writes those.
+- names starting with `.` (also `.well-known`, which the app would keep), `node_modules`
+  folders in any case, and `__MACOSX`;
+- files whose name says they hold keys, credentials or other secrets, such as `*.pem`, `*.key`,
+  `*.env`, `id_rsa*`, `credentials*.json` or `*.sqlite`. The whole list is
+  [`ccviewer/internal/artifacts/sensitive.json`](../../ccviewer/internal/artifacts/sensitive.json),
+  the same file the app's import uses. Case does not count; a folder of such a name is not
+  left out.
+
+The report and `--check` name each of them (`skipped (hidden or sensitive): <path>`; a folder
+left out whole ends in `/`; `.DS_Store` and `__MACOSX` are not mentioned). If an import leads to
+one, or the file you give is one, the tool fails with exit status 2 and writes nothing, also
+with `--check`. A file the component only `fetch`es is not an import: look at the `skipped`
+lines.
+
+> **Look at the folder before packaging it.** The list goes by names only: a secret in a file
+> of another name is copied into the output folder and the zip.
+
+Limits: 5 MB a file, 50 MB in all, 1984 files, 16 folder levels, not counting what is left
+out. Symlinks and special files are refused, also one with a name of the secrets list; a link
+named like a hidden file or `node_modules` is left out and not followed. A root `index.html` or
+`vendor` is refused: the tool writes those.
 
 ## What the tool will overwrite
 

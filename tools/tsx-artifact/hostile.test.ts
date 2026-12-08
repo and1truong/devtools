@@ -43,6 +43,7 @@ beforeAll(() => {
           "@x/*": ["../*"],
           sucrase: ["./hijack.ts"],
           "./args": ["./hijack.ts"],
+          "../../ccviewer/internal/artifacts/sensitive.json": ["./hijack.ts"],
           "sucrase/dist/esm/parser/index.js": ["./hijack.ts"],
         },
       },

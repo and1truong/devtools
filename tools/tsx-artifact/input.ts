@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import { walk, type Graph } from "./analyze";
 import { errorCode, reason, Refusal } from "./errors";
-import { checkDuplicates, checkPath, checkReserved } from "./paths";
+import { checkDuplicates, checkPath, checkReserved, isLeftOut, isLeftOutFolder, isSensitiveName } from "./paths";
 
 export interface Limits {
   /** Bytes of one source file. */
@@ -31,6 +31,8 @@ export interface Input {
   files: Map<string, Uint8Array>;
   /** What the analysis found, from the entry on. */
   graph: Graph;
+  /** The hidden and sensitive files not copied; a folder left out whole ends in "/". */
+  skipped: string[];
 }
 
 // As the page reads a file with fetch: UTF-8, without a byte order mark.
@@ -110,6 +112,19 @@ function inside(root: string, path: string): Stats | undefined {
   return stat;
 }
 
+// An import must not lead to a file that is not copied: the artifact would be
+// broken, or would take another file in its place. Only whether it is there is
+// looked at.
+function refuseLeftOut(root: string, path: string): void {
+  if (!isLeftOut(path)) return;
+  const stat = lstat(join(root, path));
+  if (stat && !stat.isDirectory()) {
+    throw new Refusal(
+      `an import leads to "${path}", a hidden or sensitive file, which is never packaged: rename it, or remove the import`,
+    );
+  }
+}
+
 // Single-file mode (section 3.1): the file and what it imports with a relative
 // path, which is exactly what walk() reads. walk() never asks for a file outside
 // the folder of the entry.
@@ -117,19 +132,24 @@ async function readFile(path: string, limit: Limits): Promise<Input> {
   const root = dirname(path);
   const entry = basename(path);
   if (!/\.(tsx|jsx|ts)$/.test(entry)) throw new Refusal(`"${path}" is not a .tsx, .jsx or .ts file`);
+  // As the app refuses such a file chosen on its own.
+  if (isLeftOut(entry)) throw new Refusal(`"${path}" looks like a hidden or sensitive file, which is never packaged`);
   const { files, add } = collector(limit);
   const graph = await walk(entry, (wanted) => {
+    refuseLeftOut(root, wanted);
     if (!inside(root, wanted)?.isFile()) return undefined;
     return decode(add(wanted, join(root, wanted)));
   });
   if (!files.has(entry)) throw new Refusal(`cannot read "${path}"`);
-  return { mode: "file", root, name: entry, entry, files, graph };
+  // Nothing is looked at but what is imported, so nothing else is left out.
+  return { mode: "file", root, name: entry, entry, files, graph, skipped: [] };
 }
 
 // Folder mode (section 3.2): the whole folder but what starts with ".",
-// node_modules and __MACOSX.
+// node_modules and __MACOSX; and, as the app's import, the sensitive files (G17).
 async function readFolder(root: string, limit: Limits): Promise<Input> {
   const { files, add } = collector(limit);
+  const skipped: string[] = [];
   const visit = (folder: string) => {
     let names: string[];
     try {
@@ -138,14 +158,21 @@ async function readFolder(root: string, limit: Limits): Promise<Input> {
       throw new Refusal(`cannot read "${join(root, folder)}": ${reason(error)}`);
     }
     for (const name of names) {
-      // Left out by name, so never looked at.
-      if (name.startsWith(".")) continue;
+      // What macOS adds by itself, which the app too drops without a word.
+      if (name === ".DS_Store") continue;
       const path = folder ? `${folder}/${name}` : name;
       const full = join(root, path);
       const stat = lstat(full);
+      // A hidden name is left out whatever it is: a link is not followed.
+      if (name.startsWith(".")) {
+        skipped.push(stat?.isDirectory() ? `${path}/` : path);
+        continue;
+      }
       if (!stat) throw new Refusal(`"${full}" went away while it was read`);
-      const skipped = name === "node_modules" || name === "__MACOSX";
-      if (skipped && (stat.isDirectory() || stat.isSymbolicLink())) continue;
+      if (isLeftOutFolder(name) && (stat.isDirectory() || stat.isSymbolicLink())) {
+        if (name !== "__MACOSX") skipped.push(stat.isDirectory() ? `${path}/` : path);
+        continue;
+      }
       if (stat.isSymbolicLink()) throw new Refusal(`"${full}" is a symlink`);
       if (stat.isDirectory()) {
         // Also the bound of the walk: 16 levels.
@@ -153,7 +180,9 @@ async function readFolder(root: string, limit: Limits): Promise<Input> {
         checkReserved(path);
         visit(path);
       } else if (stat.isFile()) {
-        add(path, full);
+        // By its name alone: it is not opened, and counts towards no limit.
+        if (isSensitiveName(name)) skipped.push(path);
+        else add(path, full);
       } else {
         throw new Refusal(`"${full}" is not a regular file`);
       }
@@ -163,10 +192,11 @@ async function readFolder(root: string, limit: Limits): Promise<Input> {
   const entry = "index.tsx";
   if (!files.has(entry)) throw new Refusal(`"${root}" has no index.tsx`);
   const graph = await walk(entry, (wanted) => {
+    refuseLeftOut(root, wanted);
     const data = files.get(wanted);
     return data && decode(data);
   });
-  return { mode: "folder", root, name: basename(root), entry, files, graph };
+  return { mode: "folder", root, name: basename(root), entry, files, graph, skipped: skipped.sort() };
 }
 
 /** Reads the file or folder at path, which is relative to cwd. */

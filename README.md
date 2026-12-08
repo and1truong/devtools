@@ -149,7 +149,7 @@ can check on the release build is in `docs/manual-checklist.md` (in Vietnamese).
   has to `fetch` the file and offer a `blob:` link (R11).
 - **The import skip list is by name only.** Hidden files, `node_modules` and files named like
   keys or credentials are left out of a folder or zip, but a secret under another name is
-  imported (`docs/plan/03-gap-decisions.md` G11). The TSX tool's folder mode copies more than
-  the app imports: look at the folder before packaging it.
+  imported (`docs/plan/03-gap-decisions.md` G11). The TSX tool leaves out the same files
+  (G17), so the same holds for what it writes: look at the folder before packaging it.
 - **Windows and Linux are untested.** The app has only been run on macOS (Apple silicon).
 - Not built: budget, prompt library, tracker and Jira.

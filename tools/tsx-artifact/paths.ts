@@ -3,6 +3,8 @@
 // ccviewer/internal/artifacts/pathrules.go), so that what the tool writes can be
 // uploaded. Paths are relative and use "/".
 
+// The list of the app's import, not a copy of it.
+import sensitive from "../../ccviewer/internal/artifacts/sensitive.json";
 import { Refusal } from "./errors";
 
 export const maxPathBytes = 240;
@@ -66,4 +68,30 @@ export function checkReserved(path: string): void {
   if (lower.split("/", 1)[0] === "vendor") {
     throw new Refusal(`"${path}" is reserved: the tool writes the vendor folder itself`);
   }
+}
+
+// path.Match of Go, as far as the list uses it: "*" and plain characters.
+const sensitivePatterns = sensitive.names.map(
+  (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`),
+);
+
+// strings.ToLower of Go, which unlike JavaScript turns "\u0130" into a plain "i".
+const lower = (name: string) => name.replaceAll("\u0130", "i").toLowerCase();
+
+/** Whether a file of that name holds keys, credentials or other secrets, by the list. */
+export function isSensitiveName(name: string): boolean {
+  const asMatched = lower(name);
+  return sensitivePatterns.some((pattern) => pattern.test(asMatched));
+}
+
+/** Whether a folder of that name is left out of an artifact, whole. */
+export function isLeftOutFolder(name: string): boolean {
+  return name.startsWith(".") || lower(name) === "node_modules" || name === "__MACOSX";
+}
+
+/** Whether the file at path is left out of an artifact: hidden or sensitive. */
+export function isLeftOut(path: string): boolean {
+  const segments = path.split("/");
+  const name = segments.pop()!;
+  return segments.some(isLeftOutFolder) || name.startsWith(".") || isSensitiveName(name);
 }

@@ -1,0 +1,12 @@
+{
+  "about": "Names of files that hold keys, credentials or other secrets (docs/plan/03-gap-decisions.md G11 item 1). One list for two readers: the app's import (pathrules.go) and the TSX tool (tools/tsx-artifact/paths.ts). A pattern is matched against the lowercase name of a file, never of a folder. Write it in lowercase; \"*\" stands for any characters, and no other character is special.",
+  "names": [
+    "*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
+    "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+
+    "*.env", "credentials*.json", "client_secret*.json", "service-account*.json", "serviceaccountkey.json",
+    "secrets.yaml", "secrets.yml",
+
+    "*.tfstate", "*.tfstate.backup", "*.tfvars", "*.sqlite", "*.sqlite3", "*.sqlite-wal", "*.sqlite-journal"
+  ]
+}

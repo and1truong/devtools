@@ -496,6 +496,20 @@ func TestSensitiveNames(t *testing.T) {
 	}
 }
 
+// The data file is read by Go and by the TSX tool (tools/tsx-artifact/paths.ts):
+// only what both match alike may be in it, and an empty list would pass all.
+func TestSensitiveList(t *testing.T) {
+	names := sensitiveNames()
+	if len(names) < 27 {
+		t.Fatalf("%d patterns", len(names))
+	}
+	for _, pattern := range names {
+		if pattern == "" || pattern != strings.ToLower(pattern) || strings.ContainsAny(pattern, "?[]\\/") {
+			t.Errorf("pattern %q: want lowercase with no special character but *", pattern)
+		}
+	}
+}
+
 // The added names are left out of a folder and a zip alike, and reported.
 func TestImportSkipsSecretFiles(t *testing.T) {
 	left := []string{"AuthKey.p8", "app.jks", "app.keystore", "client_secret_1.json", "credentials.json",

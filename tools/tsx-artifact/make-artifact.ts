@@ -31,7 +31,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<n
     }
     const input = await readInput(env.cwd, command.input);
     if (command.check) {
-      env.stdout(checkReport(input.graph));
+      env.stdout(checkReport(input.graph, input.skipped));
       return input.graph.problems.length ? 1 : 0;
     }
 
@@ -44,7 +44,7 @@ export async function main(argv: readonly string[], env: Environment): Promise<n
     const written = writeOutput({ input, files, out, zip: command.zip });
     env.stderr(warningReport(input.graph));
     for (const warning of written.warnings) env.stderr(`WARNING ${printable(warning)}\n`);
-    env.stdout(buildReport(out, title, files, written));
+    env.stdout(buildReport(out, title, files, input.skipped, written));
     return 0;
   } catch (error) {
     // 1 is what --check says about the sources; every failure is 2.

@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { help } from "./args";
 import { formatSize } from "./report";
-import { folder, put, removeFolders, run, tree } from "./testing";
+import { folder, put, readZip, removeFolders, run, tree } from "./testing";
 
 afterAll(removeFolders);
 
@@ -89,6 +89,64 @@ describe("--check", () => {
     const result = await run(root, ["a.tsx", "--check"]);
     expect(result.stdout).not.toMatch(/[\u001b\u202e]/);
     expect(result.stdout).toContain("x?[2J?");
+  });
+});
+
+describe("hidden and sensitive files", () => {
+  const source = {
+    "app/index.tsx": good,
+    "app/data.csv": "a,b",
+    "app/.env": "A=invented",
+    "app/.git/config": "invented",
+    "app/node_modules/p/index.js": "invented",
+    "app/server.key": "invented",
+    "app/keys/serviceAccountKey.json": "invented",
+  };
+  const lines = [".env", ".git/", "keys/serviceAccountKey.json", "node_modules/", "server.key"].map(
+    (path) => `skipped (hidden or sensitive): ${path}`,
+  );
+  const skippedLines = (stdout: string) => stdout.split("\n").filter((line) => line.startsWith("skipped"));
+
+  test("are in neither the folder nor the zip, and each is named", async () => {
+    const root = put(folder(), source);
+    const result = await run(root, ["app", "--out", "out", "--zip"]);
+    expect(result.code).toBe(0);
+    expect(skippedLines(result.stdout)).toEqual(lines);
+    // The hint stays last.
+    expect(result.stdout).toEndWith("at /artifacts/new (or re-run with --zip)\n");
+    const written = Object.keys(tree(join(root, "out"))).filter((path) => !path.startsWith("vendor"));
+    expect(written).toEqual(["data.csv", "index.html", "index.tsx"]);
+    const zipped = readZip(readFileSync(join(root, "out.zip"))).map((e) => e.name);
+    expect(zipped.filter((name) => !name.startsWith("vendor/"))).toEqual(["index.html", "data.csv", "index.tsx"]);
+  });
+
+  test("--check names them too", async () => {
+    const root = put(folder(), source);
+    const result = await run(root, ["app", "--check"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout.split("\n").slice(1)).toEqual(["ok: every import is available", ...lines, ""]);
+  });
+
+  test("a name from a file is printed without control characters", async () => {
+    const root = put(folder(), { "app/index.tsx": good, "app/.a\u001b[2J": "x" });
+    expect((await run(root, ["app", "--check"])).stdout).toContain("skipped (hidden or sensitive): .a?[2J\n");
+  });
+
+  test.each([
+    ["a folder", { "app/index.tsx": 'import "./id_rsa"', "app/id_rsa.ts": "" }, "app", "id_rsa.ts"],
+    ["a single file", { "a.tsx": 'import "./lib"', "lib/index.tsx": 'import "../.k"', ".k.js": "" }, "a.tsx", ".k.js"],
+    ["the file itself", { "id_ed25519.tsx": good }, "id_ed25519.tsx", "id_ed25519.tsx"],
+  ])("an import of one fails a build and a check: %s", async (_, files, input, named) => {
+    const root = put(folder(), files);
+    const before = tree(root);
+    for (const argv of [[input, "--zip", "--out", "out"], [input, "--check"]]) {
+      const result = await run(root, argv);
+      expect(result.code).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(named);
+      expect(result.stderr).toContain("a hidden or sensitive file, which is never packaged");
+    }
+    expect(tree(root)).toEqual(before);
   });
 });
 
