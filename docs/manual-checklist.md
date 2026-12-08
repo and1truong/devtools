@@ -18,7 +18,8 @@ người bấm báo lại, kèm ngày.
 
    Script tạo một thư mục tạm, chỉ chép session bịa `ccviewer/smoke/testdata/invented.jsonl`
    vào đó, rồi mở app bằng `open -n --env ...` với môi trường giống mở từ Finder. App không
-   đụng tới session, database, artifact hay Trash thật.
+   đụng tới session, database, artifact hay Trash thật. (Riêng M14, chạy bằng script khác,
+   đưa một file session bịa vào Thùng rác thật.)
 3. Giữ lại các đường dẫn script in ra. Dưới đây `<tmp>` là dòng `temporary directory:`.
 4. Mở thư mục fixture trong Finder: `open ccviewer/testdata/manual`
 
@@ -27,7 +28,7 @@ mới thử tiếp trong cửa sổ đó (app cố ý bỏ qua yêu cầu đến
 
 ## Các mục
 
-Làm theo thứ tự dưới đây. Số mục (M1-M12) trùng số trong `06-slices.md`, nên không tăng dần.
+Làm theo thứ tự dưới đây. Số mục (M1-M14) trùng số trong `06-slices.md`, nên không tăng dần.
 
 ### M1. Tạo summary (một lần gọi model Haiku, trên session bịa)
 
@@ -48,8 +49,9 @@ Kết quả: `pending` · Ngày: —
 
 Mong đợi: đang giữ trên cửa sổ thì hiện `Release to upload`; thả ra thì hiện tên
 `links-downloads`, nhãn `HTML`, `Detected: HTML document`, một dòng bắt đầu bằng
-`Folder · 2 files` và ô `Title` tự điền `Manual check: links and downloads`. (Nếu Finder đã tạo `.DS_Store` thì có thêm dòng
-`Skipped 1 hidden or sensitive files: .DS_Store`; như vậy là đúng.)
+`Folder · 2 files` và ô `Title` tự điền `Manual check: links and downloads`. Nếu Finder đã tạo
+`.DS_Store` trong thư mục thì app bỏ nó **không báo gì**: vẫn là `2 files`, không có dòng
+`Skipped …`.
 
 3. Bấm `Create artifact`. Mong đợi: toast `Artifact created`, mở trang xem artifact.
 
@@ -160,7 +162,8 @@ Kết quả: `pending` · Ngày: —
 ### M12. Đưa session vào Trash
 
 Chỉ session bịa trong thư mục tạm. Vì script đặt `CC_TRASH_DIR`, file được **chuyển vào
-`<tmp>/t`, không vào Trash của macOS**; do đó mục này không kiểm đường Trash của macOS.
+`<tmp>/t`, không vào Trash của macOS**; do đó mục này không kiểm đường Trash của macOS (M14
+kiểm đường đó).
 
 1. Vào `Sessions`, bấm `All weeks`, mở session bịa.
 2. Bấm nút thùng rác (`Move to Trash`). Mong đợi: hỏi `Move this session to the Trash?`.
@@ -170,9 +173,55 @@ Chỉ session bịa trong thư mục tạm. Vì script đặt `CC_TRASH_DIR`, fi
 
 Kết quả: `pending` · Ngày: —
 
+### M13. Không có `Inspect Element`
+
+Trên trang app của bản release, bấm chuột phải lần lượt vào: chỗ trống, một đoạn chữ, và ô
+tìm kiếm.
+
+Mong đợi: menu hiện ra (nếu có) **không có** mục `Inspect Element`.
+
+Kết quả: `pending` · Ngày: —
+
+### M14. Thùng rác thật của macOS (chưa test nào kiểm)
+
+Đây là **ngoại lệ đã được duyệt** (2026-12-08, `06-slices.md` S21) của luật chỉ dùng thư mục
+tạm: một file session bịa, dùng một lần, sẽ vào Thùng rác thật của macOS. Database, session và
+artifact vẫn nằm trong thư mục tạm mới.
+
+1. Thoát **mọi** CC Viewer đang mở (`Cmd+Q`), kể cả app ở các mục trên và bản đang dùng thật,
+   để không bấm nhầm cửa sổ.
+2. Chạy trong Terminal:
+
+   ```sh
+   cd /Users/htruong/dirs/devtools && ccviewer/testdata/manual/start-real-trash.sh
+   ```
+
+   (Thêm `--dry-run` nếu chỉ muốn xem script sẽ làm gì, không mở app.) Giữ lại ba dòng script
+   in ra: `temporary directory:` (dưới đây là `<tmp2>`), `session file:` và
+   `name in the Trash:`.
+3. Trong app vào `Sessions`. Mong đợi: **đúng một** session, tên
+   `Throwaway session for the macOS Trash check <6 ký tự cuối của <tmp2>>`.
+4. Mở session đó. **Trước khi bấm thùng rác, kiểm tra:** dòng ngay dưới tên bắt đầu bằng
+   `<tmp2>/real-trash-check`, đúng `<tmp2>` script vừa in. App không hiện đường dẫn của file
+   session; thư mục này do script ghi vào session bịa nên chỉ nó mới có. Nếu khác, hoặc danh
+   sách có nhiều hơn một session: **dừng**, không bấm gì thêm, thoát app và ghi lại.
+5. Bấm nút thùng rác (`Move to Trash`), rồi `Move to Trash` trong hộp hỏi. Mong đợi: toast
+   `Moved to Trash`, quay về danh sách, không còn session nào.
+6. Mở Thùng rác (biểu tượng Trash trên Dock). Mong đợi: có file `name in the Trash:`.
+7. Chuột phải vào **đúng file đó**, chọn `Put Back`. Mong đợi: file rời Thùng rác;
+   `ls "<tmp2>/s/real-trash-check"` thấy lại nó; chuyển sang app thì session hiện lại trong
+   danh sách. Nếu không có mục `Put Back` hoặc file không về đúng chỗ, ghi lại (đây là
+   `fail`).
+8. Nếu file đã về: mở session, kiểm tra lại như bước 4, rồi đưa vào Trash lần nữa.
+9. Trong Thùng rác, chuột phải vào **chỉ file đó**, chọn `Delete Immediately…` rồi xác nhận.
+   **Đừng** `Empty Trash` (sẽ xoá cả những thứ khác của chú).
+10. Thoát app (`Cmd+Q`) và xoá thư mục tạm `<tmp2>`.
+
+Kết quả: `pending` · Ngày: —
+
 ## Xong
 
 1. Thoát app (`Cmd+Q`).
-2. Xoá thư mục tạm `<tmp>` (đường dẫn script đã in).
+2. Xoá thư mục tạm `<tmp>` (đường dẫn script đã in) và `<tmp2>` của M14 nếu còn.
 3. Báo lại từng mục `pass` hay `fail`; mục `fail` thì kèm điều đã thấy. Log của app ở
    `<tmp>/app.log` và `<tmp>/d/logs/` (sao chép ra trước khi xoá nếu có mục `fail`).

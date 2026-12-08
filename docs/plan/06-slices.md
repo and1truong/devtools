@@ -597,6 +597,18 @@ through the checklist once, on the final build.)*
       picker: what is picked is read by the form; Cancel changes nothing.
   12. *(Added before S21.)* Move the invented session to Trash: with `CC_TRASH_DIR` set the file
       goes to `<tmp>/t`, not to the OS Trash (the OS-trash mover is therefore not exercised).
+  13. *(Added in the final review.)* A right-click in the app page offers no "Inspect Element".
+  14. *(Added in the final review; no test covers it.)* The real macOS Trash, by
+      `ccviewer/testdata/manual/start-real-trash.sh`: the release app on temporary data, sessions
+      and artifacts, with no trash directory by variable or config file, and one throwaway
+      invented session. The user checks that the app shows the script's temporary directory as
+      the session's working directory (the app shows no file path), trashes it, finds it in the
+      macOS Trash, tries "Put Back", and deletes that one file from the Trash.
+      **Approved exception to the temporary-directories rule** (by the user, 2026-12-08): this
+      item, performed by the user only, puts one invented file into the real macOS Trash. No
+      agent and no test performs it. The script always makes its own temporary directory, sets
+      `CC_SESSIONS_DIR` to it, takes no argument but `--dry-run`, and refuses to start on
+      anything else; it never reads or writes the real `~/.claude`.
 - Commit: `S21: release build and manual checklist`
 
 ---
