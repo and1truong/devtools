@@ -167,6 +167,11 @@ function useKeys(setPalette: (update: (open: boolean) => boolean) => void): void
         overlays.closeTop();
         return;
       }
+      if (shortcut.kind === "history") {
+        event.preventDefault();
+        if (!event.repeat) window.history.go(shortcut.delta);
+        return;
+      }
       for (const { current } of screenKeys) {
         const run = handlerFor(current, shortcut);
         if (run) {
@@ -182,7 +187,7 @@ function useKeys(setPalette: (update: (open: boolean) => boolean) => void): void
 
 function handlerFor(
   keys: ScreenKeys,
-  shortcut: Exclude<NonNullable<ReturnType<typeof shortcutFor>>, { kind: "palette" | "closeOverlay" }>,
+  shortcut: Exclude<NonNullable<ReturnType<typeof shortcutFor>>, { kind: "palette" | "closeOverlay" | "history" }>,
 ): (() => void) | undefined {
   if (shortcut.kind === "section") {
     const { section } = keys;

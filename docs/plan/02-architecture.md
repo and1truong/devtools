@@ -319,7 +319,8 @@ character boundary and says so (`truncated`). `Artifacts.List` carries no conten
   discards late data from an earlier screen.
 - Shell: nav rail (Sessions 💬, Artifacts 🧩), top bar with breadcrumb + actions, section rail
   (session pages), command palette (Cmd+K), toasts, in-app confirm/prompt dialogs,
-  keyboard shortcuts (spec 01 §7.4), narrow layout ≤900 px.
+  keyboard shortcuts (spec 01 §7.4, plus Cmd+[ / Cmd+] for Back / Forward, ignored while
+  typing, under an overlay, or while an artifact frame has the focus), narrow layout ≤900 px.
 - Stored UI state: localStorage keys `cc.summary.collapsed`, `cc.rail.open`, `cc.art.sort`,
   `cc.art.layout`, `cc.art.toc` (the `cc.jx.*` keys are out of scope).
 - Markdown: own strict renderer: Markdown → token tree (pure, tested) → React elements.

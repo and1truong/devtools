@@ -20,6 +20,7 @@ export interface FocusTarget {
 export type Shortcut =
   | { kind: "palette" }
   | { kind: "closeOverlay" }
+  | { kind: "history"; delta: -1 | 1 }
   | { kind: "search" }
   | { kind: "section"; number: number }
   | { kind: "closePanel" }
@@ -42,6 +43,11 @@ export function shortcutFor(key: KeyInput, focus: FocusTarget | null, overlayOpe
   // Cmd only, not Ctrl; it works while typing too.
   if (key.metaKey && !key.ctrlKey && !key.altKey && !key.shiftKey && key.key.toLowerCase() === "k") {
     return { kind: "palette" };
+  }
+  // Back and Forward. Not while typing or under an overlay: leaving a screen
+  // discards an unsaved form.
+  if (key.metaKey && !key.ctrlKey && !key.altKey && !key.shiftKey && (key.key === "[" || key.key === "]")) {
+    return overlayOpen || isTyping(focus) ? null : { kind: "history", delta: key.key === "[" ? -1 : 1 };
   }
   if (key.metaKey || key.ctrlKey || key.altKey) return null;
   if (key.key === "Escape") {
