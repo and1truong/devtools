@@ -516,6 +516,11 @@ multipart parts are dropped. Fills and choices:
   the create form (S17) takes them (`takeDrop`).
 - **Search in the address:** WebKit refuses more than 100 history writes in 10 s, so the
   router writes a `replace` at most every 150 ms; the screen follows every change at once.
+- **Escape never discards** *(Final review; approved by the user, 2026-12-08; departure from 09
+  line 65, where overlays close on Escape)*: in the edit drawer and in the viewer's edit popover
+  (G16), Escape does exactly what a click on the backdrop does. With unsaved changes it shows
+  "Unsaved changes. Save or Cancel." and the form stays; without, it closes. Cancel still
+  discards. While the tag suggestions are open, Escape closes them first, as before.
 
 
 ## G15. Create form (09 lines 71-83; added in S17)

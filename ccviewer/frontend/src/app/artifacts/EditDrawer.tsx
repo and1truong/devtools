@@ -99,7 +99,13 @@ export function useEditForm(artifact: Artifact, onClose: () => void, start: "tit
   const close = () => {
     if (!saving) onClose();
   };
-  useOverlay(close);
+  // Esc and a click on the backdrop never discard: with unsaved changes they
+  // say so, and only Cancel or Save end the form.
+  const leave = () => {
+    if (dirty) showToast("Unsaved changes. Save or Cancel.");
+    else close();
+  };
+  useOverlay(leave);
 
   useEffect(() => {
     const before = document.activeElement;
@@ -142,8 +148,7 @@ export function useEditForm(artifact: Artifact, onClose: () => void, start: "tit
       if (event.target !== event.currentTarget) return;
       // The focus stays in the form.
       event.preventDefault();
-      if (dirty) showToast("Unsaved changes. Save or Cancel.");
-      else close();
+      leave();
     },
     onKeyDown(event: KeyboardEvent<HTMLElement>) {
       // The Enter that ends a composition must not save.
