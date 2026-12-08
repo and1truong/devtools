@@ -50,6 +50,23 @@ func TestNormalizeTags(t *testing.T) {
 	}
 }
 
+// An error names no more than the start of the tag, counted in characters.
+func TestTagErrorIsCut(t *testing.T) {
+	for _, c := range []struct {
+		length int
+		shown  string
+	}{
+		{80, strings.Repeat("é", 80)},
+		{81, strings.Repeat("é", 80) + "…"},
+		{100000, strings.Repeat("é", 80) + "…"},
+	} {
+		_, err := NormalizeTags([]string{strings.Repeat("é", c.length)})
+		if want := `tag "` + c.shown + `" longer than 40 chars`; err == nil || err.Error() != want {
+			t.Errorf("tag of %d: %.300v", c.length, err)
+		}
+	}
+}
+
 // Accents stay, and one tag written composed or decomposed is one. Spelled with
 // escapes so that no editor can change the form.
 func TestNormalizeTagsUnicode(t *testing.T) {

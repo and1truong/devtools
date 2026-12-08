@@ -97,7 +97,8 @@ not blocked), in order (spec 01 §1 adapted):
 3. Open the DB (`CC_VIEWER_DB` or `<data>/ccviewer.sqlite`), run migrations. DB `user_version`
    newer than the app is fatal. No downgrade. Read the artifact origin key, making it on first
    use (`04-security.md` R12); a damaged one is fatal. Rewrite session tags recorded in
-   another form than today's rules give (NFD from an earlier build, G11 item 4).
+   another form than today's rules give (NFD from an earlier build, G11 item 4); a failure
+   there is logged and startup goes on *(Review 2)*.
 4. Prepare the artifact dir (`CC_ARTIFACTS_DIR` or `<data>/artifacts`): create `items/` and
    `staging/` 0700, empty `staging/`.
 5. Verify the embedded TSX vendor manifest and wrapper (spec 09 line 55 startup check). Invalid is fatal.

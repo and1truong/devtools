@@ -211,6 +211,42 @@ func TestStartupNormalizesStoredTags(t *testing.T) {
 	}
 }
 
+// A database that refuses the rewrite of old tags: the app starts all the same,
+// leaves them and records why, with tokens masked.
+func TestStartupWhenTagsCannotBeNormalized(t *testing.T) {
+	d := testenv.Isolate(t)
+	db, err := store.Open(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, insert := db.DB().Exec("INSERT INTO session_tags (session_id, tag) VALUES ('s', ?)", "ba\u0301o")
+	_, trigger := db.DB().Exec(`CREATE TRIGGER refuse BEFORE DELETE ON session_tags
+		BEGIN SELECT RAISE(ABORT, 'disk is full sk-ant-fake0123'); END`)
+	if err := errors.Join(insert, trigger, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeHost{}
+	deps, err := run(t, d, f).Get()
+	if err != nil {
+		t.Fatalf("not started: %v: %s", err, f.detail)
+	}
+	if want := []string{"window"}; !slices.Equal(f.events, want) {
+		t.Errorf("events = %v, want %v", f.events, want)
+	}
+	var tags string
+	if err := deps.Store.DB().QueryRow("SELECT group_concat(tag) FROM session_tags").Scan(&tags); err != nil || tags != "ba\u0301o" {
+		t.Errorf("tags = %+q, %v", tags, err)
+	}
+	logged, err := os.ReadFile(filepath.Join(d.Root, "logs", "ccviewer.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := string(logged); !strings.Contains(line, "session tags not normalized: ") ||
+		!strings.Contains(line, "disk is full ***") || strings.Contains(line, "fake0123") {
+		t.Errorf("log = %q", line)
+	}
+}
+
 func TestStartupDefaultLocations(t *testing.T) {
 	d := testenv.Isolate(t)
 	for _, name := range []string{"CCV_DATA_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CONFIG"} {

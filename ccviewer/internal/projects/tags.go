@@ -26,6 +26,8 @@ var (
 const (
 	maxTags     = 30
 	maxTagRunes = 40
+	// maxShownTagRunes is where an error cuts the tag it names.
+	maxShownTagRunes = 80
 )
 
 // SessionTags are the tags of one session.
@@ -52,12 +54,21 @@ func normalizeTag(tag string) string {
 	return norm.NFC.String(tag)
 }
 
-// checkTagLength names the tag it refuses, which the user typed.
+// checkTagLength names the tag it refuses, which the user typed, cut short: the
+// error is not redacted.
 func checkTagLength(tag string) error {
-	if utf8.RuneCountInString(tag) > maxTagRunes {
-		return redact.Safe(fmt.Sprintf(`tag "%s" longer than %d chars`, tag, maxTagRunes))
+	if utf8.RuneCountInString(tag) <= maxTagRunes {
+		return nil
 	}
-	return nil
+	shown := 0
+	for i := range tag {
+		if shown == maxShownTagRunes {
+			tag = tag[:i] + "…"
+			break
+		}
+		shown++
+	}
+	return redact.Safe(fmt.Sprintf(`tag "%s" longer than %d chars`, tag, maxTagRunes))
 }
 
 // NormalizeTags returns the tags of a session as they are stored: normalized,

@@ -127,9 +127,10 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 	}
 	list := sessions.New(cfg.SessionsDir, db.DB(), app.SessionTrash(cfg.TrashDir))
 	names := projects.New(db.DB(), list.ProjectRefs)
+	// A tidying of what is shown, tried again at the next start: a full disk or
+	// a database that cannot be written does not keep the app from opening.
 	if err := names.NormalizeStoredTags(ctx); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("database: %w", err)
+		logFailure(h, "session tags not normalized", err)
 	}
 	return &app.Deps{
 		Config:   cfg,
@@ -180,13 +181,20 @@ func prepareArtifactDir(dir string) error {
 // fatal logs the reason, shows it in a dialog and exits. Only phase B may use
 // it: dialogs need the running application.
 func fatal(h host, cause error) {
-	msg := redact.String(cause.Error())
-	log.Printf("cannot start: %s", msg)
-	if err := appendLog(h.logDir, "cannot start: "+msg); err != nil {
-		log.Printf("cannot write the log file: %v", err)
-	}
+	msg := logFailure(h, "cannot start", cause)
 	h.dialog.ShowError("CC Viewer could not start", msg)
 	h.exit(1)
+}
+
+// logFailure records what failed and why, on standard error and in the log
+// file. It returns the reason as it was recorded, with tokens masked.
+func logFailure(h host, what string, cause error) string {
+	msg := redact.String(cause.Error())
+	log.Printf("%s: %s", what, msg)
+	if err := appendLog(h.logDir, what+": "+msg); err != nil {
+		log.Printf("cannot write the log file: %v", err)
+	}
+	return msg
 }
 
 // appendLog adds a line, already redacted, to ccviewer.log in the log
