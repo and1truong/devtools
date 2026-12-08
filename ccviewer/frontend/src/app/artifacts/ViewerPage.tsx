@@ -2,9 +2,10 @@
 // frame of ArtifactFrame, on its own origin; a Markdown artifact is drawn by the
 // app's page from its text.
 
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { shortAddress, type ViewWidth } from "../../lib/artifactViewer.ts";
-import { type RefusedLink, refusedLink } from "../../lib/frames.ts";
+import { refusedLink } from "../../lib/frames.ts";
+import { addressToOpen, barFor, enabled, OPEN_DELAY_MS, onScreen, type RefusedBar } from "../../lib/refusedBar.ts";
 import { artifactsPath, artifactTrashPath } from "../../lib/router.ts";
 import { AppInfo, type Artifact, Artifacts } from "../../mygo.ts";
 import { errorText } from "../context.ts";
@@ -60,7 +61,7 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
   // A new number puts a new frame in place of the old one.
   const [loads, setLoads] = useState(0);
   const [editing, setEditing] = useState<{ artifact: Artifact; start: "title" | "description" } | null>(null);
-  const [refused, setRefused] = useState<RefusedLink | null>(null);
+  const [refused, setRefused] = useState<RefusedBar | null>(null);
   const framed = artifact.kind !== "md";
 
   // R13: what the frame was refused. The page has no other frame, and its
@@ -70,13 +71,32 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
     const onViolation = (event: SecurityPolicyViolationEvent) => {
       const link = refusedLink(event);
       // One bar: the latest takes the place of the one before.
-      if (link) setRefused(link);
+      if (link) setRefused((before) => barFor(before, link));
     };
     document.addEventListener("securitypolicyviolation", onViolation);
     return () => document.removeEventListener("securitypolicyviolation", onViolation);
   }, [framed]);
 
-  const open = (url: string) => {
+  // R13: the delay of "Open in browser", after each change of the bar. It starts
+  // once the change has been drawn: the artifact can keep the page busy before
+  // that, and nothing is drawn while the window is hidden.
+  useEffect(() => {
+    if (!refused || refused.ready) return;
+    if (refused.shownAt === null) {
+      // The second frame from here comes after the first has been drawn.
+      let frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => setRefused((now) => onScreen(now, refused, performance.now())));
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    const timer = setTimeout(() => setRefused((now) => enabled(now, refused)), OPEN_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [refused]);
+
+  const open = (drawn: RefusedBar, clicked: number) => {
+    // Also refused here, not by the disabled button alone.
+    const url = addressToOpen(drawn, clicked, performance.now());
+    if (url === null) return;
     setRefused(null);
     // The click of the user, in the app's own page.
     AppInfo.openExternal(url).catch((error) => showToast(errorText(error)));
@@ -101,9 +121,14 @@ function Viewer({ artifact, itemsDir }: { artifact: Artifact; itemsDir: string }
       {refused && (
         <div className="viewer-refused" role="status">
           <span className="viewer-refused-text">
-            This artifact tried to open <strong>{refused.host}</strong> — {shortAddress(refused.url)}
+            This artifact tried to open <strong>{refused.link.host}</strong> — {shortAddress(refused.link.url)}
           </span>
-          <button type="button" className="button" onClick={() => open(refused.url)}>
+          <button
+            type="button"
+            className="button"
+            disabled={!refused.ready}
+            onClick={(event) => open(refused, event.timeStamp)}
+          >
             Open in browser
           </button>
           <button type="button" className="button" onClick={() => setRefused(null)}>

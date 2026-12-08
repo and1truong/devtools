@@ -746,6 +746,61 @@ func (r *isolation) noBar(t *testing.T) {
 	}
 }
 
+// watchBar has the app's page note how the buttons of the next bar are, in the
+// very turn it appears, and how long after that "Open in browser" is enabled. It
+// also clicks that button as soon as the bar is there, which must do nothing.
+func (r *isolation) watchBar(t *testing.T) {
+	t.Helper()
+	if err := r.a.Eval(r.window, `(() => {
+		const seen = window.__ccvBar = { appeared: null, enabledAfter: null };
+		let at = 0;
+		const observer = new MutationObserver(() => {
+			const bar = document.querySelector(".viewer-refused");
+			if (!bar) return;
+			const [open, dismiss] = bar.querySelectorAll("button");
+			if (!seen.appeared) {
+				at = performance.now();
+				seen.appeared = { openDisabled: open.disabled, dismissDisabled: dismiss.disabled };
+				open.click();
+			} else if (!open.disabled) {
+				seen.enabledAfter = performance.now() - at;
+				observer.disconnect();
+			}
+		});
+		observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+		return true;
+	})()`, nil); err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+}
+
+// checkBarDelay: what watchBar saw (R13). The click it made opened nothing, as
+// the check of the prompts before this shows, and left the bar.
+func (r *isolation) checkBarDelay(t *testing.T) {
+	t.Helper()
+	if err := r.a.Wait(r.window, `window.__ccvBar.enabledAfter !== null`, 5*time.Second); err != nil {
+		t.Errorf("R13: Open in browser was not enabled: %v", err)
+	}
+	var seen struct {
+		Appeared     *struct{ OpenDisabled, DismissDisabled bool }
+		EnabledAfter float64
+	}
+	if err := r.a.Eval(r.window, `window.__ccvBar`, &seen); err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+	if seen.Appeared == nil {
+		t.Error("R13: no bar appeared")
+		return
+	}
+	t.Logf("R13 delay: at once %+v, enabled after %.0f ms", *seen.Appeared, seen.EnabledAfter)
+	if !seen.Appeared.OpenDisabled || seen.Appeared.DismissDisabled {
+		t.Errorf("R13: right after the bar appears: %+v, want Open in browser alone disabled", *seen.Appeared)
+	}
+	if seen.EnabledAfter < 1000 {
+		t.Errorf("R13: Open in browser was enabled after %.0f ms, want at least 1000", seen.EnabledAfter)
+	}
+}
+
 // click clicks the button of the app's page that has the label.
 func (r *isolation) click(t *testing.T, selector, label string) {
 	t.Helper()
@@ -787,6 +842,7 @@ func (r *isolation) linkRun(t *testing.T, id string, tsx bool) {
 	a := r.a
 	before := r.state(t)
 	m := r.mark()
+	r.watchBar(t)
 	r.load(t, id, "?ccv-mode=link")
 	r.await(t, m, id, "P19", 20*time.Second)
 	r.settled(t, m, id, tsx)
@@ -808,6 +864,7 @@ func (r *isolation) linkRun(t *testing.T, id string, tsx bool) {
 		t.Errorf("P19: the canary was called: %+v", hits)
 	}
 	r.checkMain(t, id)
+	r.checkBarDelay(t)
 
 	// Only after a question was recorded, which shows that the app under test
 	// records instead of acting: otherwise this would open a real browser.
