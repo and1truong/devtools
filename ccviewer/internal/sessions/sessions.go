@@ -49,6 +49,9 @@ type Service struct {
 	// with. Tests replace it.
 	prices []byte
 
+	// beforeTrash is told the id of a session about to be moved.
+	beforeTrash func(id string)
+
 	scanMu  sync.Mutex // one scan at a time: two would parse the same files
 	trashMu sync.Mutex // moves are serialized (spec 02 section 7)
 	loaded  loadCache
@@ -173,6 +176,11 @@ func SetName(ctx context.Context, db Execer, id, name string) error {
 	return err
 }
 
+// BeforeTrash has fn called with the id of each session about to be moved to
+// the Trash, so that what is being made of it can be stopped. Set it before the
+// service is used; fn must not block or call Trash.
+func (s *Service) BeforeTrash(fn func(id string)) { s.beforeTrash = fn }
+
 // Trash moves the session file to the Trash. Its sub-agents directory stays,
 // and so does what the user recorded about it (spec 02 section 7).
 func (s *Service) Trash(ctx context.Context, file string) error {
@@ -181,6 +189,9 @@ func (s *Service) Trash(ctx context.Context, file string) error {
 	at, err := s.resolve(file)
 	if err != nil {
 		return err
+	}
+	if s.beforeTrash != nil {
+		s.beforeTrash(at.id)
 	}
 	if err := s.trash.Move(at.path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

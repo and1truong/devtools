@@ -6,11 +6,6 @@ export CGO_ENABLED := 0
 
 .PHONY: dev deps vet typecheck generate web build run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
 
-# The base URL of the artifact files, which the CSP of the pages names: the one
-# of ccviewer/internal/app/origins.go for the platform built for. Set
-# CCV_PLATFORM=windows to build for Windows.
-FILES_BASE := $(if $(filter windows,$(CCV_PLATFORM)),http://files.artifact.localhost,artifact://files)
-
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
 # ccviewer/ with every data location inside a fresh temporary directory, never
@@ -46,7 +41,7 @@ generate:
 web:
 	rm -rf ccviewer/frontend/dist
 	bun build ccviewer/frontend/src/main.tsx --outdir ccviewer/frontend/dist --target browser --production
-	sed 's|__CCV_FILES_BASE__|$(FILES_BASE)|g' ccviewer/frontend/index.html > ccviewer/frontend/dist/index.html
+	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
 
 build: web generate
 	$(call guarded,go tool mygo build)

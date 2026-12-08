@@ -88,7 +88,7 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 
 func recorded(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p, ok := probeOf(r.URL); ok && r.Method == http.MethodGet && r.URL.Host == host {
+		if p, ok := probeOf(r.URL); ok && r.Method == http.MethodGet && r.URL.Host == Host(p.ID) {
 			record("probes.log", p)
 			w.WriteHeader(http.StatusNoContent)
 			return

@@ -85,8 +85,7 @@ function Artifacts({ title }: { title?: string }) {
 
 // Until S18 builds the page around the frame.
 function Artifact({ id }: { id: string }) {
-  const { info } = useApp();
-  return <ArtifactFrame filesBase={info.filesBase} id={id} />;
+  return <ArtifactFrame id={id} />;
 }
 
 export function Screen({ route }: { route: Route }) {

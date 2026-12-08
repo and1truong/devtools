@@ -10,6 +10,9 @@ var (
 	// observePolicy is told what the window policies were asked, and what
 	// they allowed.
 	observePolicy = func(kind, url string, allowed bool) {}
+	// observePrompt is told of the requests dropped without a question
+	// (confirm.go): detail is the link or the name of the download.
+	observePrompt = func(kind, detail string) {}
 )
 
 // E2EServices returns the services of a test build, to bind. generating is

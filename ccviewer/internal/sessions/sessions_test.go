@@ -570,6 +570,33 @@ func TestTrashAcrossVolumes(t *testing.T) {
 	}
 }
 
+// Whoever works on a session hears of it before the file moves, and only for a
+// file that is a session.
+func TestTrashTellsFirst(t *testing.T) {
+	e := fixtureEnv(t)
+	var told []string
+	e.BeforeTrash(func(id string) {
+		if _, err := os.Stat(e.path(garden)); err != nil {
+			t.Errorf("told after the move: %v", err)
+		}
+		told = append(told, id)
+	})
+	for _, bad := range []string{"../x.jsonl", "p/missing.jsonl"} {
+		if err := e.Trash(ctx, bad); err == nil {
+			t.Errorf("%q was trashed", bad)
+		}
+	}
+	if len(told) != 0 {
+		t.Errorf("told of %q", told)
+	}
+	if err := e.Trash(ctx, garden); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(told, []string{gardenID}) {
+		t.Errorf("told of %q", told)
+	}
+}
+
 // A failure of the system's trash reaches the page, and nothing is forgotten.
 func TestTrashFailure(t *testing.T) {
 	e := fixtureEnv(t)

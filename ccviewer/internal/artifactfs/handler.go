@@ -8,6 +8,8 @@
 package artifactfs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,21 +17,32 @@ import (
 	"strings"
 )
 
-const (
-	// Scheme is the custom scheme, and host the only host served on it.
-	Scheme = "artifact"
-	host   = "files"
-)
+// Scheme is the custom scheme.
+const Scheme = "artifact"
 
 // An artifact id (spec 09: lowercase letters and digits, hyphens inside, 1 to
 // 64 characters). "new" and "trash" are pages of the app, not ids.
 var idPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`)
 
+// ValidID reports whether id can name an artifact.
+func ValidID(id string) bool {
+	return idPattern.MatchString(id) && id != "new" && id != "trash"
+}
+
+// Host is the host of an artifact's own origin: "h" and the first 16 hex digits
+// of the SHA-256 of its id. Every artifact has its own, so the webview keeps the
+// files and storage of one from the script of another (R1). It is short enough
+// for the DNS label that WebView2 makes of it.
+func Host(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return "h" + hex.EncodeToString(sum[:8])
+}
+
 // wrap is replaced by the e2e build, which records the requests
 // (probe_e2e.go).
 var wrap = func(h http.Handler) http.Handler { return h }
 
-// Handler serves artifact://files/a/<id>/<rest> from <items>/<id>/. items
+// Handler serves artifact://<Host(id)>/a/<id>/<rest> from <items>/<id>/. items
 // returns that folder, and false until startup has prepared it. It does no I/O
 // before a request.
 func Handler(items func() (dir string, ready bool)) http.Handler {
@@ -39,6 +52,13 @@ func Handler(items func() (dir string, ready bool)) http.Handler {
 }
 
 func serve(w http.ResponseWriter, r *http.Request, items func() (string, bool)) {
+	// MyGo has already granted CORS to any page of a handled scheme (M5), other
+	// artifacts included: take it back, or the origins would separate nothing.
+	// A page reads its own origin without it. This does not undo the answer
+	// MyGo gives to a preflight by itself; the response to the request that
+	// follows is what the webview then refuses.
+	w.Header().Del("Access-Control-Allow-Origin")
+	w.Header().Del("Access-Control-Expose-Headers")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -90,16 +110,14 @@ func serve(w http.ResponseWriter, r *http.Request, items func() (string, bool)) 
 // resolve splits the URL of a request into an artifact id and the local path of
 // a file in it. An empty path is index.html.
 func resolve(r *http.Request) (id, name string, ok bool) {
-	if r.URL.Host != host {
-		return "", "", false
-	}
 	// URL.Path is decoded, so an encoded "..%2f" is a ".." here.
 	rest, ok := strings.CutPrefix(r.URL.Path, "/a/")
 	if !ok {
 		return "", "", false
 	}
 	id, rest, ok = strings.Cut(rest, "/")
-	if !ok || !idPattern.MatchString(id) || id == "new" || id == "trash" {
+	// An artifact is served on its own host only.
+	if !ok || !ValidID(id) || r.URL.Host != Host(id) {
 		return "", "", false
 	}
 	if rest == "" {

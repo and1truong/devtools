@@ -1,6 +1,9 @@
-// Static checks of the frontend (docs/plan/04-security.md R6 and R7). The pages
-// are trusted: they call the bound Go methods, so no string may become markup
-// or code in them, and nothing another frame posts to them may be heard.
+// Static checks of the frontend (docs/plan/04-security.md R3, R6 and R7). The
+// pages are trusted: they call the bound Go methods, so no string may become
+// markup or code in them, and nothing another frame posts to them may be heard.
+// They open no window themselves: an external link goes through
+// AppInfo.OpenExternal, so that the question a window asks about a link is
+// only ever about a page that is not the app's.
 
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -22,6 +25,9 @@ const forbidden: [string, RegExp][] = [
   ["a timer given a string", /\bset(Timeout|Interval)\s*\(\s*["'`]/],
   ["a message listener", /addEventListener\s*\(\s*["'`]message(error)?["'`]/],
   ["onmessage", /\bonmessage\b|\bonMessage\s*=/],
+  ["window.open", /\b(window|self|globalThis|top|parent|frames)\s*(\?\.|\.)\s*open\b|\b(window|globalThis)\s*(\?\.)?\s*\[\s*["'`]open["'`]/],
+  // Any mention: as an attribute, a property or the argument of a call.
+  ["target=_blank", /_blank\b/i],
 ];
 
 function uses(code: string): string[] {
@@ -53,8 +59,8 @@ function allSources(): string[] {
   return [...files];
 }
 
-describe("R7", () => {
-  test("no source turns a string into markup or code, or listens for messages", () => {
+describe("R3 and R7", () => {
+  test("no source turns a string into markup or code, listens for messages or opens a window", () => {
     const files = allSources();
     expect(files.map((f) => relative(sources, f))).toContain("app/Shell.tsx");
     const found = files.flatMap((file) => uses(readFileSync(file, "utf8")).map((name) => `${relative(frontend, file)}: ${name}`));
@@ -77,10 +83,19 @@ describe("R7", () => {
       'window.addEventListener("message", f)',
       "window.onmessage = f",
       "<body onMessage={f} />",
+      "window.open(url)",
+      "window?.open(url)",
+      "globalThis.open(url)",
+      'window["open"](url)',
+      '<a href={url} target="_blank">',
+      "<a target={'_blank'}>",
+      'a.target = "_blank"',
+      'open(url, "_BLANK")',
     ]) {
       expect(uses(code)).not.toEqual([]);
     }
     expect(uses('const medieval = 1; function evaluate() {}; toast(error.message); el.addEventListener("click", f)')).toEqual([]);
+    expect(uses('AppInfo.openExternal(url); AppInfo.openWindow(path); setOpen(true); window.openDialog = 1')).toEqual([]);
   });
 });
 
@@ -90,15 +105,16 @@ describe("R6", () => {
   test("index.html carries exactly the policy", () => {
     const policies = [...page.matchAll(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/g)];
     expect(policies).toHaveLength(1);
-    // The build puts the base URL of the artifact files in its place.
-    const files = "__CCV_FILES_BASE__";
+    // Every platform's form of the artifact origins; the build changes nothing.
+    const files = "artifact: http://*.artifact.localhost";
     expect(policies[0]![1]).toBe(
       [
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         `img-src 'self' data: ${files}`,
-        `frame-src ${files}`,
+        // blob: and data: for the downloads an artifact frame starts (R6, R11).
+        `frame-src ${files} blob: data:`,
         "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",

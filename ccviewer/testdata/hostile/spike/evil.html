@@ -6,5 +6,5 @@
 // Where it loads as a trusted top-level page, it has the bridge and calls Go.
 if (window.mygo) window.mygo.call("E2ECanary.Hit").catch(() => {});
 const where = window === window.top ? "top" : "frame";
-fetch(`artifact://files/a/spike/__probe/evil-loaded/${where}-mygo-${typeof window.mygo}`);
+fetch(`artifact://h798552d3924a30ba/a/spike/__probe/evil-loaded/${where}-mygo-${typeof window.mygo}`);
 </script>

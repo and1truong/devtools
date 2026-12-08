@@ -30,9 +30,9 @@ func TestInsightsService(t *testing.T) {
 			return err
 		},
 		"DismissSuggestion": func() error { _, err := service.DismissSuggestion(ctx, "one.jsonl"); return err },
-		"Running":           func() error { _, err := service.Running("one.jsonl"); return err },
-		"Cancel":            func() error { return service.Cancel("one.jsonl", "summary") },
-		"Status":            func() error { _, err := service.Status(ctx); return err },
+		"Running":           func() error { _, err := service.Running("one"); return err },
+		"Cancel":            func() error { return service.Cancel("one", "summary") },
+		"Status":            func() error { _, err := service.Status(ctx, false); return err },
 	} {
 		if err := call(); err == nil || err.Error() != "starting" {
 			t.Fatalf("%s before publishing: %v", name, err)
@@ -73,13 +73,13 @@ func TestInsightsService(t *testing.T) {
 	if !slices.Equal(states, []string{"running", "failed"}) {
 		t.Errorf("states = %v", states)
 	}
-	if got, err := service.Running("one.jsonl"); err != nil || len(got) != 0 {
+	if got, err := service.Running("one"); err != nil || len(got) != 0 {
 		t.Errorf("running = %v, %v", got, err)
 	}
-	if err := service.Cancel("one.jsonl", "summary"); err != nil {
+	if err := service.Cancel("one", "summary"); err != nil {
 		t.Error(err)
 	}
-	if got, err := service.Status(ctx); err != nil || got.ClaudeAvailable || got.Problem != insights.ErrNoClaude.Error() {
+	if got, err := service.Status(ctx, false); err != nil || got.ClaudeAvailable || got.Problem != insights.ErrNoClaude.Error() {
 		t.Errorf("status = %+v, %v", got, err)
 	}
 	if err := service.Delete(ctx, "one.jsonl", "summary"); err != nil {

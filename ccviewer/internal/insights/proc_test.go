@@ -324,7 +324,7 @@ func TestCloseStopsAStatusCheck(t *testing.T) {
 	e.withClaude(script(t, filepath.Join(e.dirs.Root, "hanging", "claude"), ": > '"+started+"'\nexec /bin/sleep 60"))
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.Status(ctx)
+		_, err := e.Status(ctx, false)
 		done <- err
 	}()
 	for range 1000 {
@@ -337,7 +337,77 @@ func TestCloseStopsAStatusCheck(t *testing.T) {
 	if err := ended(t, done); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v", err)
 	}
-	if _, err := e.Status(ctx); err == nil {
+	if _, err := e.Status(ctx, false); err == nil {
 		t.Error("a closed service checked")
+	}
+}
+
+// A claude installed where only the login shell knows of it is found without a
+// restart: after 30 seconds, or at once when asked to look again. A shell that
+// never answers is waited for again only when asked to.
+func TestStatusAsksTheLoginShellAgain(t *testing.T) {
+	e := newEnv(t)
+	pass := e.clock()
+	e.withClaude("")
+	dir := filepath.Join(e.dirs.Root, "shellbin")
+	asks := countedShell(t, e.dirs.Root, "PATH='"+dir+"'\neval \"$2\"")
+	want := func(status ClaudeStatus, recheck bool, asked int) {
+		t.Helper()
+		if got, err := e.Status(ctx, recheck); err != nil || got != status {
+			t.Errorf("status = %+v, %v, want %+v", got, err, status)
+		}
+		if n := asks(); n != asked {
+			t.Errorf("the shell was asked %d times, want %d", n, asked)
+		}
+	}
+	install := func() {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(e.claude.path, filepath.Join(dir, "claude")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uninstall := func() {
+		if err := os.Remove(filepath.Join(dir, "claude")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want(notFound, false, 1)
+	install()
+	want(notFound, false, 1)
+	pass(problemKept)
+	want(available, false, 2)
+	uninstall()
+	want(notFound, true, 3)
+	install()
+	want(available, true, 4)
+}
+
+func TestStatusDoesNotWaitForASilentShellAgain(t *testing.T) {
+	e := newEnv(t)
+	pass := e.clock()
+	e.withClaude("")
+	asks := countedShell(t, e.dirs.Root, "exit 1")
+	if _, err := e.Create(ctx, file, KindSummary); !errors.Is(err, ErrNoClaude) {
+		t.Fatal(err)
+	}
+	if _, err := e.Create(ctx, file, KindSummary); !errors.Is(err, ErrNoClaude) {
+		t.Fatal(err)
+	}
+	before := asks()
+	e.wantStatus(notFound)
+	pass(problemKept)
+	// The shell was asked twice and said nothing: that still holds.
+	e.wantStatus(notFound)
+	if n := asks(); n != before {
+		t.Errorf("an expired answer asked the silent shell again: %d times, was %d", n, before)
+	}
+	if _, err := e.Status(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := asks(); n != before+1 {
+		t.Errorf("a recheck asked the shell %d times, want %d", n, before+1)
 	}
 }

@@ -231,6 +231,25 @@ func (r *runner) check(ctx context.Context) error {
 	return r.checkFlags(ctx, bin, env, dir)
 }
 
+// forget drops what is remembered of where claude is and what it can do, so
+// that the next lookup finds out again: the answer of the login shell, whose
+// PATH may have gained a claude since, and the flags checked. With silent, a
+// shell that did not answer is asked again too.
+func (r *runner) forget(ctx context.Context, silent bool) {
+	select {
+	case r.shellTurn <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	if r.shell != nil && (silent || !r.shell.fallback) {
+		r.shell = nil
+	}
+	<-r.shellTurn
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clear(r.checked)
+}
+
 // checkFlags asks an executable once whether it knows the flags of a run.
 func (r *runner) checkFlags(ctx context.Context, bin string, env []string, dir string) error {
 	r.mu.Lock()
@@ -477,7 +496,7 @@ const (
 )
 
 // askShell returns what the login shell knows, and whether this call ran it. It
-// is run once in the life of the app: no answer (no shell, too slow) is kept
+// is run once, until forget: no answer (no shell, too slow) is kept
 // too, as a fallback, so that a slow profile is waited for once. With again, a
 // fallback is replaced by asking a second time, which also happens only once.
 // A question cut short by ctx says nothing of the shell and is not kept. On

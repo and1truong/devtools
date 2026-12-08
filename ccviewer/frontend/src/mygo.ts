@@ -103,12 +103,11 @@ export interface Entry {
 export type EntryType = string;
 
 /**
- * Info is what AppInfo.Get returns. Whether Claude Code can be run is not here:
+ * Info is what AppInfo.Get returns. The address of an artifact is not here:
+ * each has its own origin, which ArtifactURL gives. Whether Claude Code can be run is not here:
  * finding out may take seconds, so a page asks Insights.Status.
  */
 export interface Info {
-  /** FilesBase is the base URL of the artifact files. */
-  filesBase: string;
   /** ItemsDir is the folder holding one subfolder per artifact. */
   itemsDir: string;
   /**
@@ -338,11 +337,22 @@ export interface Usage {
  * the app can: windows, links, the clipboard.
  */
 export const AppInfo = {
+  /**
+   * ArtifactURL returns the address of the page of an artifact, on the origin of
+   * its own, which ends with a slash: the files of the artifact are below it.
+   */
+  artifactURL: bind<[string], string>("AppInfo.ArtifactURL", (id: string) => [id]),
+  /** ArtifactURLs returns the addresses of several artifacts by id. */
+  artifactURLs: bind<[string[]], Record<string, string>>("AppInfo.ArtifactURLs", (ids: string[]) => [ids]),
   /** CopyText puts text on the clipboard. */
   copyText: bind<[string], void>("AppInfo.CopyText", (text: string) => [text]),
   /** Get returns facts about this run of the app. */
   get: bind<[], Info>("AppInfo.Get", () => []),
-  /** OpenExternal opens an http, https or mailto link with the system. */
+  /**
+   * OpenExternal opens an http, https or mailto link with the system. The app's
+   * own pages call it for a link the user follows: only their main frame can
+   * reach it, so it asks nothing.
+   */
   openExternal: bind<[string], void>("AppInfo.OpenExternal", (url: string) => [url]),
   /** OpenWindow opens another app window at a route of the app. */
   openWindow: bind<[string], void>("AppInfo.OpenWindow", (route: string) => [route]),
@@ -425,10 +435,10 @@ export const Insights = {
   /** ApplySuggestion records what the user took of a suggestion. */
   applySuggestion: bind<[ApplyRequest], SuggestionState>("Insights.ApplySuggestion", (req: ApplyRequest) => [req]),
   /**
-   * Cancel stops the generation of the kind, if one is under way. Nothing is
-   * stored then.
+   * Cancel stops the generation of the kind for the session with the id, if one
+   * is under way. Nothing is stored then.
    */
-  cancel: bind<[string, string], void>("Insights.Cancel", (file: string, kind: string) => [file, kind]),
+  cancel: bind<[string, string], void>("Insights.Cancel", (id: string, kind: string) => [id, kind]),
   /**
    * Create generates the insight of the kind, which takes up to 5 minutes, and
    * returns it. Giving the call up stops it and stores nothing.
@@ -440,13 +450,14 @@ export const Insights = {
   dismissSuggestion: bind<[string], SuggestionState>("Insights.DismissSuggestion", (file: string) => [file]),
   /** Get returns the insights of a session and the kinds there are. */
   get: bind<[string], InsightList>("Insights.Get", (file: string) => [file]),
-  /** Running returns the kinds being generated for a session. */
-  running: bind<[string], string[]>("Insights.Running", (file: string) => [file]),
+  /** Running returns the kinds being generated for the session with the id. */
+  running: bind<[string], string[]>("Insights.Running", (id: string) => [id]),
   /**
-   * Status says whether Claude Code can be run, and if not why. The first answer
-   * may take seconds.
+   * Status says whether Claude Code can be run, and if not why. A problem is
+   * remembered for 30 seconds; with recheck claude is looked for afresh. An answer
+   * that is looked for may take seconds.
    */
-  status: bind<[], ClaudeStatus>("Insights.Status", () => []),
+  status: bind<[boolean], ClaudeStatus>("Insights.Status", (recheck: boolean) => [recheck]),
 } as const;
 
 // ---- Events ----

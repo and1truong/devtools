@@ -55,6 +55,9 @@ func get(h http.Handler, method, url string) *httptest.ResponseRecorder {
 	return w
 }
 
+// Addresses of items on their own hosts (R1).
+func on(id string) string { return "artifact://" + Host(id) }
+
 func handlerFor(dir string) http.Handler {
 	return Handler(func() (string, bool) { return dir, true })
 }
@@ -62,18 +65,18 @@ func handlerFor(dir string) http.Handler {
 func TestHandlerServesFilesOfTheItem(t *testing.T) {
 	h := handlerFor(items(t))
 	for url, want := range map[string][2]string{
-		"artifact://files/a/demo/":             {"text/html", "<p>demo</p>"},
-		"artifact://files/a/demo/index.html":   {"text/html", "<p>demo</p>"},
-		"artifact://files/a/demo/?v=1":         {"text/html", "<p>demo</p>"},
-		"artifact://files/a/demo/css/site.css": {"text/css", "body{}"},
-		"artifact://files/a/demo/within":       {"text/plain", "inner"},
+		on("demo") + "/a/demo/":             {"text/html", "<p>demo</p>"},
+		on("demo") + "/a/demo/index.html":   {"text/html", "<p>demo</p>"},
+		on("demo") + "/a/demo/?v=1":         {"text/html", "<p>demo</p>"},
+		on("demo") + "/a/demo/css/site.css": {"text/css", "body{}"},
+		on("demo") + "/a/demo/within":       {"text/plain", "inner"},
 	} {
 		w := get(h, http.MethodGet, url)
 		if w.Code != http.StatusOK || w.Body.String() != want[1] || !strings.HasPrefix(w.Header().Get("Content-Type"), want[0]) {
 			t.Errorf("%s: %d %q %q", url, w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
 	}
-	w := get(h, http.MethodHead, "artifact://files/a/demo/inner.txt")
+	w := get(h, http.MethodHead, on("demo")+"/a/demo/inner.txt")
 	if w.Code != http.StatusOK || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "5" {
 		t.Errorf("HEAD: %d %q %q", w.Code, w.Header().Get("Content-Length"), w.Body.String())
 	}
@@ -83,7 +86,7 @@ func TestHandlerRefusesOtherMethods(t *testing.T) {
 	dir := items(t)
 	for _, h := range []http.Handler{handlerFor(dir), Handler(func() (string, bool) { return "", false })} {
 		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
-			w := get(h, method, "artifact://files/a/demo/index.html")
+			w := get(h, method, on("demo")+"/a/demo/index.html")
 			if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" || w.Body.Len() != 0 {
 				t.Errorf("%s: %d %q", method, w.Code, w.Body.String())
 			}
@@ -93,7 +96,7 @@ func TestHandlerRefusesOtherMethods(t *testing.T) {
 
 func TestHandlerBeforeStartup(t *testing.T) {
 	h := Handler(func() (string, bool) { return "", false })
-	if w := get(h, http.MethodGet, "artifact://files/a/demo/"); w.Code != http.StatusServiceUnavailable {
+	if w := get(h, http.MethodGet, on("demo")+"/a/demo/"); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("%d", w.Code)
 	}
 }
@@ -102,47 +105,56 @@ func TestHandlerConfinement(t *testing.T) {
 	h := handlerFor(items(t))
 	for _, url := range []string{
 		// Traversal: plain, percent-encoded dots, encoded slashes.
-		"artifact://files/a/demo/../../secret.txt",
-		"artifact://files/a/demo/%2e%2e/%2e%2e/secret.txt",
-		"artifact://files/a/demo/..%2f..%2fsecret.txt",
-		"artifact://files/a/demo/%2e%2e%2floose.txt",
-		"artifact://files/a/demo/..%2fother%2fdata.txt",
-		"artifact://files/a/demo/css%2f..%2f..%2floose.txt",
-		"artifact://files/a/demo/./index.html",
-		"artifact://files/a/%2e%2e/secret.txt",
-		"artifact://files/a/../secret.txt",
+		on("demo") + "/a/demo/../../secret.txt",
+		on("demo") + "/a/demo/%2e%2e/%2e%2e/secret.txt",
+		on("demo") + "/a/demo/..%2f..%2fsecret.txt",
+		on("demo") + "/a/demo/%2e%2e%2floose.txt",
+		on("demo") + "/a/demo/..%2fother%2fdata.txt",
+		on("demo") + "/a/demo/css%2f..%2f..%2floose.txt",
+		on("demo") + "/a/demo/./index.html",
+		on("demo") + "/a/%2e%2e/secret.txt",
+		on("demo") + "/a/../secret.txt",
 		// Absolute paths.
-		"artifact://files/a/demo//etc/hosts",
-		"artifact://files/a/demo/%2fetc%2fhosts",
-		"artifact://files//a/demo/index.html",
+		on("demo") + "/a/demo//etc/hosts",
+		on("demo") + "/a/demo/%2fetc%2fhosts",
+		on("demo") + "//a/demo/index.html",
 		// Symlinks leading out of the item, or the item out of items.
-		"artifact://files/a/demo/absolute",
-		"artifact://files/a/demo/relative",
-		"artifact://files/a/demo/sibling/data.txt",
-		"artifact://files/a/escape/",
-		"artifact://files/a/escape/index.html",
+		on("demo") + "/a/demo/absolute",
+		on("demo") + "/a/demo/relative",
+		on("demo") + "/a/demo/sibling/data.txt",
+		on("escape") + "/a/escape/",
+		on("escape") + "/a/escape/index.html",
 		// Not a file, or nothing there.
-		"artifact://files/a/demo/css",
-		"artifact://files/a/demo/css/",
-		"artifact://files/a/demo/missing",
-		"artifact://files/a/demo/index.html/x",
-		"artifact://files/a/demo/%00",
+		on("demo") + "/a/demo/css",
+		on("demo") + "/a/demo/css/",
+		on("demo") + "/a/demo/missing",
+		on("demo") + "/a/demo/index.html/x",
+		on("demo") + "/a/demo/%00",
 		// Not an artifact id.
-		"artifact://files/a/demo",
-		"artifact://files/a/unknown/",
-		"artifact://files/a/new/",
-		"artifact://files/a/trash/",
-		"artifact://files/a/Demo2/",
-		"artifact://files/a/-demo/",
-		"artifact://files/a//index.html",
-		"artifact://files/a/",
-		// Other paths and hosts.
-		"artifact://files/",
-		"artifact://files/loose.txt",
-		"artifact://files/demo/index.html",
-		"artifact://files/_vendor/000000000000/react.js",
+		on("demo") + "/a/demo",
+		on("unknown") + "/a/unknown/",
+		on("new") + "/a/new/",
+		on("trash") + "/a/trash/",
+		on("Demo2") + "/a/Demo2/",
+		on("-demo") + "/a/-demo/",
+		on("demo") + "/a//index.html",
+		on("demo") + "/a/",
+		// Other paths.
+		on("demo") + "/",
+		on("demo") + "/loose.txt",
+		on("demo") + "/demo/index.html",
+		on("demo") + "/_vendor/000000000000/react.js",
+		// Not the host of the id: that of another artifact, S7b's shared one,
+		// none, and near misses.
+		on("other") + "/a/demo/index.html",
+		on("demo") + "/a/other/data.txt",
+		"artifact://files/a/demo/index.html",
 		"artifact://other/a/demo/index.html",
+		"artifact://demo/a/demo/index.html",
 		"artifact:///a/demo/index.html",
+		on("demo") + ":80/a/demo/index.html",
+		on("demo") + ".example/a/demo/index.html",
+		"artifact://x" + Host("demo") + "/a/demo/index.html",
 	} {
 		w := get(h, http.MethodGet, url)
 		if w.Code != http.StatusNotFound {
@@ -150,6 +162,64 @@ func TestHandlerConfinement(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), secret) {
 			t.Errorf("%s: leaked", url)
+		}
+	}
+}
+
+// R1: "h" and 16 hex digits of the SHA-256 of the id.
+func TestHandlerHost(t *testing.T) {
+	// printf spike | shasum -a 256
+	if got := Host("spike"); got != "h798552d3924a30ba" {
+		t.Errorf("Host(spike) = %q", got)
+	}
+	if got := Host(strings.Repeat("a", 64)); len(got) != 17 {
+		t.Errorf("%q is %d characters", got, len(got))
+	}
+	for id, want := range map[string]bool{
+		"demo": true, "a-1": true, "a": true,
+		"": false, "new": false, "trash": false, "Demo": false, "-a": false, "a-": false, "a/b": false, "a.b": false,
+	} {
+		if ValidID(id) != want {
+			t.Errorf("ValidID(%q) = %v", id, !want)
+		}
+	}
+}
+
+// The other artifact is served on its own host, so a refusal on another is for
+// the host alone.
+func TestHandlerServesEachItemOnItsOwnHost(t *testing.T) {
+	h := handlerFor(items(t))
+	if w := get(h, http.MethodGet, on("other")+"/a/other/data.txt"); w.Code != http.StatusOK || w.Body.String() != secret {
+		t.Errorf("%d %q", w.Code, w.Body.String())
+	}
+}
+
+// MyGo sets CORS headers on the response before the handler runs, for any page
+// of a handled scheme. None may reach the webview.
+func TestHandlerTakesBackCORS(t *testing.T) {
+	h := handlerFor(items(t))
+	for _, c := range []struct {
+		method, url string
+		status      int
+	}{
+		{http.MethodGet, on("demo") + "/a/demo/index.html", http.StatusOK},
+		{http.MethodHead, on("demo") + "/a/demo/index.html", http.StatusOK},
+		{http.MethodGet, on("demo") + "/a/demo/missing", http.StatusNotFound},
+		{http.MethodPut, on("demo") + "/a/demo/index.html", http.StatusMethodNotAllowed},
+	} {
+		w := httptest.NewRecorder()
+		w.Header().Set("Access-Control-Allow-Origin", on("other"))
+		w.Header().Set("Access-Control-Expose-Headers", "*")
+		r := httptest.NewRequest(c.method, c.url, strings.NewReader(""))
+		r.Header.Set("Origin", on("other"))
+		h.ServeHTTP(w, r)
+		if w.Code != c.status {
+			t.Errorf("%s %s: %d", c.method, c.url, w.Code)
+		}
+		for name := range w.Result().Header {
+			if strings.HasPrefix(name, "Access-Control-") {
+				t.Errorf("%s %s: %s: %q", c.method, c.url, name, w.Result().Header.Get(name))
+			}
 		}
 	}
 }

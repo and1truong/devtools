@@ -20,6 +20,7 @@ import (
 	"ccviewer/internal/projects"
 	"ccviewer/internal/redact"
 	"ccviewer/internal/sessions"
+	"ccviewer/internal/transcript"
 )
 
 // The errors a page shows as they are (spec 03 section 8). Those about the file
@@ -30,6 +31,7 @@ var (
 	ErrNoSuggestion = errors.New("no suggestion to update")
 	ErrNoContent    = errors.New("nothing to summarize in this session")
 	ErrEmptyAnswer  = errors.New("Claude Code CLI returned an empty answer")
+	ErrTrashed      = errors.New("session was moved to Trash")
 	errClosed       = errors.New("the app is quitting")
 )
 
@@ -112,6 +114,10 @@ type ClaudeStatus struct {
 // statusTimeout bounds looking for claude and asking it for its flags.
 const statusTimeout = 30 * time.Second
 
+// problemKept is how long Status goes on saying that claude cannot be run, so
+// that installing or updating it needs no restart.
+const problemKept = 30 * time.Second
+
 // Service answers for the insights of the sessions.
 type Service struct {
 	db       *sql.DB
@@ -135,19 +141,24 @@ type Service struct {
 	// busy holds what cancels each generation under way.
 	busy   map[generation]context.CancelFunc
 	closed bool
-	// status is the cached answer of Status, nil when it has to be found out.
-	// runs counts the runs that said something about it.
-	status *ClaudeStatus
-	runs   int
+	// status is the cached answer of Status, nil when it has to be found out,
+	// and statusAt when it was kept. runs counts what has since said something
+	// about it: runs of claude, and requests to look again.
+	status   *ClaudeStatus
+	statusAt time.Time
+	runs     int
+	// now is replaced by tests.
+	now func() time.Time
 }
 
 // generation is what only one call at a time may make.
 type generation struct{ session, kind string }
 
-// New returns the service. It does no I/O.
+// New returns the service, which cancels what it generates for a session that
+// list moves to the Trash. It does no I/O.
 func New(db *sql.DB, list *sessions.Service, names *projects.Service, o Options) *Service {
 	stopped, stop := context.WithCancel(context.Background())
-	return &Service{
+	s := &Service{
 		db:       db,
 		sessions: list,
 		projects: names,
@@ -157,6 +168,20 @@ func New(db *sql.DB, list *sessions.Service, names *projects.Service, o Options)
 		stopped:  stopped,
 		stop:     stop,
 		busy:     map[generation]context.CancelFunc{},
+		now:      time.Now,
+	}
+	list.BeforeTrash(s.cancelSession)
+	return s
+}
+
+// cancelSession stops whatever is being generated for the session.
+func (s *Service) cancelSession(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for g, cancel := range s.busy {
+		if g.session == id {
+			cancel()
+		}
 	}
 }
 
@@ -184,8 +209,8 @@ func (s *Service) Get(ctx context.Context, file string) (InsightList, error) {
 }
 
 // Create has Claude Code make the insight of the kind, replacing the one there
-// is. It takes up to 5 minutes; cancelling ctx, or Cancel, stops it and stores
-// nothing.
+// is. It takes up to 5 minutes; cancelling ctx, Cancel, or moving the session to
+// the Trash stops it and stores nothing.
 func (s *Service) Create(ctx context.Context, file, kind string) (Insight, error) {
 	var none Insight
 	// The checks are in the order of spec 03 section 8.2.
@@ -255,6 +280,14 @@ func (s *Service) generate(ctx context.Context, id, file, kind, instructions str
 		CreatedAt: time.Now().Unix(),
 		Suggest:   suggestion,
 	}
+	// The file may have left while Claude was answering, or have been moved by
+	// a Trash that began before this generation did. Nothing is kept of it then.
+	if _, err := s.sessions.ID(file); err != nil {
+		if errors.Is(err, sessions.ErrNotFound) {
+			return none, ErrTrashed
+		}
+		return none, err
+	}
 	// A cancelled ctx fails the write: nothing is stored then.
 	if err := s.save(ctx, id, made); err != nil {
 		return none, err
@@ -311,12 +344,12 @@ func (s *Service) report(p InsightProgress) {
 	}
 }
 
-// Running returns the kinds being generated for the session, in the order of
-// Get. The result is never nil.
-func (s *Service) Running(file string) ([]string, error) {
-	id, err := s.sessions.ID(file)
-	if err != nil {
-		return nil, err
+// Running returns the kinds being generated for the session with the id, in the
+// order of Get. The result is never nil. No file is looked at: a session that
+// has left may still have a generation ending.
+func (s *Service) Running(id string) ([]string, error) {
+	if !transcript.ValidID(id) {
+		return nil, sessions.ErrBadID
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -329,16 +362,15 @@ func (s *Service) Running(file string) ([]string, error) {
 	return running, nil
 }
 
-// Cancel stops the generation of the kind for the session, which then stores
-// nothing and is reported as canceled. When none is under way, as when it has
-// just ended, there is nothing to do.
-func (s *Service) Cancel(file, kind string) error {
+// Cancel stops the generation of the kind for the session with the id, which
+// then stores nothing and is reported as canceled. When none is under way, as
+// when it has just ended, there is nothing to do. No file is looked at.
+func (s *Service) Cancel(id, kind string) error {
 	if instruction(s.prompts, kind) == "" {
 		return ErrUnknownKind
 	}
-	id, err := s.sessions.ID(file)
-	if err != nil {
-		return err
+	if !transcript.ValidID(id) {
+		return sessions.ErrBadID
 	}
 	s.mu.Lock()
 	cancel := s.busy[generation{id, kind}]
@@ -349,21 +381,28 @@ func (s *Service) Cancel(file, kind string) error {
 	return nil
 }
 
-// Status reports whether claude can be run, without running a prompt. The
-// answer is kept until a run says otherwise. Finding it out the first time may
-// take seconds (the login shell is asked), so nothing a page needs in order to
-// show should wait for it.
-func (s *Service) Status(ctx context.Context) (ClaudeStatus, error) {
+// Status reports whether claude can be run, without running a prompt. That it
+// can is kept until a run says otherwise; that it cannot, for 30 seconds. With
+// recheck it is looked for afresh, the login shell asked again. Finding it out
+// may take seconds (the login shell is asked), so nothing a page needs in order
+// to show should wait for it.
+func (s *Service) Status(ctx context.Context, recheck bool) (ClaudeStatus, error) {
 	var none ClaudeStatus
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return none, errClosed
 	}
-	if s.status != nil {
+	problem := s.status != nil && !s.status.ClaudeAvailable
+	expired := problem && s.now().Sub(s.statusAt) >= problemKept
+	if s.status != nil && !recheck && !expired {
 		defer s.mu.Unlock()
 		return *s.status, nil
 	}
+	if recheck {
+		s.runs++ // a check already under way is not to be kept over this one
+	}
+	s.status = nil
 	runs := s.runs
 	s.running.Add(1) // Close waits for what is asked of claude
 	s.mu.Unlock()
@@ -374,6 +413,11 @@ func (s *Service) Status(ctx context.Context) (ClaudeStatus, error) {
 	defer context.AfterFunc(s.stopped, cancel)()
 	limited, done := context.WithTimeout(ctx, statusTimeout)
 	defer done()
+	if recheck || expired {
+		// A shell that did not answer is only waited for again when the user
+		// asks.
+		s.runner.forget(limited, recheck)
+	}
 	err := s.runner.check(limited)
 	if ctx.Err() != nil {
 		return none, ctx.Err()
@@ -393,7 +437,7 @@ func (s *Service) Status(ctx context.Context) (ClaudeStatus, error) {
 	defer s.mu.Unlock()
 	// A run that ended meanwhile knows better.
 	if keep && limited.Err() == nil && s.runs == runs {
-		s.status = &got
+		s.status, s.statusAt = &got, s.now()
 	}
 	return got, nil
 }

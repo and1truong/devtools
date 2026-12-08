@@ -418,7 +418,7 @@ func (a *App) cleanup() {
 		a.t.Errorf("processes of the run are left: %v", left)
 	}
 	if a.t.Failed() {
-		for _, name := range []string{"app.log", "data/probes.log", "data/canary.log", "data/policy.log", "data/requests.log"} {
+		for _, name := range []string{"app.log", "data/probes.log", "data/canary.log", "data/policy.log", "data/requests.log", "data/prompts.log"} {
 			data, err := os.ReadFile(filepath.Join(a.Root, name))
 			if err != nil {
 				a.t.Logf("%s: %v", name, err)

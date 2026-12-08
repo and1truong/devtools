@@ -15,6 +15,8 @@ type Windows struct {
 	// session holds the webview storage of the windows; nil is the default
 	// session of the app.
 	session *mygo.Session
+	// prompts asks the user before a link opens or a download is saved.
+	prompts prompter
 
 	mu   sync.Mutex
 	open []*mygo.Window // oldest first; may hold closed ones
@@ -27,7 +29,7 @@ type Windows struct {
 // the app, which SetPath does not move, so a run with its own data directory
 // would otherwise read and write that of the user's app.
 func NewWindows(isolateStorage bool) *Windows {
-	w := &Windows{}
+	w := &Windows{prompts: newPrompter()}
 	if isolateStorage {
 		w.session = mygo.NewEphemeralSession()
 	}
@@ -55,7 +57,9 @@ func (ws *Windows) Open(route string) error {
 	w := mygo.NewWindow(ws.options())
 	page := w.Page()
 	page.OnWillNavigate(guardNavigation(runtime.GOOS))
-	page.SetWindowOpenHandler(openHandler(openExternally))
+	// Each window has its own gates: what it was asked is no other's business.
+	page.SetWindowOpenHandler(openHandler(w, ws.prompts, newGate()))
+	page.OnWillDownload(downloadHandler(w, ws.prompts, newGate()))
 
 	ws.mu.Lock()
 	ws.open = append(ws.open, w)
@@ -100,27 +104,4 @@ func guardNavigation(goos string) func(*mygo.NavigateEvent) {
 			e.PreventDefault()
 		}
 	}
-}
-
-// openHandler answers window.open and target="_blank": never with a window.
-// What ExternalURL allows goes to open.
-func openHandler(open func(string)) func(mygo.WindowOpenRequest) *mygo.WindowOptions {
-	return func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		external := ExternalURL(req.URL)
-		observePolicy("open", req.URL, external)
-		if external {
-			open(req.URL)
-		}
-		return nil
-	}
-}
-
-// openExternally does not wait: the handler runs on the main thread. The URL
-// is not logged, as it may carry anything.
-func openExternally(url string) {
-	go func() {
-		if err := mygo.Shell.OpenExternal(url); err != nil {
-			log.Print("cannot open a link with the system")
-		}
-	}()
 }

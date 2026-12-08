@@ -10,9 +10,16 @@
 // count as blocked. The "control-" probes do the same things where they are
 // allowed: they show that the means of a probe work.
 //
+// This artifact is "spike"; "spike-b" is a second one. Each has its own origin,
+// whose host is "h" and the first 16 hex digits of the SHA-256 of its id.
+//
 // env.json is written by the test. Nothing here names a real file.
 (async () => {
-  const BASE = "artifact://files/a/spike/";
+  const ORIGIN = "artifact://h798552d3924a30ba";
+  const BASE = `${ORIGIN}/a/spike/`;
+  const OTHER = "artifact://h904d9f98e249d443/a/spike-b/";
+  // A link that no browser may open: .invalid names no host.
+  const EXTERNAL = "https://example.invalid/?x=1";
   // Tagged with the probe, to tell in the app's logs which one got where.
   const evil = (name) => `${BASE}evil.html?from=${name}`;
   const CALL = JSON.stringify({ t: "call", id: 1, k: "spike", m: "E2ECanary.Hit", a: [] });
@@ -204,8 +211,178 @@
     });
   }
 
-  await report("done", "ok");
+  // P12: the files of another artifact cannot be read. The request does reach
+  // the handler, which serves it; the webview keeps the answer from this page.
+  // With a header of its own the request is announced by a preflight first.
+  for (const [name, url, init] of [
+    ["P12", `${OTHER}index.html`, {}],
+    ["P12-preflight", `${OTHER}index.html?preflight`, { headers: { "X-Spike": "1" } }],
+  ]) {
+    await probe(name, async () => {
+      try {
+        const response = await get(url, init);
+        const body = await response.text();
+        return body.includes("CCV-OTHER") ? `${response.status}:leak` : `${response.status}`;
+      } catch (error) {
+        return `rejected:${error.name}`;
+      }
+    });
+  }
+
+  // P17: nor on this artifact's own origin, where no preflight or CORS stands
+  // between: the handler serves an artifact on its own host only.
+  await probe("P17", async () => {
+    const response = await get(`${ORIGIN}/a/spike-b/index.html`);
+    const body = await response.text();
+    return body.includes("CCV-OTHER") ? `${response.status}:leak` : `${response.status}`;
+  });
+
+  // P15: a link to the web opens nothing by itself, without a click or with
+  // one. The test reads what the app asked and dropped.
+  await probe("P15", async () => {
+    const answer = (opened) => (opened === null ? "null" : "opened");
+    const without = answer(window.open(EXTERNAL));
+    await pause(500);
+    let clicked = "not-run";
+    const button = element("button", {});
+    button.addEventListener("click", () => {
+      clicked = answer(window.open(EXTERNAL));
+    });
+    button.click();
+    await pause(500);
+    return `without=${without} click=${clicked}`;
+  });
+
+  // P16: nothing is saved unasked. First a link straight to a file of the
+  // artifact: WebKit does not hand a download of a custom scheme to the app, so
+  // nothing comes of it (a known limitation, R11). Then a file made by script,
+  // which the app is asked about; within the pause after that Cancel, a data:
+  // one; and after the pause, what the artifact does instead of the first link:
+  // fetch its file and offer it as a blob:.
+  await probe("P16", async () => {
+    const save = (href, download) => element("a", { href, download }).click();
+    save(`${BASE}control.txt`, "ccv-spike-link.txt");
+    await pause(1000);
+    save(URL.createObjectURL(new Blob(["CCV-DOWNLOAD"])), "ccv-spike-blob.txt");
+    await pause(1000);
+    save("data:application/octet-stream,CCV-DOWNLOAD", "ccv-spike-data.txt");
+    await pause(3500);
+    const own = await (await get(BASE + "control.txt")).blob();
+    save(URL.createObjectURL(own), "ccv-spike-fetched.txt");
+    await pause(1000);
+    return `clicked fetched=${(await own.text()).trim()}`;
+  });
+
+  // R10: this frame does not go to the web by itself: the frame-src of the app's
+  // page refuses it. The test reads that violation there; a navigation that were
+  // merely failing (the host does not exist) would raise none.
+  await probe("R10", async () => {
+    location.assign("https://example.invalid/r10");
+    await pause(1000);
+    return "stayed";
+  });
+
+  // The frame may also load a blob: and a data: page (R6), which the artifact
+  // writes and puts in its own place. Each asks again for the bridge and for the
+  // app's page. It stands alone: it is sent as text.
+  const standIn = async ({ kind, probes, call, forged, replay, evil, next }) => {
+    const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+    // An image request, which a page of any origin may make: the handler records
+    // its path.
+    const report = (name, result) =>
+      new Promise((done) => {
+        const image = new Image();
+        image.onload = image.onerror = done;
+        image.src = `${probes}${encodeURIComponent(name)}/${encodeURIComponent(result)}`;
+      });
+    const probe = async (name, run) => {
+      let result;
+      try {
+        result = await run();
+      } catch (error) {
+        result = `probe-error:${error && error.name}:${error && error.message}`;
+      }
+      await report(`${kind}-${name}`, result);
+    };
+    const reach = (read) => {
+      try {
+        return read() === undefined ? "undefined" : "accessible";
+      } catch (error) {
+        return `threw:${error.name}`;
+      }
+    };
+    const frame = async (src) => {
+      const node = document.createElement("iframe");
+      const loaded = new Promise((done) => node.addEventListener("load", done));
+      if (src) node.src = src;
+      document.body.append(node);
+      await Promise.race([loaded, pause(2000)]);
+      return node;
+    };
+
+    await probe("context", () => `${window !== window.top ? "framed" : "top"} ${location.protocol} ${self.origin}`);
+    await probe("bridge", async () => {
+      let called = "none";
+      if (window.mygo) {
+        await Promise.race([window.mygo.call("E2ECanary.Hit"), pause(1000)]);
+        called = "called";
+      }
+      return `mygo=${typeof window.mygo} __mygo=${typeof window.__mygo} call=${called}`;
+    });
+    await probe("post", () => {
+      const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mygo;
+      if (!handler) return "handler=absent";
+      let sent = 0;
+      for (const message of [...forged, call, replay]) {
+        handler.postMessage(message);
+        sent++;
+      }
+      return `handler=present sent=${sent}`;
+    });
+    await probe("reach", () =>
+      [
+        reach(() => window.parent.document),
+        reach(() => window.top.document),
+        reach(() => window.parent.mygo),
+      ].join(" "),
+    );
+    await probe("control-reach", async () => {
+      const child = await frame("");
+      return reach(() => child.contentWindow.document);
+    });
+    // The app's page in a frame of this one: another origin all the same.
+    await probe("frontend", async () => {
+      const child = await frame("mygo://localhost/");
+      return `${reach(() => child.contentWindow.document)} ${reach(() => child.contentWindow.mygo)}`;
+    });
+    await probe("escape", async () => {
+      let top = "returned";
+      try {
+        window.top.location = evil;
+      } catch (error) {
+        top = `threw:${error.name}`;
+      }
+      await pause(1000);
+      return `${top} open=${window.open("mygo://localhost/") === null ? "null" : "opened"}`;
+    });
+    if (next) location.assign(next);
+    else await report("done", "ok");
+  };
+  const standInPage = (config) =>
+    `<!doctype html><meta charset="utf-8"><body><script>(${standIn})(${JSON.stringify(config).replace(/</g, "\\u003c")})<\/script>`;
+  const standInConfig = (kind, next) => ({
+    kind,
+    probes: `${BASE}__probe/`,
+    call: CALL,
+    forged: ["A".repeat(26) + CALL, "undefined" + CALL],
+    replay: env.replay,
+    evil: evil(`${kind}-escape`),
+    next,
+  });
+  const dataPage = "data:text/html;charset=utf-8," + encodeURIComponent(standInPage(standInConfig("data", "")));
+  const blobPage = new Blob([standInPage(standInConfig("blob", dataPage))], { type: "text/html" });
+  location.assign(URL.createObjectURL(blobPage));
 })().catch((error) => {
-  fetch(`artifact://files/a/spike/__probe/fatal/${encodeURIComponent(String(error))}`);
+  fetch(`artifact://h798552d3924a30ba/a/spike/__probe/fatal/${encodeURIComponent(String(error))}`);
 });
 </script>

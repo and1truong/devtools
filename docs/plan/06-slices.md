@@ -250,7 +250,7 @@ the repo root unless shown with `cd ccviewer`.
 - Files: `frontend/src/lib/markdown/{parse.ts,urls.ts}` + tests, `frontend/src/app/Markdown.tsx`.
 - Spec: 09 lines 91-93 (renderer features, allow-list, TOC data), R7.
 - Accept: every feature of 09 line 91; raw HTML shown as text; URL allow-list and
-  relative resolution against `filesBase/a/<id>/`; rejected link/image forms exactly as
+  relative resolution against `AppInfo.ArtifactURL(id)`; rejected link/image forms exactly as
   spec; heading ids `h-…`; XSS corpus test (≥30 payloads) produces no element with event
   handlers or `javascript:`/`data:text/html` URLs.
 - Commit: `S8: strict Markdown renderer`
@@ -335,7 +335,7 @@ the repo root unless shown with `cd ccviewer`.
 - Accept: paths `/a/<id>/…` and `/_vendor/<hash>/…` only; GET/HEAD only; `os.Root`;
   wrapper for tsx at `""`/`index.html`; content types (md/tsx/ts/jsx as text/plain),
   sniffing, Range/conditional, headers (no-cache, nosniff, no-referrer; vendor immutable);
-  trashed artifacts still served; `AppInfo.Get().filesBase` per OS; untrusted artifact window.
+  trashed artifacts still served; `AppInfo.ArtifactURL(id)` per OS; untrusted artifact window.
 - Commit: `S15: artifact scheme handler and untrusted artifact window`
 
 ### S16 — Artifacts UI: list, edit drawer, trash page

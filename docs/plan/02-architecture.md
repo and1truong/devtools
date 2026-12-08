@@ -220,7 +220,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | DELETE /api/artifacts/{id} | `Artifacts.Delete(id)` |
 | (new) | `Artifacts.PickFiles(ctx, mode)` native open dialog (file / folder) returning paths |
 | (new) | `Artifacts.OpenWindow(id)` untrusted artifact window |
-| (new) | `AppInfo.Get()` → filesBase, itemsDir, platform, version (no `claudeAvailable`: the first check can take seconds, so pages call `Insights.Status`; revised in S7) |
+| (new) | `AppInfo.Get()` → itemsDir, platform, version; `AppInfo.ArtifactURL(id)` / `ArtifactURLs(ids)` (S7c; `filesBase` removed, each artifact has its own origin) (no `claudeAvailable`: the first check can take seconds, so pages call `Insights.Status`; revised in S7) |
 | (new) | `AppInfo.OpenWindow(route)` new trusted app window (Cmd+click) |
 | (new) | `AppInfo.OpenExternal(url)` http/https/mailto only |
 | (new) | `AppInfo.CopyText(text)` clipboard |
@@ -299,7 +299,7 @@ session's own transcript, else `subagent.agentId`. Both paged replies carry `fro
 - Custom scheme origins differ on Windows (`http://<scheme>.localhost`, hosts as
   `http://<host>.<scheme>.localhost`). Artifact URLs come only from Go
   (`internal/app/origins.go`, by `runtime.GOOS`): `AppInfo.ArtifactURL(id)` /
-  `ArtifactURLs(ids)` and `filesBase` for Markdown link resolution. The frontend CSP lists both
+  `ArtifactURLs(ids)`; Markdown relative links resolve against `ArtifactURL(id)` (S7c). The frontend CSP lists both
   forms (R6) and needs no build-time platform value (`CCV_PLATFORM` removed after S7b).
 - WebView2 serves custom schemes to iframes only on runtime ≥127 (`ICoreWebView2_22`);
   Linux (WebKitGTK) has no frame info, MyGo relies on the secret there. Re-run the e2e

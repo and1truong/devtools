@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,16 +34,57 @@ func TestAppInfoWaitsForStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.ItemsDir != filepath.Join(d.Artifacts, "items") || info.Platform != runtime.GOOS ||
-		info.FilesBase != FilesBase(runtime.GOOS) {
+	if info.ItemsDir != filepath.Join(d.Artifacts, "items") || info.Platform != runtime.GOOS {
 		t.Errorf("info = %+v", info)
+	}
+}
+
+func TestAppInfoArtifactURLs(t *testing.T) {
+	service := NewAppInfo(&Holder{}, NewWindows(false))
+	one := ArtifactURL(runtime.GOOS, "one")
+	if got, err := service.ArtifactURL("one"); err != nil || got != one {
+		t.Errorf("%q, %v", got, err)
+	}
+	got, err := service.ArtifactURLs([]string{"one", "two"})
+	if want := map[string]string{"one": one, "two": ArtifactURL(runtime.GOOS, "two")}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("%v, %v", got, err)
+	}
+	if got, err := service.ArtifactURLs(nil); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("%#v, %v", got, err)
+	}
+	for _, id := range []string{"", "new", "trash", "One", "../x", "a/b", "a?b", "a#b"} {
+		if got, err := service.ArtifactURL(id); err == nil || got != "" {
+			t.Errorf("%q: %q, %v", id, got, err)
+		}
+		if got, err := service.ArtifactURLs([]string{"one", id}); err == nil || got != nil {
+			t.Errorf("%q: %v, %v", id, got, err)
+		}
+	}
+}
+
+// A link the app's own page asks for goes to the system without a question.
+func TestAppInfoOpensExternal(t *testing.T) {
+	windows := NewWindows(false)
+	p := &fakePrompter{}
+	windows.prompts = p // never the real browser
+	service := NewAppInfo(&Holder{}, windows)
+	for _, u := range []string{"https://example.invalid/a", "mailto:a@example.invalid"} {
+		if err := service.OpenExternal(u); err != nil {
+			t.Error(err)
+		}
+	}
+	if want := []string{"open https://example.invalid/a", "open mailto:a@example.invalid"}; !slices.Equal(p.log(), want) {
+		t.Errorf("%q", p.log())
 	}
 }
 
 // Neither call reaches the application, which this test does not have.
 func TestAppInfoRefuses(t *testing.T) {
 	holder := &Holder{}
-	service := NewAppInfo(holder, NewWindows(false))
+	windows := NewWindows(false)
+	p := &fakePrompter{}
+	windows.prompts = p // never the real browser
+	service := NewAppInfo(holder, windows)
 	if err := service.OpenWindow("/"); err == nil || err.Error() != "starting" {
 		t.Errorf("a window before publishing: %v", err)
 	}
@@ -53,6 +96,9 @@ func TestAppInfoRefuses(t *testing.T) {
 		if err := service.OpenExternal(u); err == nil {
 			t.Errorf("%q was handed to the system", u)
 		}
+	}
+	if got := p.log(); len(got) != 0 {
+		t.Errorf("handed to the system: %q", got)
 	}
 }
 

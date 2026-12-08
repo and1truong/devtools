@@ -50,33 +50,34 @@ func (i *Insights) Create(ctx context.Context, file, kind string) (insights.Insi
 	return d.Insights.Create(ctx, file, kind)
 }
 
-// Running returns the kinds being generated for a session.
-func (i *Insights) Running(file string) ([]string, error) {
+// Running returns the kinds being generated for the session with the id.
+func (i *Insights) Running(id string) ([]string, error) {
 	d, err := i.deps.Get()
 	if err != nil {
 		return nil, err
 	}
-	return d.Insights.Running(file)
+	return d.Insights.Running(id)
 }
 
-// Cancel stops the generation of the kind, if one is under way. Nothing is
-// stored then.
-func (i *Insights) Cancel(file, kind string) error {
+// Cancel stops the generation of the kind for the session with the id, if one
+// is under way. Nothing is stored then.
+func (i *Insights) Cancel(id, kind string) error {
 	d, err := i.deps.Get()
 	if err != nil {
 		return err
 	}
-	return d.Insights.Cancel(file, kind)
+	return d.Insights.Cancel(id, kind)
 }
 
-// Status says whether Claude Code can be run, and if not why. The first answer
-// may take seconds.
-func (i *Insights) Status(ctx context.Context) (insights.ClaudeStatus, error) {
+// Status says whether Claude Code can be run, and if not why. A problem is
+// remembered for 30 seconds; with recheck claude is looked for afresh. An answer
+// that is looked for may take seconds.
+func (i *Insights) Status(ctx context.Context, recheck bool) (insights.ClaudeStatus, error) {
 	d, err := i.deps.Get()
 	if err != nil {
 		return insights.ClaudeStatus{}, err
 	}
-	return d.Insights.Status(ctx)
+	return d.Insights.Status(ctx, recheck)
 }
 
 // Delete removes the insight of the kind, if there is one.

@@ -43,9 +43,9 @@ func progressEnv(t *testing.T) (env, *reports) {
 	return e, r
 }
 
-func (e env) wantRunning(file string, kinds ...string) {
+func (e env) wantRunning(session string, kinds ...string) {
 	e.t.Helper()
-	got, err := e.Running(file)
+	got, err := e.Running(session)
 	if err != nil || got == nil || !slices.Equal(got, kinds) {
 		e.t.Errorf("running = %#v, %v, want %v", got, err, kinds)
 	}
@@ -79,17 +79,17 @@ func progress(kind, state string) InsightProgress {
 func TestRunningAndDone(t *testing.T) {
 	e, r := progressEnv(t)
 	t.Setenv("FAKE_CLAUDE_MODE", "hold")
-	e.wantRunning(file)
+	e.wantRunning(id)
 
 	summary := e.start(ctx, KindSummary)
 	e.claude.wait("call", 1)
 	r.want(t, progress(KindSummary, "running"))
-	e.wantRunning(file, KindSummary)
+	e.wantRunning(id, KindSummary)
 	learnings := e.start(ctx, KindLearnings)
 	e.claude.wait("call", 2)
 	r.want(t, progress(KindLearnings, "running"))
-	e.wantRunning(file, KindLearnings, KindSummary)
-	e.wantRunning("p/" + other + ".jsonl")
+	e.wantRunning(id, KindLearnings, KindSummary)
+	e.wantRunning(other)
 	// A refused call reports nothing.
 	if _, err := e.Create(ctx, file, KindSummary); !errors.Is(err, ErrBusy) {
 		t.Error(err)
@@ -102,7 +102,7 @@ func TestRunningAndDone(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	e.wantRunning(file)
+	e.wantRunning(id)
 	r.mu.Lock()
 	slices.SortFunc(r.list, func(a, b InsightProgress) int { return strings.Compare(a.Kind, b.Kind) })
 	r.mu.Unlock()
@@ -111,7 +111,7 @@ func TestRunningAndDone(t *testing.T) {
 	// A result is there once it is reported done.
 	e.progress = func(p InsightProgress) {
 		if p.State == StateDone {
-			if got, err := e.Running(p.File); err != nil || len(got) != 0 {
+			if got, err := e.Running(id); err != nil || len(got) != 0 {
 				t.Errorf("running at done: %v, %v", got, err)
 			}
 			if got := e.get(); len(got) != 2 {
@@ -131,7 +131,7 @@ func TestFailureIsReported(t *testing.T) {
 	}
 	r.want(t, progress(KindSummary, "running"), InsightProgress{File: file, Kind: KindSummary,
 		State: "failed", Error: "Claude Code CLI failed: bad key ***"})
-	e.wantRunning(file)
+	e.wantRunning(id)
 
 	// What is checked before the lock is held is not a generation.
 	for _, c := range []struct{ file, kind string }{{file, "other"}, {"p/missing.jsonl", KindSummary}} {
@@ -149,39 +149,42 @@ func TestCancel(t *testing.T) {
 	e.claude.wait("pid", 1)
 
 	// Cancelling something else leaves it running.
-	if err := e.Cancel(file, KindLearnings); err != nil {
+	if err := e.Cancel(id, KindLearnings); err != nil {
 		t.Error(err)
 	}
-	if err := e.Cancel("p/"+other+".jsonl", KindSummary); err != nil {
+	if err := e.Cancel(other, KindSummary); err != nil {
 		t.Error(err)
 	}
-	e.wantRunning(file, KindSummary)
+	e.wantRunning(id, KindSummary)
 
-	if err := e.Cancel(file, KindSummary); err != nil {
+	if err := e.Cancel(id, KindSummary); err != nil {
 		t.Fatal(err)
 	}
 	if err := ended(t, done); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v", err)
 	}
-	e.wantRunning(file)
+	e.wantRunning(id)
 	r.want(t, progress(KindSummary, "running"), progress(KindSummary, "canceled"))
 	if got := e.get(); len(got) != 0 {
 		t.Errorf("stored = %+v", got)
 	}
 	// Nothing to cancel any more.
-	if err := e.Cancel(file, KindSummary); err != nil {
+	if err := e.Cancel(id, KindSummary); err != nil {
 		t.Error(err)
 	}
 	r.want(t)
 
-	if err := e.Cancel(file, "other"); !errors.Is(err, ErrUnknownKind) {
+	if err := e.Cancel(id, "other"); !errors.Is(err, ErrUnknownKind) {
 		t.Error(err)
 	}
-	if err := e.Cancel("../x.jsonl", KindSummary); err == nil || err.Error() != "bad file" {
-		t.Error(err)
-	}
-	if _, err := e.Running("../x.jsonl"); err == nil || err.Error() != "bad file" {
-		t.Error(err)
+	// An id, not a file: nothing else is taken.
+	for _, bad := range []string{"", file, "../x", "a.jsonl", strings.Repeat("a", 101)} {
+		if err := e.Cancel(bad, KindSummary); err == nil || err.Error() != "bad id" {
+			t.Errorf("cancel %q: %v", bad, err)
+		}
+		if _, err := e.Running(bad); err == nil || err.Error() != "bad id" {
+			t.Errorf("running %q: %v", bad, err)
+		}
 	}
 }
 
@@ -197,7 +200,7 @@ func TestRunningAfterTheCallersContextEnded(t *testing.T) {
 	if err := ended(t, done); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v", err)
 	}
-	e.wantRunning(file)
+	e.wantRunning(id)
 	r.want(t, progress(KindSummary, "running"), progress(KindSummary, "canceled"))
 
 	// It can be started again.
@@ -208,7 +211,7 @@ func TestRunningAfterTheCallersContextEnded(t *testing.T) {
 
 func (e env) wantStatus(want ClaudeStatus) {
 	e.t.Helper()
-	got, err := e.Status(ctx)
+	got, err := e.Status(ctx, false)
 	if err != nil || got != want {
 		e.t.Errorf("status = %+v, %v, want %+v", got, err, want)
 	}
@@ -275,9 +278,168 @@ func TestStatusOfAContextThatEnded(t *testing.T) {
 	e := newEnv(t)
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := e.Status(gone); !errors.Is(err, context.Canceled) {
+	if _, err := e.Status(gone, false); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 	e.wantStatus(available) // nothing was kept of the abandoned check
 	e.Close()
+}
+
+// The session is on no disk any more, and what runs for it can still be asked
+// about and stopped.
+func TestRunningAndCancelLookAtNoFile(t *testing.T) {
+	e, r := progressEnv(t)
+	t.Setenv("FAKE_CLAUDE_MODE", "sleep")
+	done := e.start(ctx, KindSummary)
+	e.claude.wait("pid", 1)
+	if err := os.Remove(filepath.Join(e.dirs.Sessions, file)); err != nil {
+		t.Fatal(err)
+	}
+	e.wantRunning(id, KindSummary)
+	if err := e.Cancel(id, KindSummary); err != nil {
+		t.Fatal(err)
+	}
+	if err := ended(t, done); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v", err)
+	}
+	r.want(t, progress(KindSummary, "running"), progress(KindSummary, "canceled"))
+}
+
+func TestTrashCancelsTheGenerationsOfTheSession(t *testing.T) {
+	e, r := progressEnv(t)
+	t.Setenv("FAKE_CLAUDE_MODE", "sleep")
+	summary := e.start(ctx, KindSummary)
+	e.claude.wait("pid", 1)
+	learnings := e.start(ctx, KindLearnings)
+	e.claude.wait("pid", 2)
+	elsewhere := make(chan error, 1)
+	go func() {
+		_, err := e.Create(ctx, "p/"+other+".jsonl", KindSummary)
+		elsewhere <- err
+	}()
+	e.claude.wait("pid", 3)
+
+	if err := e.list.Trash(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	for _, done := range []<-chan error{summary, learnings} {
+		if err := ended(t, done); !errors.Is(err, context.Canceled) {
+			t.Errorf("error = %v", err)
+		}
+	}
+	e.wantRunning(id)
+	e.wantRunning(other, KindSummary)
+	for _, session := range []string{id, other} {
+		got, err := e.read(ctx, session, "")
+		if err != nil || len(got) != 0 {
+			t.Errorf("stored = %+v, %v", got, err)
+		}
+	}
+	r.mu.Lock()
+	var canceled int
+	for _, p := range r.list {
+		if p.File == file && p.State == StateCanceled {
+			canceled++
+		}
+	}
+	r.mu.Unlock()
+	if canceled != 2 {
+		t.Errorf("reported canceled %d times", canceled)
+	}
+
+	if err := e.Cancel(other, KindSummary); err != nil {
+		t.Fatal(err)
+	}
+	if err := ended(t, elsewhere); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// A file that left while Claude was answering, by whatever means, gets nothing
+// stored.
+func TestNothingIsStoredForAFileThatLeft(t *testing.T) {
+	e, r := progressEnv(t)
+	t.Setenv("FAKE_CLAUDE_MODE", "hold")
+	done := e.start(ctx, KindSummary)
+	e.claude.wait("call", 1)
+	if err := os.Rename(filepath.Join(e.dirs.Sessions, file), filepath.Join(e.dirs.Root, "gone.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(e.claude.record, "release"))
+	err := ended(t, done)
+	if !errors.Is(err, ErrTrashed) || err.Error() != "session was moved to Trash" {
+		t.Errorf("error = %v", err)
+	}
+	if got, err := e.read(ctx, id, ""); err != nil || len(got) != 0 {
+		t.Errorf("stored = %+v, %v", got, err)
+	}
+	failed := progress(KindSummary, "failed")
+	failed.Error = "session was moved to Trash"
+	r.want(t, progress(KindSummary, "running"), failed)
+}
+
+// clock moves the time of the service only when told.
+func (e env) clock() (pass func(time.Duration)) {
+	now := time.Now()
+	e.now = func() time.Time { return now }
+	return func(d time.Duration) { now = now.Add(d) }
+}
+
+// That claude cannot be run is believed for 30 seconds only, so installing it
+// needs no restart.
+func TestStatusForgetsAProblemAfter30Seconds(t *testing.T) {
+	e := newEnv(t)
+	pass := e.clock()
+	moved := filepath.Join(e.dirs.Root, "claude")
+	e.withClaude(moved)
+	e.wantStatus(notFound)
+	if err := os.Symlink(e.claude.path, moved); err != nil {
+		t.Fatal(err)
+	}
+	pass(problemKept - time.Nanosecond)
+	e.wantStatus(notFound)
+	pass(time.Nanosecond)
+	e.wantStatus(available)
+
+	// That it can be run is kept.
+	if err := os.Remove(moved); err != nil {
+		t.Fatal(err)
+	}
+	pass(time.Hour)
+	e.wantStatus(available)
+}
+
+func TestStatusForgetsAnUnsupportedVersionAfter30Seconds(t *testing.T) {
+	e := newEnv(t)
+	pass := e.clock()
+	t.Setenv("FAKE_CLAUDE_OMIT", "--safe-mode")
+	want := ClaudeStatus{Problem: "unsupported Claude Code version: missing --safe-mode"}
+	e.wantStatus(want)
+	t.Setenv("FAKE_CLAUDE_OMIT", "") // updated
+	e.wantStatus(want)
+	pass(problemKept)
+	e.wantStatus(available)
+}
+
+func TestStatusRecheck(t *testing.T) {
+	e := newEnv(t)
+	e.clock()
+	moved := filepath.Join(e.dirs.Root, "claude")
+	e.withClaude(moved)
+	recheck := func(want ClaudeStatus) {
+		t.Helper()
+		if got, err := e.Status(ctx, true); err != nil || got != want {
+			t.Errorf("status = %+v, %v, want %+v", got, err, want)
+		}
+	}
+	e.wantStatus(notFound)
+	if err := os.Symlink(e.claude.path, moved); err != nil {
+		t.Fatal(err)
+	}
+	recheck(available)
+	e.wantStatus(available) // and it is what is kept
+	// The flags are asked about again too, as after another version was put in.
+	t.Setenv("FAKE_CLAUDE_OMIT", "--safe-mode")
+	e.wantStatus(available)
+	recheck(ClaudeStatus{Problem: "unsupported Claude Code version: missing --safe-mode"})
 }

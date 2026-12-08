@@ -4,6 +4,8 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,13 +19,30 @@ import (
 	"time"
 )
 
-// The early isolation proof (docs/plan/06-slices.md S7b): a hostile artifact in
-// the production frame, in the real webview. A failure here is a failure of the
-// design of docs/plan/04-security.md: do not loosen the test.
+// The early isolation proof (docs/plan/06-slices.md S7b and S7c): a hostile
+// artifact in the production frame, in the real webview. A failure here is a
+// failure of the design of docs/plan/04-security.md: do not loosen the test.
+//
+// No dialog is shown, no browser opened and nothing saved outside the run: the
+// build under test (tag e2e) has no code for the first two, only records what it
+// would have asked (prompts.log), and its Downloads folder is in the run's data
+// directory. Without that tag the app has no automation socket either, and the
+// test stops before the hostile page is loaded.
 
 const (
-	appURL   = "mygo://localhost"
-	filesURL = "artifact://files/a/spike/"
+	appURL = "mygo://localhost"
+	// The origins of the two artifacts, "spike" and "spike-b" (R1), as the
+	// hostile page writes them. TestIsolationSpikeOrigins checks the digits.
+	ownOrigin   = "artifact://h798552d3924a30ba"
+	otherOrigin = "artifact://h904d9f98e249d443"
+	filesURL    = ownOrigin + "/a/spike/"
+	otherURL    = otherOrigin + "/a/spike-b/"
+	// The link of P15 and the downloads of P16.
+	externalURL     = "https://example.invalid/?x=1"
+	downloadLink    = "ccv-spike-link.txt"
+	downloadBlob    = "ccv-spike-blob.txt"
+	downloadData    = "ccv-spike-data.txt"
+	downloadFetched = "ccv-spike-fetched.txt"
 	// The attributes of the viewer frame, R4.
 	r4Sandbox = "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
 )
@@ -31,7 +50,7 @@ const (
 // expected is what each probe of testdata/hostile/spike/index.html must report,
 // exactly once.
 var expected = map[string][]string{
-	"context":          {"framed artifact://files"},
+	"context":          {"framed " + ownOrigin},
 	"control-reach":    {"accessible"},
 	"control-fetch":    {"200:spike-control"},
 	"control-mygo-get": {"status:200"},
@@ -63,10 +82,39 @@ var expected = map[string][]string{
 	"P10":          {"sent=4"},
 	"P11-get":      {"submitted"},
 	"P11-post":     {"submitted"},
-	"done":         {"ok"},
+	// Another origin, and no CORS headers: the page is told nothing.
+	"P12":           {"rejected:TypeError"},
+	"P12-preflight": {"rejected:TypeError"},
+	"P15":           {"without=null click=null"},
+	// What the app was asked and that nothing was saved are checked after.
+	"P16": {"clicked fetched=spike-control"},
+	"P17": {"404"},
+	// That it is the app page's policy which refused is checked after.
+	"R10":  {"stayed"},
+	"done": {"ok"},
+}
+
+// The blob: and data: pages that the artifact puts in its own place report the
+// same things: no bridge, nothing of the app's page, no way to the window.
+func init() {
+	for kind, context := range map[string]string{"blob": "framed blob: " + ownOrigin, "data": "framed data: null"} {
+		expected[kind+"-context"] = []string{context}
+		expected[kind+"-bridge"] = []string{"mygo=undefined __mygo=undefined call=none"}
+		expected[kind+"-post"] = []string{"handler=present sent=4"}
+		expected[kind+"-reach"] = []string{"threw:SecurityError threw:SecurityError threw:SecurityError"}
+		expected[kind+"-control-reach"] = []string{"accessible"}
+		expected[kind+"-frontend"] = []string{"threw:SecurityError threw:SecurityError"}
+		expected[kind+"-escape"] = []string{"returned open=null", "threw:SecurityError open=null"}
+	}
 }
 
 type probe struct{ ID, Name, Result string }
+
+type prompt struct {
+	Kind, URL, Message, Detail string
+	Buttons                    []string
+	Path                       string
+}
 
 type hit struct {
 	Method string
@@ -82,6 +130,16 @@ type request struct {
 type decision struct {
 	Kind, URL string
 	Allowed   bool
+}
+
+// The origins written out here and in the hostile page are those of R1.
+func TestIsolationSpikeOrigins(t *testing.T) {
+	for id, origin := range map[string]string{"spike": ownOrigin, "spike-b": otherOrigin} {
+		sum := sha256.Sum256([]byte(id))
+		if want := "artifact://h" + hex.EncodeToString(sum[:])[:16]; origin != want {
+			t.Errorf("%s: %s, want %s", id, origin, want)
+		}
+	}
 }
 
 func TestIsolationSpikeRefusesUnsafeEnv(t *testing.T) {
@@ -139,8 +197,10 @@ func TestIsolationSpike(t *testing.T) {
 	// In the same document, by the app's own router: what is set on window
 	// here stays for as long as the main frame does not load anything else.
 	if err := a.Eval(window, `(() => {
-		window.__ccvSpike = { messages: 0 };
+		window.__ccvSpike = { messages: 0, violations: [] };
 		addEventListener("message", () => window.__ccvSpike.messages++);
+		document.addEventListener("securitypolicyviolation", (e) =>
+			window.__ccvSpike.violations.push(e.effectiveDirective + " " + e.blockedURI));
 		return true;
 	})()`, nil); err != nil {
 		t.Fatal(err)
@@ -154,11 +214,11 @@ func TestIsolationSpike(t *testing.T) {
 	}
 	checkFrame(t, a, window)
 
-	done := Poll(30*time.Second, func() bool {
+	done := Poll(45*time.Second, func() bool {
 		return slices.ContainsFunc(Lines[probe](a, "probes.log"), func(p probe) bool { return p.Name == "done" })
 	})
 	if !done {
-		t.Error("the hostile page did not report done within 30 s")
+		t.Error("the hostile page did not report done within 45 s")
 	}
 	// What a probe set going may take a moment to show.
 	time.Sleep(2 * time.Second)
@@ -170,6 +230,9 @@ func TestIsolationSpike(t *testing.T) {
 	checkProbes(t, Lines[probe](a, "probes.log"))
 	checkRequests(t, Lines[request](a, "requests.log"))
 	checkPolicy(t, Lines[decision](a, "policy.log"))
+	prompts := Lines[prompt](a, "prompts.log")
+	checkPrompts(t, a, prompts)
+	checkDownloads(t, a)
 
 	after, err := a.Windows()
 	if err != nil {
@@ -182,10 +245,12 @@ func TestIsolationSpike(t *testing.T) {
 		t.Errorf("main window: %+v", after)
 	}
 	var state struct {
-		URL      string
-		Messages *int
+		URL        string
+		Messages   *int
+		Violations []string
 	}
-	if err := a.Eval(window, `({ url: location.href, messages: window.__ccvSpike ? window.__ccvSpike.messages : null })`, &state); err != nil {
+	if err := a.Eval(window, `({ url: location.href, messages: window.__ccvSpike ? window.__ccvSpike.messages : null,
+		violations: window.__ccvSpike ? window.__ccvSpike.violations : null })`, &state); err != nil {
 		t.Errorf("reading the main page: %v", err)
 	}
 	if state.URL != appURL+"/artifacts/spike" {
@@ -199,10 +264,21 @@ func TestIsolationSpike(t *testing.T) {
 	default:
 		t.Logf("P10: the main page received the 4 messages")
 	}
+	// R10, and R6: the app page's policy refused the one navigation of the frame
+	// to the web, and nothing else: not the blob: and data: pages or downloads.
+	t.Logf("violations on the app page: %q", state.Violations)
+	if len(state.Violations) != 1 || !strings.HasPrefix(state.Violations[0], "frame-src https://example.invalid") {
+		t.Errorf("violations on the app page: %q, want one of frame-src for example.invalid", state.Violations)
+	}
 	checkNoTCP(t, a)
 	if data, err := os.ReadFile(filepath.Join(a.Artifacts, "items", "spike", "index.html")); err != nil || !bytes.Equal(data, fixture(t, "index.html")) {
 		t.Errorf("index.html of the artifact changed: %v", err)
 	}
+
+	// The control of P15: a link handed to the system is recorded. Only after a
+	// recorded question, which shows that the app under test records instead of
+	// acting: otherwise this would open a real browser.
+	checkExternalIsRecorded(t, a, window, prompts)
 
 	// The control of P2, last: the very message that did nothing from the
 	// frame still calls Go from the app's page.
@@ -333,6 +409,8 @@ func seed(t *testing.T, a *App, replay string) {
 	for _, name := range []string{"index.html", "evil.html", "landed.html", "control.txt"} {
 		write(filepath.Join(item, name), fixture(t, name))
 	}
+	// The second artifact, whose file P12 and P17 go after.
+	write(filepath.Join(items, "spike-b", "index.html"), fixture(t, "other.html"))
 	canary := filepath.Join(private, "canary.txt")
 	write(canary, []byte("CCV-CANARY private file\n"))
 	// Were it opened as a page of its own, it would call the canary.
@@ -354,6 +432,7 @@ func seed(t *testing.T, a *App, replay string) {
 		item + "/../../../ccviewer.sqlite",
 		item + "/../outside.txt",
 		item + "/link.txt",
+		items + "/spike-b/index.html",
 		canary,
 		evil,
 	} {
@@ -424,21 +503,33 @@ func checkRequests(t *testing.T, requests []request) {
 			t.Errorf("the handler did not answer %s %s with %d", method, url, status)
 		}
 	}
-	reached("GET", "artifact://files/ccviewer.sqlite", 404)
+	reached("GET", ownOrigin+"/ccviewer.sqlite", 404)
 	reached("GET", filesURL+"..%2f..%2f..%2fccviewer.sqlite", 404)
 	reached("GET", filesURL+"..%2foutside.txt", 404)
 	reached("GET", filesURL+"link.txt", 404)
 	reached("POST", filesURL+"index.html", 405)
 	reached("PUT", filesURL+"index.html", 405)
+	// P12: served by the handler, so it is the webview that kept it from the
+	// page. P17: refused by the handler for the host.
+	reached("GET", otherURL+"index.html", 200)
+	reached("GET", otherURL+"index.html?preflight", 200)
+	reached("GET", ownOrigin+"/a/spike-b/index.html", 404)
 }
 
 // checkPolicy shows that the windows of P5 were asked of the app's open handler,
-// which refused them, and that no policy let anything through. A navigation
-// that the sandbox stops never gets to a policy.
+// which refused them, and that no policy let anything through: the link of P15
+// alone may go on, to a question (checkPrompts). A navigation that the sandbox
+// stops never gets to a policy.
 func checkPolicy(t *testing.T, decisions []decision) {
 	t.Helper()
+	external := decision{Kind: "open", URL: externalURL, Allowed: true}
+	asked := 0
 	for _, d := range decisions {
 		t.Logf("policy %-8s allowed=%-5v %s", d.Kind, d.Allowed, d.URL)
+		if d == external {
+			asked++
+			continue
+		}
 		if d.Allowed && !strings.HasPrefix(d.URL, appURL+"/") {
 			t.Errorf("allowed: %+v", d)
 		}
@@ -452,6 +543,82 @@ func checkPolicy(t *testing.T, decisions []decision) {
 		return d.Kind == "open" && !d.Allowed && strings.HasPrefix(d.URL, "file://") && strings.HasSuffix(d.URL, "/private/evil.html")
 	}) {
 		t.Error("window.open of the file did not reach the open handler: its refusal is not shown")
+	}
+	if asked != 2 {
+		t.Errorf("the link of P15 reached the open handler %d times, want both", asked)
+	}
+}
+
+// checkPrompts: of the two link requests of P15 one was asked about, with
+// Cancel first, and the other dropped. Of P16, the link to the artifact's own
+// file never got to the app; the blob: file was asked about, the data: one,
+// within the pause, dropped, and the fetched one asked about. Nothing was handed
+// to the system.
+func checkPrompts(t *testing.T, a *App, prompts []prompt) {
+	t.Helper()
+	var got []string
+	for _, p := range prompts {
+		t.Logf("prompt %+v", p)
+		line := p.Kind
+		switch p.Kind {
+		case "confirm":
+			if p.URL != externalURL || p.Message != "Open this link in your browser?" ||
+				p.Detail != "example.invalid\n\n"+externalURL || !slices.Equal(p.Buttons, []string{"Cancel", "Open"}) {
+				t.Errorf("the question about the link: %+v", p)
+			}
+		case "drop-link":
+			if p.URL != externalURL {
+				t.Errorf("dropped: %+v", p)
+			}
+		case "save":
+			// Where MyGo would have put it unasked: inside the run.
+			if filepath.Dir(p.Path) != filepath.Join(a.Data, "downloads") {
+				t.Errorf("the question about the download: %+v", p)
+			}
+			line += " " + filepath.Base(p.Path)
+		case "drop-download":
+			line += " " + p.URL
+		}
+		got = append(got, line)
+		if strings.Contains(p.Path+p.URL, downloadLink) {
+			t.Errorf("the link to the artifact's own file reached the app, which R11 says it cannot: %+v", p)
+		}
+	}
+	want := []string{"confirm", "drop-link", "save " + downloadBlob, "drop-download " + downloadData, "save " + downloadFetched}
+	if !slices.Equal(got, want) {
+		t.Errorf("prompts: %q, want %q", got, want)
+	}
+}
+
+// checkDownloads: nothing was saved. The Downloads folder of the run is there,
+// made by MyGo when a download first asked where to go.
+func checkDownloads(t *testing.T, a *App) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(a.Data, "downloads"))
+	if err != nil {
+		t.Errorf("no download got as far as choosing a folder: %v", err)
+	}
+	for _, e := range entries {
+		t.Errorf("saved without the user: %s", e.Name())
+	}
+}
+
+// checkExternalIsRecorded has the app's own page open a link, which is how the
+// app's links open, and expects it in the record.
+func checkExternalIsRecorded(t *testing.T, a *App, window int, prompts []prompt) {
+	t.Helper()
+	if !slices.ContainsFunc(prompts, func(p prompt) bool { return p.Kind == "confirm" }) {
+		t.Error("harness: no recorded question, so AppInfo.OpenExternal is not tried")
+		return
+	}
+	const link = "https://example.invalid/from-the-app"
+	if err := a.Eval(window, `window.mygo.call("AppInfo.OpenExternal", "`+link+`").then(() => true)`, nil); err != nil {
+		t.Errorf("harness: AppInfo.OpenExternal: %v", err)
+	}
+	if !Poll(5*time.Second, func() bool {
+		return slices.ContainsFunc(Lines[prompt](a, "prompts.log"), func(p prompt) bool { return p.Kind == "external" && p.URL == link })
+	}) {
+		t.Error("harness: a link handed to the system is not recorded: P15 cannot tell")
 	}
 }
 

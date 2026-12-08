@@ -104,7 +104,7 @@ func TestClaudeSmoke(t *testing.T) {
 	service.SmokeHooks(work, func(stdout []byte) { output = slices.Clone(stdout) })
 
 	// Looks claude up and checks its flags; sends nothing.
-	status, err := service.Status(ctx)
+	status, err := service.Status(ctx, false)
 	if err != nil || !status.ClaudeAvailable {
 		t.Fatalf("status = %+v, %v", status, err)
 	}

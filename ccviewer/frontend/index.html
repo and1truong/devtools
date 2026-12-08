@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- docs/plan/04-security.md R6. The web build fills the placeholder in. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: __CCV_FILES_BASE__; frame-src __CCV_FILES_BASE__; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <!-- docs/plan/04-security.md R6. The same on every platform. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: artifact: http://*.artifact.localhost; frame-src artifact: http://*.artifact.localhost blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>CC Viewer</title>
     <!-- Absolute paths: the page is also served for nested routes. -->
