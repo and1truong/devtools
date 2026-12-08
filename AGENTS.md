@@ -9,14 +9,14 @@ task names before writing code.
 - No TCP listener, no HTTP server, ever (`net.Listen`, `http.ListenAndServe` are forbidden in
   `ccviewer/`). App data goes through MyGo bindings only; the only custom scheme is `artifact`.
 - Untrusted content (artifacts, transcript text) never runs in a trusted page: follow
-  `docs/plan/04-security.md` R1-R11. No `innerHTML`/`dangerouslySetInnerHTML`/`eval`, `window.open` or
+  `docs/plan/04-security.md` R1-R13. No `innerHTML`/`dangerouslySetInnerHTML`/`eval`, `window.open` or
   `target="_blank"` in the frontend (external links go through `AppInfo.OpenExternal`).
 - Transcripts are read-only; the only write is `Sessions.Trash`. Never read credential files.
   Never print or log tokens; route error text through `internal/redact`.
 - `main()` before `App.Run`, `init()` functions and package-level vars do no I/O: `mygo
   generate`/`mygo build` execute `main()` (generate mode). All startup I/O runs in
   `App.WhenReady` (`docs/plan/02-architecture.md` §2). Never run `mygo dev`; run the app only
-  via `make run-sandbox`.
+  via `make run-sandbox` (alias `make dev`).
 - App routes: the last path segment never contains `.` (MyGo serves `index.html` only for
   extension-less paths); session routes drop `.jsonl` (`02-architecture.md` §5).
 - Tests and manual runs use temp dirs only (`CCV_DATA_DIR`, `CC_SESSIONS_DIR`,

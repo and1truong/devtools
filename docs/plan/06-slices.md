@@ -253,6 +253,9 @@ the repo root unless shown with `cd ccviewer`.
   relative resolution against `AppInfo.ArtifactURL(id)`; rejected link/image forms exactly as
   spec; heading ids `h-…`; XSS corpus test (≥30 payloads) produces no element with event
   handlers or `javascript:`/`data:text/html` URLs.
+- Also (after S7c): `src/lib/frames.ts` `artifactFrameURL` + tests; `ArtifactFrame.tsx`
+  uses it; `security.test.ts` gains the R6 frame checks (no `createObjectURL`, no
+  `blob:`/`data:text/html` literals, frames only in allow-listed files with checked `src`).
 - Commit: `S8: strict Markdown renderer`
 
 ### S9 — Session list screen
@@ -335,7 +338,10 @@ the repo root unless shown with `cd ccviewer`.
 - Accept: paths `/a/<id>/…` and `/_vendor/<hash>/…` only; GET/HEAD only; `os.Root`;
   wrapper for tsx at `""`/`index.html`; content types (md/tsx/ts/jsx as text/plain),
   sniffing, Range/conditional, headers (no-cache, nosniff, no-referrer; vendor immutable);
-  trashed artifacts still served; `AppInfo.ArtifactURL(id)` per OS; untrusted artifact window.
+  trashed artifacts still served; `AppInfo.ArtifactURL(id)` per OS; untrusted artifact window;
+  R12 CORP header (unit tests per content type) and spike probe P18 (B's script/stylesheet
+  blocked, image allowed; the Markdown-image half of P18 waits for S18/S19); R13 artifact-window
+  part (`OnWillNavigate` → R3 confirmation) with the artifact-window half of P19 in S19.
 - Commit: `S15: artifact scheme handler and untrusted artifact window`
 
 ### S16 — Artifacts UI: list, edit drawer, trash page
@@ -361,13 +367,15 @@ the repo root unless shown with `cd ccviewer`.
 - Accept: load error states; toolbar items; view switcher Fit/768/390 (memory); iframe
   is the S7b `ArtifactFrame` with attributes exactly R4 (unchanged); "Open in new window" → `Artifacts.OpenWindow`; Markdown body via
   `Artifacts.Source` + strict renderer + TOC (240 px, `cc.art.toc`, scroll tracking,
-  narrow dropdown); trash with Undo.
+  narrow dropdown); trash with Undo; R13 "tried to open" bar (pure decision function in
+  `src/lib/frames.ts` tested: which violations show the bar).
 - Commit: `S18: artifact viewer`
 
 ### S19 — Full isolation e2e test
 - Files: `ccviewer/e2e/isolation_test.go` (extends the S7b harness, canary and probe
   recorder), `testdata/hostile/{html,tsx}/` seeded through `Artifacts.Create` so real DB rows,
-  the TSX wrapper and vendor are exercised; adds P6, P12-P14 and the untrusted artifact window.
+  the TSX wrapper and vendor are exercised; adds P6, P12-P14, P18 (incl. the Markdown viewer
+  image), P19 (viewer bar and artifact window) and the untrusted artifact window.
 - Spec: user hard requirements; `04-security.md` §4.
 - Accept: all probes P1-P14 and the post-conditions pass; positive control passes; harness
   refuses unsafe env (real `~/.claude`, Trash, data dir).
@@ -390,11 +398,29 @@ the repo root unless shown with `cd ccviewer`.
 - Do: run the full suite once (`make test-all`), build the release `.app`
   (`-tags mygo_noinspector`), confirm `nm`/`go version -m` show no automation package, no
   e2e tag; no deployment anywhere.
-- Named manual check (Finder-like launch): start the release app with
+- **Manual checklist on the release build** (revised after S7c). The release build has no
+  automation plugin, so the **user** performs it with the real mouse; the S21 agent prepares
+  it and records the user's results in `docs/manual-checklist.md` (one line per item:
+  pass/fail, date) before committing. Preparation: start the release app with
   `open -n --env CCV_DATA_DIR=<tmp>/d --env CC_SESSIONS_DIR=<tmp>/s --env CC_TRASH_DIR=<tmp>/t --env CC_ARTIFACTS_DIR=<tmp>/a <app>`
-  where `<tmp>/s` holds only `ccviewer/smoke/testdata/invented.jsonl` under a project dir;
-  generate a summary for it through the UI (automation client) and confirm it succeeds,
-  i.e. the `claude` lookup and sign-in work under a launchd environment. One Haiku call.
+  (Finder-like launchd environment), `<tmp>/s` holding only
+  `ccviewer/smoke/testdata/invented.jsonl` under a project dir, and import the benign
+  fixture `ccviewer/testdata/manual/links-downloads/` (S21 writes it: a page with each link
+  and download kind below). Items:
+  1. Generate a summary for the invented session: succeeds (lookup and sign-in under
+     launchd; one Haiku call).
+  2. Artifact `window.open` / `target=_blank` link: native "Open this link in your
+     browser?" dialog shows the URL; Cancel opens nothing; Open opens the browser.
+  3. Plain link (no target) in the viewer: the "tried to open" bar appears; Dismiss does
+     nothing; Open in browser opens it.
+  4. Same plain link in "Open in new window": the confirmation dialog of item 2.
+  5. `blob:` download link: native Save dialog; Save writes the chosen file with the
+     right content; Cancel writes nothing; a second click within 3 s of Cancel does nothing.
+  6. `data:` download link: same as 5.
+  7. `<a download>` pointing at the artifact's own file: nothing happens (documented
+     limitation, R11).
+  8. The same dialogs appear in the untrusted artifact window.
+  9. Markdown artifact with an image: the image shows in the viewer (R12 exception).
 - Commit: `S21: release build and full test run`
 
 ---
@@ -418,7 +444,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R11 in code (window policies on every window, single scheme, `os.Root`
+Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R13 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens
