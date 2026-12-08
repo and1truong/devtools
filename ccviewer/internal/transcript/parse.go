@@ -22,7 +22,7 @@ import (
 
 // ParserVersion changes whenever the same file would give a different result,
 // so that cached summaries are rebuilt.
-const ParserVersion = 2
+const ParserVersion = 3
 
 // maxLineBytes is the longest line that is parsed; a longer one is skipped and
 // counted as bad.

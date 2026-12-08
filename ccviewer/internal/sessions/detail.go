@@ -20,7 +20,8 @@ import (
 // tens of megabytes stalls the screen. What a page leaves out is there for the
 // asking, one block or call at a time: Block and ToolCall. The page of one
 // message is bounded too, with more room, and has MessageText, ToolInput,
-// ToolCall and Block for the rest.
+// ToolCall and Block for the rest. These limits are for content: the ids and
+// names a reply holds are bounded where package transcript reads them.
 const (
 	// PageSize is the most entries one page holds.
 	PageSize = 200
@@ -35,8 +36,8 @@ const (
 	// maxInputBytes is the longest the arguments of a call can be after their
 	// strings are cut; longer ones, of very many values, are left out whole.
 	maxInputBytes = 256 << 10
-	// maxEntryBytes bounds the content of the blocks of one entry of a page,
-	// maxMessageBytes that of the page of one message, and maxEntryBlocks the
+	// maxEntryBytes bounds the strings of the blocks of one entry of a page,
+	// maxMessageBytes those of the page of one message, and maxEntryBlocks the
 	// number of blocks of either. A block of its own always fits.
 	maxEntryBytes   = 1 << 20
 	maxMessageBytes = 4 << 20
@@ -536,13 +537,20 @@ func pageEntry(session *transcript.Session, t *transcript.Transcript, i int) Ent
 }
 
 // bound cuts a message copied from a transcript to what one reply holds: at most
-// maxEntryBlocks blocks, each cut by clipBlock, and maxBytes of their content.
-// A block there is no room for is listed empty.
+// maxEntryBlocks blocks, each cut by clipBlock, and maxBytes of their strings.
+// The names of a block count first, as a listed block always shows them: a
+// block whose names have no room is left out with those after it. One there is
+// no room for the content of is listed empty.
 func bound(m *Message, maxText, maxBytes int) {
-	if n := len(m.Blocks); n > maxEntryBlocks {
-		m.Blocks, m.OmittedBlocks = m.Blocks[:maxEntryBlocks], n-maxEntryBlocks
+	listed, left := 0, maxBytes
+	for ; listed < min(len(m.Blocks), maxEntryBlocks); listed++ {
+		size := nameBytes(&m.Blocks[listed])
+		if size > left {
+			break
+		}
+		left -= size
 	}
-	left := maxBytes
+	m.Blocks, m.OmittedBlocks = m.Blocks[:listed], len(m.Blocks)-listed
 	for i := range m.Blocks {
 		x := &m.Blocks[i]
 		clipBlock(x, maxText)
@@ -552,6 +560,16 @@ func bound(m *Message, maxText, maxBytes int) {
 			empty(x)
 		}
 	}
+}
+
+// nameBytes is the size of what names a block and what it ran. Each of these
+// strings is short, but the blocks can be many.
+func nameBytes(x *Block) int {
+	n := len(x.Type) + len(x.ToolUseID) + len(x.Name) + len(x.Hint)
+	if a := x.Subagent; a != nil {
+		n += len(a.AgentID) + len(a.ToolUseID) + len(a.AgentType) + len(a.Description)
+	}
+	return n
 }
 
 // clipBlock cuts what is long in a block copied from a transcript: its text
@@ -564,7 +582,8 @@ func clipBlock(x *Block, maxText int) {
 	}
 }
 
-// contentBytes is the size of what a block holds that can be long.
+// contentBytes is the size of what a block holds that can be long. The keys of
+// the arguments are in len(x.Input) with their values.
 func contentBytes(x *Block) int {
 	n := len(x.Text) + len(x.Input)
 	if r := x.Result; r != nil {

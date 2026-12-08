@@ -62,7 +62,8 @@ const syntheticModel = "<synthetic>"
 type Entry struct {
 	Type EntryType `json:"type"`
 	// ID is the uuid of the line; it addresses a message in a URL. A model
-	// change has none.
+	// change has none. One too long is held in another form (see boundID), as
+	// ParentID and the id of a tool call are.
 	ID       string `json:"id,omitempty"`
 	ParentID string `json:"parentId,omitempty"`
 	// Time is in Unix milliseconds, 0 when unknown. EndTime is the time of the
@@ -248,6 +249,7 @@ func (b *builder) line(data []byte) {
 		b.t.BadLines++
 		return
 	}
+	l.UUID, l.ParentUUID = boundID(l.UUID), boundID(l.ParentUUID)
 	switch l.Type {
 	case "user", "assistant", "system", "attachment":
 		if l.UUID != "" {
@@ -257,13 +259,14 @@ func (b *builder) line(data []byte) {
 			b.seen[l.UUID] = true
 		}
 		if l.Cwd != "" {
+			cwd := cut(l.Cwd, maxPathRunes)
 			if b.t.StartCwd == "" {
-				b.t.StartCwd = l.Cwd
+				b.t.StartCwd = cwd
 			}
-			b.t.Cwd = l.Cwd
+			b.t.Cwd = cwd
 		}
 		if l.GitBranch != "" {
-			b.t.Branch = l.GitBranch
+			b.t.Branch = cut(l.GitBranch, maxTitleRunes)
 		}
 	}
 	e := Entry{ID: l.UUID, ParentID: l.ParentUUID, Time: millis(l.Timestamp)}
@@ -277,9 +280,9 @@ func (b *builder) line(data []byte) {
 	case "attachment":
 		b.attachment(e, &l)
 	case "custom-title":
-		b.t.CustomTitle = l.CustomTitle
+		b.t.CustomTitle = cut(l.CustomTitle, maxTitleRunes)
 	case "ai-title":
-		b.t.AITitle = l.AITitle
+		b.t.AITitle = cut(l.AITitle, maxTitleRunes)
 	case "cost-state":
 		if l.TotalCostUSD != nil {
 			b.t.RecordedCost = *l.TotalCostUSD
@@ -469,7 +472,7 @@ func contentBlocks(content json.RawMessage) []Block {
 	}
 	var blocks []Block
 	for _, r := range raw {
-		x := Block{Type: r.Type}
+		x := Block{Type: name(r.Type)}
 		switch r.Type {
 		case "":
 			continue
@@ -480,9 +483,9 @@ func contentBlocks(content json.RawMessage) []Block {
 		case BlockImage:
 			// The data is not kept: the app shows "[image]".
 		case BlockToolUse:
-			x.ToolUseID, x.Name, x.Input = r.ID, r.Name, r.Input
+			x.ToolUseID, x.Name, x.Input = boundID(r.ID), name(r.Name), r.Input
 		case BlockToolResult:
-			x.ToolUseID, x.IsError, x.Text = r.ToolUseID, r.IsError, resultText(r.Content)
+			x.ToolUseID, x.IsError, x.Text = boundID(r.ToolUseID), r.IsError, resultText(r.Content)
 		}
 		blocks = append(blocks, x)
 	}
@@ -529,6 +532,7 @@ func blockText(blocks []Block) string {
 func (b *builder) assistant(e Entry, l *rawLine) {
 	var m rawMessage
 	decode(l.Message, &m)
+	m.Model = name(m.Model)
 	blocks := contentBlocks(m.Content)
 	at, known := b.messages[m.ID]
 	if !known {
@@ -553,10 +557,10 @@ func (b *builder) assistant(e Entry, l *rawLine) {
 		msg.Model = m.Model
 	}
 	if m.StopReason != "" {
-		msg.StopReason = m.StopReason
+		msg.StopReason = name(m.StopReason)
 	}
 	if effort := cmp.Or(l.Effort, l.PerTurnEffort); effort != "" {
-		msg.Effort = effort
+		msg.Effort = name(effort)
 	}
 	msg.APIError = msg.APIError || l.IsAPIErrorMessage
 	// Every line of a message repeats its usage, which is counted once. Should
@@ -577,7 +581,7 @@ func (b *builder) system(e Entry, l *rawLine) {
 		}
 		decode(l.CompactMetadata, &meta)
 		e.Type = EntryCompaction
-		e.Compaction = &Compaction{Trigger: meta.Trigger, PreTokens: meta.PreTokens, PostTokens: meta.PostTokens}
+		e.Compaction = &Compaction{Trigger: name(meta.Trigger), PreTokens: meta.PreTokens, PostTokens: meta.PostTokens}
 		b.compaction = len(b.t.Entries)
 		b.add(e)
 		return
@@ -585,8 +589,8 @@ func (b *builder) system(e Entry, l *rawLine) {
 	var content string
 	decode(l.Content, &content)
 	b.notify(e, Notification{
-		Kind:       cmp.Or(l.Subtype, "system"),
-		Level:      l.Level,
+		Kind:       name(cmp.Or(l.Subtype, "system")),
+		Level:      name(l.Level),
 		Text:       content,
 		DurationMs: l.DurationMs,
 	})

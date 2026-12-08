@@ -251,10 +251,25 @@ therefore bound bytes too (constants in `internal/sessions/detail.go`):
 | compaction summary, notification text | 20,000 chars | `entry.truncated` | `Block` with block 0 |
 | each string value in a tool input | 20,000 chars; the whole input is left out if still over 256 KiB | `block.inputTruncated` | `ToolCall` or `Block` |
 | result text, stdout, stderr | 20,000 chars each | `result.truncated` | `ToolCall` or `Block` |
-| content of one entry | 1 MiB; blocks without room are listed empty | the flags above | `Block` |
-| blocks of one entry | 500 | `message.omittedBlocks` | `Block` |
+| strings of the blocks of one entry (content and names) | 1 MiB; blocks without room for content are listed empty | the flags above | `Block` |
+| blocks of one entry | 500, fewer when their names alone fill the 1 MiB | `message.omittedBlocks` | `Block` |
 | one page | 200 entries and 4 MiB encoded, at least one entry | fewer entries than asked | next page at `from + entries.length` |
 | sub-agent type and description | 500 chars | none | `ToolCall` on the call |
+| id of an entry or tool call (`id`, `parentId`, `toolUseId`) | 200 bytes; a longer one is replaced by `sha256-<hex>`, never cut | none | none |
+| tool name, model, block type, effort, stop reason, compaction trigger, notification kind and level | 200 chars | none | none |
+| title, git branch | 500 chars | none | none |
+| working directory | 4,096 chars | none | none |
+| tool call hint | 120 chars | none | `ToolCall` on the call |
+
+The rows from "id" to "working directory" *(added after the final review)* are bounds of the
+parser (`internal/transcript/bounds.go`), not of one reply: no bound method, the list and the
+full-content ones included, holds a longer string, and ids match each other everywhere because
+there is only one form of each. An id that already starts with `sha256-` is hashed too, so no id
+in a file can stand for another. Names are cut on a character boundary; two that start with the
+same 200 characters count as one (statistics, model changes). Object keys of tool inputs are
+never cut, so that no two become one: keys count towards the input's 256 KiB, past which the
+whole input is left out. The names of a block (type, id, name, hint, sub-agent) count towards
+the entry's 1 MiB (the message page's 4 MiB).
 
 `block.index` is the block's position in the transcript's message; `agentID` is "" for the
 session's own transcript, else `subagent.agentId`. Both paged replies carry `from` and
@@ -263,15 +278,17 @@ session's own transcript, else `subagent.agentId`. Both paged replies carry `fro
 (thinking and system prompt too) is cut at 200,000 chars (`block.truncated`; whole through
 `MessageText`), tool inputs and results as in the table (whole through `ToolInput` and
 `ToolCall`). As an entry of a page it lists at most 500 blocks (`message.omittedBlocks`; each
-through `Block`), but their content has 4 MiB, counted before JSON escaping; blocks without
-room are listed empty with the same flags. `MessageText` returns one text or thinking block,
+through `Block`), but their content and names have 4 MiB, counted before JSON escaping; blocks
+without room are listed empty with the same flags. `MessageText` returns one text or thinking block,
 never all of a message. `ToolCall`, `ToolInput`, `MessageText` and `Block` answer an explicit
 request for one block or call and have no byte bound.
 
 Some replies still grow with the length of the session, by small rows: `Detail` (turns, user
-messages, unlinked sub-agents), and `Message.nav` (about 100 bytes a message: 1 MB at 10,000
-messages; the spec's navigation list, 02b §10) and `Message.userMessages` (previews of 140
-chars, listed whole by "In this session").
+messages, unlinked sub-agents, and the statistics lists, one row per distinct tool, model,
+effort, stop reason or event name), `Subagent.turns`, `Message.nav` (about 100 bytes a message:
+1 MB at 10,000 messages; the spec's navigation list, 02b §10) and `Message.userMessages`
+(previews of 140 chars, listed whole by "In this session"). Each string in those rows has the
+bounds above.
 
 `Artifacts.Source` *(S12)* cuts `index.md`, which may be as large as an upload, at 4 MiB on a
 character boundary and says so (`truncated`). `Artifacts.List` carries no content: its
