@@ -551,8 +551,12 @@ multipart parts are dropped. Fills and choices:
   string while it bundles `node_modules/sucrase/dist/esm/transformers/RootTransformer.js`; the
   file on disk stays. The build fails unless that file is bundled once and holds that string
   once (`build.test.ts`), so an update of sucrase, or the form dropping the analyzer, has to be
-  looked at. The R7 scan of the Makefile is as strict as before. Rejected: an exception in the
-  scan; a second analyzer in Go; no warnings.
+  looked at. The R7 scan of the bundle was left as strict as before. Rejected: an exception in
+  the scan; a second analyzer in Go; no warnings.
+- **Bundle scan** *(Final review)*: the grep of the Makefile is now
+  `ccviewer/frontend/scan.ts`, with the string-to-code patterns of `security.test.ts` (R7). The
+  grep looked for `new Function(`, which the minifier writes as `Function(`, and for no timer.
+  No exemption was added.
 
 ## G16. Viewer (09 lines 85-93; added in S18)
 

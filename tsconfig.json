@@ -17,6 +17,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["ccviewer/frontend/src", "ccviewer/frontend/build.ts", "ccviewer/frontend/build.test.ts", "ccviewer/tsxvendor", "tools"],
+  "include": ["ccviewer/frontend/src", "ccviewer/frontend/build.ts", "ccviewer/frontend/build.test.ts", "ccviewer/frontend/scan.ts", "ccviewer/frontend/scan.test.ts", "ccviewer/tsxvendor", "tools"],
   "exclude": ["tools/tsx-artifact/fixtures/errors"]
 }

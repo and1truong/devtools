@@ -43,16 +43,14 @@ vendor:
 
 # The last step: the app's pages make no code out of strings
 # (docs/plan/04-security.md R7), also not through something bundled into them,
-# such as the TSX runtime, which does. The only step that bundles the app's
-# pages: `mygo build` runs it too (buildCommand in ccviewer/mygo.json).
+# such as the TSX runtime, which does (ccviewer/frontend/scan.ts). The only step
+# that bundles the app's pages: `mygo build` runs it too (buildCommand in
+# ccviewer/mygo.json).
 web:
 	rm -rf ccviewer/frontend/dist
 	bun ccviewer/frontend/build.ts
 	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
-	@grep -qE 'new Function\(|(^|[^A-Za-z0-9_$$])eval\(' ccviewer/frontend/dist/*.js; status=$$?; \
-	if [ $$status -ne 1 ]; then \
-	  echo "error: ccviewer/frontend/dist/*.js has 'new Function(' or 'eval(', or could not be searched" >&2; exit 1; \
-	fi
+	bun ccviewer/frontend/scan.ts ccviewer/frontend/dist
 
 build: vendor web generate
 	$(call guarded,go tool mygo build)
