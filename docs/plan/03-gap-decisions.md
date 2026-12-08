@@ -521,6 +521,17 @@ multipart parts are dropped. Fills and choices:
   (G16), Escape does exactly what a click on the backdrop does. With unsaved changes it shows
   "Unsaved changes. Save or Cancel." and the form stays; without, it closes. Cancel still
   discards. While the tag suggestions are open, Escape closes them first, as before.
+- **A tag typed but not confirmed is saved** *(Final review; approved by the user, 2026-12-08;
+  09 line 65 names only Enter and the comma)*: "Save changes", the popover's "Save" and "Create
+  artifact" take what the tag input holds along with the tags, normalized and limited as Enter
+  would (`withDraft` in `src/lib/artifactEdit.ts`). It also counts as an unsaved change, so
+  Escape and the backdrop do not discard it. When it cannot be a tag, nothing is saved and a
+  toast says why: "At most 30 tags", or, for a text without a letter or digit, `tag "<text>" has
+  no letters or digits` (our wording: there was none; Enter and the comma still drop such a text
+  silently). Over 40 characters cannot happen: the input holds no more. A tag already chosen is
+  not added again. The save button keeps the focus in the input, so that the closing list of
+  suggestions does not move it before the click is made. Session tags (`+ tag`) have no save
+  step and are unchanged.
 
 
 ## G15. Create form (09 lines 71-83; added in S17)

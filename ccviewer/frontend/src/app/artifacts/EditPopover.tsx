@@ -3,7 +3,7 @@
 
 import { type Artifact, type ArtifactList, Artifacts } from "../../mygo.ts";
 import { useArtifactData } from "./data.ts";
-import { EditError, EditFields, useEditForm } from "./EditDrawer.tsx";
+import { EditError, EditFields, keepFocus, useEditForm } from "./EditDrawer.tsx";
 
 export function EditPopover({
   artifact,
@@ -37,7 +37,7 @@ export function EditPopover({
           <button type="button" className="button" disabled={edit.saving} onClick={edit.close}>
             Cancel
           </button>
-          <button type="submit" className="button button-primary" disabled={!edit.canSave}>
+          <button type="submit" className="button button-primary" disabled={!edit.canSave} onMouseDown={keepFocus}>
             {edit.saving ? "Saving…" : "Save"}
           </button>
         </div>

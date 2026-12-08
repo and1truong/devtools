@@ -12,7 +12,9 @@ import {
   formOf,
   isDirty,
   normalizeTag,
+  pendingEdit,
   tagSuggestions,
+  withDraft,
 } from "./artifactEdit.ts";
 
 describe("normalizeTag", () => {
@@ -71,6 +73,37 @@ describe("addTags", () => {
     expect(addTags(thirty, ["more"])).toEqual({ tags: thirty, full: true });
     expect(addTags(thirty, ["t0"])).toEqual({ tags: thirty, full: false });
     expect(addTags(thirty.slice(1), ["x", "y"])).toEqual({ tags: [...thirty.slice(1), "x"], full: true });
+  });
+});
+
+describe("withDraft", () => {
+  const thirty = Array.from({ length: 30 }, (_, i) => `t${i}`);
+
+  test("adds what is typed, as Enter would", () => {
+    expect(withDraft(["a"], " Q3 Report ")).toEqual({ tags: ["a", "q3-report"], error: "" });
+    expect(withDraft([], "Báo".normalize("NFD"))).toEqual({ tags: ["báo"], error: "" });
+    expect(withDraft([], "é".repeat(41))).toEqual({ tags: ["é".repeat(40)], error: "" });
+    expect(withDraft(thirty.slice(1), "x")).toEqual({ tags: [...thirty.slice(1), "x"], error: "" });
+  });
+
+  test("changes nothing for an empty input or a tag there is", () => {
+    expect(withDraft(["a"], "")).toEqual({ tags: ["a"], error: "" });
+    expect(withDraft(["a"], "   ")).toEqual({ tags: ["a"], error: "" });
+    expect(withDraft(["a"], "A")).toEqual({ tags: ["a"], error: "" });
+    // Also with no room left.
+    expect(withDraft(thirty, "T0")).toEqual({ tags: thirty, error: "" });
+  });
+
+  test("says why a tag cannot be added, rather than dropping it", () => {
+    expect(withDraft(["a"], " !!! ")).toEqual({ tags: ["a"], error: 'tag "!!!" has no letters or digits' });
+    expect(withDraft([], "-")).toEqual({ tags: [], error: 'tag "-" has no letters or digits' });
+    expect(withDraft(thirty, "more")).toEqual({ tags: thirty, error: "At most 30 tags" });
+  });
+
+  test("leaves the list given as it was", () => {
+    const tags = ["a"];
+    withDraft(tags, "b");
+    expect(tags).toEqual(["a"]);
   });
 });
 
@@ -135,6 +168,24 @@ describe("editPatch", () => {
     expect(patch({ description: "" })).toEqual({ description: "" });
     expect(patch({ tags: ["q3"] })).toEqual({ tags: ["q3"] });
     expect(isDirty(patch({ tags: [] }))).toBe(true);
+  });
+
+  const pending = (draft: string, change: Partial<ReturnType<typeof formOf>> = {}) =>
+    pendingEdit(artifact, { ...formOf(artifact), ...change }, draft);
+
+  test("counts the tag typed and not confirmed", () => {
+    expect(pending("New")).toEqual({ patch: { tags: ["báo", "q3", "new"] }, tagError: "", dirty: true });
+    expect(pending("x", { tags: [] })).toEqual({ patch: { tags: ["x"] }, tagError: "", dirty: true });
+    // The only tag taken off and typed again: nothing to save.
+    expect(pending("q3", { tags: ["báo"] })).toEqual({ patch: {}, tagError: "", dirty: false });
+    expect(pending("Q3")).toEqual({ patch: {}, tagError: "", dirty: false });
+    expect(pending("  ")).toEqual({ patch: {}, tagError: "", dirty: false });
+  });
+
+  test("a tag that cannot be added is something unsaved", () => {
+    expect(pending("??")).toEqual({ patch: {}, tagError: 'tag "??" has no letters or digits', dirty: true });
+    const thirty = Array.from({ length: 30 }, (_, i) => `t${i}`);
+    expect(pending("more", { tags: thirty })).toEqual({ patch: { tags: thirty }, tagError: "At most 30 tags", dirty: true });
   });
 
   test("the form is a copy of the artifact's tags", () => {

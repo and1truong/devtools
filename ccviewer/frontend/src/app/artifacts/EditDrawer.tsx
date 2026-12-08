@@ -7,14 +7,14 @@ import {
   addTags,
   clipChars,
   createdTime,
-  editPatch,
   fileSize,
   formOf,
-  isDirty,
   MAX_DESCRIPTION,
   MAX_TAG,
   MAX_TITLE,
+  pendingEdit,
   tagSuggestions,
+  TOO_MANY_TAGS,
 } from "../../lib/artifactEdit.ts";
 import { wrapIndex } from "../../lib/keys.ts";
 import { typedTags } from "../../lib/sessionEdit.ts";
@@ -69,7 +69,7 @@ export function EditDrawer({
           <button type="button" className="button" disabled={edit.saving} onClick={edit.close}>
             Cancel
           </button>
-          <button type="submit" className="button button-primary" disabled={!edit.canSave}>
+          <button type="submit" className="button button-primary" disabled={!edit.canSave} onMouseDown={keepFocus}>
             {edit.saving ? "Saving…" : "Save changes"}
           </button>
         </div>
@@ -79,19 +79,27 @@ export function EditDrawer({
 }
 
 /**
+ * For the button that saves a form with a TagField. A click on it would take the
+ * focus from the tag input, whose list of suggestions then closes and moves the
+ * button from under the pointer before the click is made.
+ */
+export const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+/**
  * What the drawer and the popover of the viewer do alike: the form, saving, Esc,
  * the backdrop, and where the focus goes.
  */
 export function useEditForm(artifact: Artifact, onClose: () => void, start: "title" | "description" = "title") {
   const { router } = useApp();
   const [form, setForm] = useState(() => formOf(artifact));
+  // What the tag input holds, which a save takes along.
+  const [tagDraft, setTagDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const title = useRef<HTMLInputElement>(null);
   const description = useRef<HTMLTextAreaElement>(null);
 
-  const patch = editPatch(artifact, form);
-  const dirty = isDirty(patch);
+  const { patch, tagError, dirty } = pendingEdit(artifact, form, tagDraft);
   const missingTitle = form.title.trim() === "";
   const canSave = !saving && !missingTitle && dirty;
 
@@ -117,6 +125,11 @@ export function useEditForm(artifact: Artifact, onClose: () => void, start: "tit
 
   const save = async () => {
     if (!canSave) return;
+    // Never saved without the tag that is typed.
+    if (tagError) {
+      showToast(tagError);
+      return;
+    }
     const onScreen = router.tokens.take();
     setSaving(true);
     setError("");
@@ -136,6 +149,8 @@ export function useEditForm(artifact: Artifact, onClose: () => void, start: "tit
   return {
     form,
     setForm,
+    tagDraft,
+    setTagDraft,
     saving,
     error,
     dirty,
@@ -201,7 +216,13 @@ export function EditFields({ edit, existing }: { edit: Edit; existing: readonly 
           onChange={(event) => setForm({ ...form, description: event.target.value })}
         />
       </label>
-      <TagField tags={form.tags} existing={existing} onChange={(tags) => setForm((now) => ({ ...now, tags }))} />
+      <TagField
+        tags={form.tags}
+        draft={edit.tagDraft}
+        existing={existing}
+        onChange={(tags) => setForm((now) => ({ ...now, tags }))}
+        onDraft={edit.setTagDraft}
+      />
     </>
   );
 }
@@ -214,17 +235,24 @@ export function EditError({ edit }: { edit: Edit }) {
   ) : null;
 }
 
-/** The tags of the drawer, and of the create form. */
+/**
+ * The tags of the drawer, and of the create form. The form holds what is typed
+ * too: it saves it with the tags (withDraft).
+ */
 export function TagField({
   tags,
+  draft,
   existing,
   onChange,
+  onDraft,
 }: {
   tags: string[];
+  /** What the input holds, not yet one of the tags. */
+  draft: string;
   existing: readonly ArtifactTag[];
   onChange(tags: string[]): void;
+  onDraft(draft: string): void;
 }) {
-  const [draft, setDraft] = useState("");
   // The suggestions show while something is typed, or after an arrow key.
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(-1);
@@ -234,11 +262,11 @@ export function TagField({
 
   const add = (typed: string[]) => {
     const next = addTags(tags, typed);
-    if (next.full) showToast("At most 30 tags");
+    if (next.full) showToast(TOO_MANY_TAGS);
     onChange(next.tags);
   };
   const reset = (rest = "") => {
-    setDraft(rest);
+    onDraft(rest);
     setOpen(rest !== "");
     setAt(-1);
   };

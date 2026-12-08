@@ -3,7 +3,7 @@
 // gave it, from its dialog or from a drop, and shows what Go says of it.
 
 import { useEffect, useId, useRef, useState } from "react";
-import { MAX_DESCRIPTION, MAX_TITLE } from "../../lib/artifactEdit.ts";
+import { MAX_DESCRIPTION, MAX_TITLE, withDraft } from "../../lib/artifactEdit.ts";
 import {
   autofill,
   createFailure,
@@ -22,7 +22,7 @@ import { showToast } from "../Toasts.tsx";
 import { TopBar } from "../TopBar.tsx";
 import { artifactsChanged, takeDrop, useArtifactData } from "./data.ts";
 import { DropZone, type PickMode, useFileDrop } from "./DropZone.tsx";
-import { TagField } from "./EditDrawer.tsx";
+import { keepFocus, TagField } from "./EditDrawer.tsx";
 import { PreviewPane } from "./PreviewPane.tsx";
 
 /** How long after "Artifact created" the app's notes follow. */
@@ -42,6 +42,8 @@ export function CreatePage() {
   const [title, setTitle] = useState(emptyTitle);
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState<string[]>([]);
+  // What the tag input holds, which Create takes along.
+  const [tagDraft, setTagDraft] = useState("");
   const [uploading, setUploading] = useState(false);
   // The upload under way, which also tells a drop that it comes too late.
   const upload = useRef<AbortController | null>(null);
@@ -114,6 +116,12 @@ export function CreatePage() {
 
   const create = async () => {
     if (!chosen || hint || upload.current) return;
+    const typed = withDraft(tags, tagDraft);
+    // Never created without the tag that is typed.
+    if (typed.error) {
+      showToast(typed.error);
+      return;
+    }
     const abort = new AbortController();
     upload.current = abort;
     setUploading(true);
@@ -127,7 +135,7 @@ export function CreatePage() {
         ...(slug && { slug }),
         title: title.text.trim(),
         description,
-        tags,
+        tags: typed.tags,
       });
     } catch (error) {
       upload.current = null;
@@ -216,7 +224,7 @@ export function CreatePage() {
                 onChange={(event) => setDescription(event.target.value)}
               />
             </label>
-            <TagField tags={tags} existing={data?.tags ?? []} onChange={setTags} />
+            <TagField tags={tags} draft={tagDraft} existing={data?.tags ?? []} onChange={setTags} onDraft={setTagDraft} />
           </div>
           <PreviewPane chosen={chosen?.inspection ?? null} failed={failure !== null} title={title.text} />
         </div>
@@ -232,7 +240,7 @@ export function CreatePage() {
           >
             Cancel
           </button>
-          <button type="submit" className="button button-primary" disabled={hint !== "" || uploading}>
+          <button type="submit" className="button button-primary" disabled={hint !== "" || uploading} onMouseDown={keepFocus}>
             {uploading ? "Uploading…" : "Create artifact"}
           </button>
         </div>

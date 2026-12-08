@@ -9,6 +9,9 @@ export const MAX_DESCRIPTION = 2000;
 export const MAX_TAG = 40;
 export const MAX_TAGS = 30;
 
+/** The toast for a tag past the limit (spec 09 line 65). */
+export const TOO_MANY_TAGS = "At most 30 tags";
+
 /** The first max characters, counted as the app counts them. */
 export function clipChars(text: string, max: number): string {
   const chars = [...text];
@@ -62,6 +65,20 @@ export function addTags(tags: readonly string[], typed: readonly string[]): { ta
     out.push(tag);
   }
   return { tags: out, full };
+}
+
+/**
+ * The tags a save sends: those chosen, and what is typed in the tag input but
+ * not yet confirmed with Enter or a comma, under the same rules. A non-empty
+ * error says why what is typed cannot be one of them: the save must then not go
+ * ahead without it.
+ */
+export function withDraft(tags: readonly string[], draft: string): { tags: string[]; error: string } {
+  const typed = draft.trim();
+  if (!typed) return { tags: [...tags], error: "" };
+  if (!normalizeTag(typed)) return { tags: [...tags], error: `tag "${typed}" has no letters or digits` };
+  const next = addTags(tags, [typed]);
+  return { tags: next.tags, error: next.full ? TOO_MANY_TAGS : "" };
 }
 
 export interface TagSuggestion {
@@ -118,6 +135,21 @@ export function editPatch(artifact: Artifact, form: EditForm): ArtifactPatch {
 }
 
 export const isDirty = (patch: ArtifactPatch): boolean => Object.keys(patch).length > 0;
+
+/**
+ * What the form and its tag input amount to: the patch a save sends, why it
+ * cannot be sent ("" when it can), and whether leaving would lose something
+ * typed.
+ */
+export function pendingEdit(
+  artifact: Artifact,
+  form: EditForm,
+  draft: string,
+): { patch: ArtifactPatch; tagError: string; dirty: boolean } {
+  const { tags, error } = withDraft(form.tags, draft);
+  const patch = editPatch(artifact, { ...form, tags });
+  return { patch, tagError: error, dirty: error !== "" || isDirty(patch) };
+}
 
 /** 1024-based KB or MB with one decimal (spec 09 line 57). */
 export function fileSize(bytes: number): string {
