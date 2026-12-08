@@ -3,6 +3,7 @@ package artifacts
 import (
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -88,15 +89,30 @@ func junkPath(p string) bool {
 	return false
 }
 
-// The names of files that hold keys: their endings and their beginnings.
-var (
-	keySuffixes = []string{".pem", ".key", ".p12", ".pfx"}
-	keyPrefixes = []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"}
-)
+// sensitiveNames are the files that hold keys, credentials or other secrets
+// (G11 item 1), as path.Match patterns of a lowercase name.
+var sensitiveNames = []string{
+	// Keys and key stores.
+	"*.pem", "*.key", "*.p8", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
+	"id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+	// Credentials and settings that carry secrets.
+	"*.env", "credentials*.json", "client_secret*.json", "service-account*.json", "secrets.yaml",
+	// State and data.
+	"*.tfstate", "*.tfvars", "*.sqlite",
+}
+
+// sensitive reports the lowercase name of a file that sensitiveNames covers.
+func sensitive(name string) bool {
+	return slices.ContainsFunc(sensitiveNames, func(pattern string) bool {
+		// It fails on a malformed pattern only, and none of these is.
+		matched, _ := path.Match(pattern, name)
+		return matched
+	})
+}
 
 // skippedPart returns what keeps p out of an artifact, "" when nothing does: the
 // path up to the first hidden name or node_modules directory, which ends in "/"
-// when it is a directory, or p when it is a file that holds a key. An artifact's
+// when it is a directory, or p when it is a sensitive file. An artifact's
 // script can read its own files and send them away (R10), so a project's .env or
 // .git must not become one of them. Case does not count, as it does not to the
 // file system of a Mac.
@@ -107,8 +123,7 @@ func skippedPart(p string, isDir bool) string {
 		name := strings.ToLower(segment)
 		skip := strings.HasPrefix(name, ".") && name != ".well-known" ||
 			dir && name == "node_modules" ||
-			!dir && (slices.ContainsFunc(keySuffixes, func(s string) bool { return strings.HasSuffix(name, s) }) ||
-				slices.ContainsFunc(keyPrefixes, func(s string) bool { return strings.HasPrefix(name, s) }))
+			!dir && sensitive(name)
 		if !skip {
 			continue
 		}

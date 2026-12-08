@@ -418,9 +418,13 @@ multipart parts are dropped. Fills and choices:
    are kept"; matches the TSX tool's folder mode, 10 §3.2). Folder and zip imports skip,
    without reading them: any path with a segment that starts with `.` (except `.well-known`),
    any `node_modules` directory, and files named `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-   `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`. Reason: an artifact's script can read its
-   own files and send them out (R10), so a project folder's `.env` or `.git` must not land
-   there. Skipped files count towards neither limit. `notes` gets "Skipped N hidden or
+   `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*` and, added after Review 2 (approved by the
+   user), `*.p8`, `*.jks`, `*.keystore`, `*.ppk`, `*.kdbx`, `*.env`, `credentials*.json`,
+   `client_secret*.json`, `service-account*.json`, `secrets.yaml`, `*.tfstate`, `*.tfvars`,
+   `*.sqlite`. The list is of names only, so it does not find every secret. Reason: an
+   artifact's script can read its own files and send them out (R10), so a project folder's
+   `.env` or `.git` must not land there. Skipped files count towards neither limit. `notes` gets
+   "Skipped N hidden or
    sensitive files: <up to 5 paths>, …" (Inspect and Create), shown by the create form
    before upload. A single chosen file that is itself hidden or sensitive is refused: "<name>
    looks like a hidden or sensitive file and was not imported".

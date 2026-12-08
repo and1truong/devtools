@@ -439,6 +439,81 @@ func TestImportSkipsHiddenAndSensitive(t *testing.T) {
 	}
 }
 
+// Each pattern of a sensitive name, in either case and below a directory, and
+// names that come close and are imported (G11 item 1).
+func TestSensitiveNames(t *testing.T) {
+	for _, c := range []struct {
+		pattern     string
+		left, taken []string
+	}{
+		{"*.p8", []string{"AuthKey_X.p8", "a.P8"}, []string{"p8.js", "a.p8.md", "a.mp8"}},
+		{"*.jks", []string{"release.jks", "A.JKS"}, []string{"jks.ts", "a.jks.md"}},
+		{"*.keystore", []string{"debug.keystore", "A.KeyStore"}, []string{"keystore.ts", "keystore"}},
+		{"*.ppk", []string{"putty.ppk", "A.PPK"}, []string{"ppk.txt", "a.ppk.md"}},
+		{"*.kdbx", []string{"vault.kdbx", "A.Kdbx"}, []string{"kdbx.md", "a.kdbx.txt"}},
+		{"*.env", []string{"prod.env", "PROD.ENV", ".env"}, []string{"env.ts", "env", "environment.js", "a.env.md"}},
+		{"credentials*.json", []string{"credentials.json", "credentials-prod.json", "Credentials.JSON"},
+			[]string{"credentials.md", "credentials.json.md", "my-credentials.json", "credentials.ts"}},
+		{"client_secret*.json", []string{"client_secret.json", "client_secret_123.apps.json", "CLIENT_SECRET.json"},
+			[]string{"client_secret.md", "client.json", "client_secret.json.md"}},
+		{"service-account*.json", []string{"service-account.json", "service-account-ci.json", "Service-Account.Json"},
+			[]string{"service-account.md", "service.json", "account.json"}},
+		{"secrets.yaml", []string{"secrets.yaml", "Secrets.YAML"},
+			[]string{"secrets.yaml.md", "my-secrets.yaml", "secrets.md", "config.yaml"}},
+		{"*.tfstate", []string{"terraform.tfstate", "A.TFState"}, []string{"tfstate.ts", "a.tfstate.md"}},
+		{"*.tfvars", []string{"prod.tfvars", "A.TFVARS"}, []string{"tfvars.md", "main.tf"}},
+		{"*.sqlite", []string{"data.sqlite", "A.SQLite"}, []string{"sqlite.js", "a.sqlite.md"}},
+		{"no pattern", nil, []string{"data.json", "package.json", "index.html", "app.ts"}},
+	} {
+		t.Run(c.pattern, func(t *testing.T) {
+			for _, name := range c.left {
+				for _, p := range []string{name, "a/b/" + name} {
+					if got := skippedPart(p, false); got != p {
+						t.Errorf("skippedPart(%q) = %q, want it left out", p, got)
+					}
+				}
+			}
+			for _, name := range c.taken {
+				for _, p := range []string{name, "a/b/" + name} {
+					if got := skippedPart(p, false); got != "" {
+						t.Errorf("skippedPart(%q) = %q, want it imported", p, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+// The added names are left out of a folder and a zip alike, and reported.
+func TestImportSkipsSecretFiles(t *testing.T) {
+	left := []string{"AuthKey.p8", "app.jks", "app.keystore", "client_secret_1.json", "credentials.json",
+		"deploy/PROD.ENV", "deploy/secrets.yaml", "host.ppk", "infra/prod.tfvars", "infra/terraform.tfstate",
+		"service-account-ci.json", "store.sqlite", "vault.kdbx"}
+	taken := map[string]string{"index.html": "x", "env.ts": "x", "credentials.md": "x", "secrets.yaml.md": "x",
+		"data.json": "x", "old.env/readme.txt": "x"}
+	all := maps.Clone(taken)
+	for _, p := range left {
+		all[p] = "invented"
+	}
+	var members []member
+	for _, p := range slices.Sorted(maps.Keys(all)) {
+		members = append(members, plain(p, all[p]))
+	}
+	for source, make := range map[string]func(*fixture) string{
+		"folder": func(f *fixture) string { return f.folder("site", all) },
+		"zip":    func(f *fixture) string { return f.zipFile("site.zip", members...) },
+	} {
+		t.Run(source, func(t *testing.T) {
+			f := newFixture(t)
+			got := f.bothNotes(make(f), "Skipped 13 hidden or sensitive files: "+
+				"AuthKey.p8, app.jks, app.keystore, client_secret_1.json, credentials.json, …")
+			if files := f.stored(got.Artifact.ID); !maps.Equal(files, taken) {
+				t.Errorf("stored %q", slices.Sorted(maps.Keys(files)))
+			}
+		})
+	}
+}
+
 func TestImportSkipNotes(t *testing.T) {
 	f := newFixture(t)
 	// Five paths are named whole; junk is dropped without a word.
@@ -501,7 +576,8 @@ func TestZipChecksWhatItSkips(t *testing.T) {
 
 func TestImportRefusesPrivateFile(t *testing.T) {
 	f := newFixture(t)
-	for _, name := range []string{".notes.md", ".env", "id_rsa.md", "ID_ED25519.html", "server.key", "cert.pem"} {
+	for _, name := range []string{".notes.md", ".env", "id_rsa.md", "ID_ED25519.html", "server.key", "cert.pem",
+		"Prod.env", "credentials.json", "secrets.yaml", "store.sqlite"} {
 		f.refused(f.file(name, "invented"), name+" looks like a hidden or sensitive file and was not imported")
 	}
 	// A zip is judged by what it holds.
