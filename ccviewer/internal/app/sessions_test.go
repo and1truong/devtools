@@ -67,12 +67,12 @@ func TestSessionsService(t *testing.T) {
 	if block, err := service.Block(ctx, "one.jsonl", "", 0, 0); err != nil || block.Text != "hello" {
 		t.Errorf("block = %+v, %v", block, err)
 	}
-	if blocks, err := service.MessageText(ctx, "one.jsonl", "u1"); err != nil || len(blocks) != 1 || blocks[0].Text != "hello" {
-		t.Errorf("message text = %+v, %v", blocks, err)
+	if block, err := service.MessageText(ctx, "one.jsonl", "u1", 0); err != nil || block.Text != "hello" {
+		t.Errorf("message text = %+v, %v", block, err)
 	}
 	for name, call := range map[string]func() error{
 		"ToolInput":   func() error { _, err := service.ToolInput(ctx, "one.jsonl", "none"); return err },
-		"MessageText": func() error { _, err := service.MessageText(ctx, "one.jsonl", "none"); return err },
+		"MessageText": func() error { _, err := service.MessageText(ctx, "one.jsonl", "none", 0); return err },
 		"Subagent":    func() error { _, err := service.Subagent(ctx, "one.jsonl", "none", 0, 0); return err },
 		"ToolCall":    func() error { _, err := service.ToolCall(ctx, "one.jsonl", "none"); return err },
 		"Block":       func() error { _, err := service.Block(ctx, "one.jsonl", "", 0, 9); return err },

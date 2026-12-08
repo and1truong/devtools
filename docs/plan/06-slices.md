@@ -350,7 +350,9 @@ the repo root unless shown with `cd ccviewer`.
      `Sessions.ToolCall` (arguments and result; *corrected in S11b*: this said
      `Sessions.ToolResult`, which review 1 had replaced), new
      `Sessions.ToolInput(file, toolUseID)` and `Sessions.MessageText(file, messageID)`
-     (the message's text and thinking blocks, whole). The page shows "Show full" where truncated.
+     (the message's text and thinking blocks, whole; *revised after Review 2*: one block per
+     call, `MessageText(file, messageID, blockIndex)`, and `Message` is also bounded in total,
+     `02-architecture.md` §4.1). The page shows "Show full" where truncated.
      Apply the same input clipping to `Entries` if it does not already do so (check S4).
 - Commit: `S11b: insight delete confirmation, one running-state call, message clipping`
 

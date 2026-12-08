@@ -4,7 +4,6 @@
 import { type ReactNode, useState } from "react";
 import { type Item, omittedIndexes, turnFooter } from "../../lib/conversation.ts";
 import { shortDateTime } from "../../lib/formats.ts";
-import { blockAt } from "../../lib/messageView.ts";
 import { messagePath } from "../../lib/router.ts";
 import { type Block, type Entry, type Message, Sessions, type Turn as TurnTotals } from "../../mygo.ts";
 import { errorText } from "../context.ts";
@@ -70,34 +69,32 @@ export function MessageBlocks({
   scope: Scope;
   plain?: boolean;
 }) {
-  const view = (block: Block) => (
-    <BlockView key={block.index} entry={entry} block={block} scope={scope} plain={plain} user={message.role === "user"} />
-  );
   return (
     <>
-      {message.blocks.map(view)}
-      {message.omittedBlocks ? (
-        <Omitted entry={entry} message={message} omitted={message.omittedBlocks} scope={scope} view={view} />
-      ) : null}
+      {message.blocks.map((block) => (
+        <BlockView key={block.index} entry={entry} block={block} scope={scope} plain={plain} user={message.role === "user"} />
+      ))}
+      {message.omittedBlocks ? <Omitted entry={entry} message={message} scope={scope} plain={plain} /> : null}
     </>
   );
 }
 
 const BATCH = 50;
 
-// The blocks a page had no room for, fetched when asked for.
-function Omitted({
+/**
+ * The blocks a page had no room for, fetched when asked for. The message is the
+ * one of the page, with all the blocks it lists: they say where the rest begin.
+ */
+export function Omitted({
   entry,
   message,
-  omitted,
   scope,
-  view,
+  plain = false,
 }: {
   entry: Entry;
   message: Message;
-  omitted: number;
   scope: Scope;
-  view(block: Block): ReactNode;
+  plain?: boolean;
 }) {
   const [state, setState] = useState<{ blocks: Block[]; asked: number; done: boolean; loading: boolean; error: string }>({
     blocks: [],
@@ -108,7 +105,7 @@ function Omitted({
   });
   // The page counts the blocks to show. An index can belong to a tool result,
   // which is not one of them, so indexes are asked for until all are here.
-  const remaining = omitted - state.blocks.length;
+  const remaining = (message.omittedBlocks ?? 0) - state.blocks.length;
   const more = async () => {
     const indexes = omittedIndexes(message.blocks, state.asked + remaining, state.asked, BATCH);
     setState((s) => ({ ...s, loading: true, error: "" }));
@@ -133,7 +130,9 @@ function Omitted({
   };
   return (
     <>
-      {state.blocks.map(view)}
+      {state.blocks.map((block) => (
+        <BlockView key={block.index} entry={entry} block={block} scope={scope} plain={plain} user={message.role === "user"} />
+      ))}
       {state.error && <p className="error">Error: {state.error}</p>}
       {remaining > 0 && !state.done && (
         <div className="clipped">
@@ -198,10 +197,10 @@ function TextBlock({
   className?: string;
 }) {
   const { file, agentId, messageId } = scope;
-  const full = useFull(async () =>
+  const full = useFull(() =>
     messageId === undefined
       ? Sessions.block(file, agentId, entry.index, block.index)
-      : blockAt(await Sessions.messageText(file, messageId), block.index),
+      : Sessions.messageText(file, messageId, block.index),
   );
   const text = full.value?.text ?? block.text ?? "";
   return (

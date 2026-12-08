@@ -408,6 +408,74 @@ func TestLargeEntriesAndPagesAreBounded(t *testing.T) {
 	}
 }
 
+func TestLargeMessagesAreBounded(t *testing.T) {
+	e := newEnv(t)
+	long := strings.Repeat("x", 199000)
+	// Lines with one message id are one message, whatever their number: 250
+	// text blocks and a call, 50 MB.
+	part := func(uuid, id string, block any) string {
+		return line(t, map[string]any{"type": "assistant", "uuid": uuid, "message": map[string]any{"id": id, "content": []any{block}}})
+	}
+	var lines []string
+	for i := range 250 {
+		lines = append(lines, part(fmt.Sprintf("h%d", i), "heavy", textBlock(long)))
+	}
+	lines = append(lines,
+		part("h250", "heavy", toolUse("late", map[string]any{"content": strings.Repeat("y", 20000)})),
+		line(t, map[string]any{"type": "user", "uuid": "r", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "late", "content": "done"}}}}))
+	for i := range 600 {
+		lines = append(lines, part(fmt.Sprintf("n%d", i), "numerous", textBlock(fmt.Sprint(i))))
+	}
+	prompt := make([]string, 600)
+	for i := range prompt {
+		prompt[i] = fmt.Sprint(i)
+	}
+	lines = append(lines, line(t, map[string]any{"type": "attachment", "uuid": "s", "attachment": map[string]any{"type": "prompt_snapshot", "systemPrompt": prompt}}))
+	e.write("big.jsonl", lines...)
+
+	got, err := e.Message(ctx, "big.jsonl", "h0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(encode(t, got)); n > maxMessageBytes+64<<10 {
+		t.Errorf("heavy message: %d bytes", n)
+	}
+	// Every block is listed; those without room are empty and say so.
+	blocks := got.Entry.Message.Blocks
+	if len(blocks) != 251 || blocks[0].Text != long || blocks[0].Truncated || blocks[249].Text != "" || !blocks[249].Truncated {
+		t.Fatalf("heavy: %d blocks", len(blocks))
+	}
+	late := blocks[250]
+	if late.ToolUseID != "late" || !late.InputTruncated || late.Input != nil || late.Result == nil || !late.Result.Truncated || late.Result.Text != "" {
+		t.Errorf("call without room: %+v", late)
+	}
+	// What is empty is there for the asking, one block or call at a time.
+	if x, err := e.MessageText(ctx, "big.jsonl", "h0", 249); err != nil || x.Text != long {
+		t.Errorf("emptied block: %d bytes, %v", len(x.Text), err)
+	}
+	if c, err := e.ToolCall(ctx, "big.jsonl", "late"); err != nil || len(c.Input) < 20000 || c.Result == nil || c.Result.Text != "done" {
+		t.Errorf("emptied call: %d bytes, %v", len(c.Input), err)
+	}
+
+	for _, id := range []string{"n0", "s"} {
+		got, err := e.Message(ctx, "big.jsonl", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := got.Entry.Message
+		if len(m.Blocks) != 500 || m.OmittedBlocks != 100 {
+			t.Errorf("%s: %d blocks, %d omitted", id, len(m.Blocks), m.OmittedBlocks)
+		}
+		// An omitted block: its text by the message, the whole of it by the entry.
+		if x, err := e.MessageText(ctx, "big.jsonl", id, 599); err != nil || x.Text != "599" {
+			t.Errorf("%s: omitted text = %+v, %v", id, x, err)
+		}
+		if x, err := e.Block(ctx, "big.jsonl", "", got.Entry.Index, 599); err != nil || x.Text != "599" {
+			t.Errorf("%s: omitted block = %+v, %v", id, x, err)
+		}
+	}
+}
+
 func TestMessageTextIsCut(t *testing.T) {
 	e := newEnv(t)
 	long, cut := strings.Repeat("é", 200001), strings.Repeat("é", 200000)
@@ -439,19 +507,18 @@ func TestMessageTextIsCut(t *testing.T) {
 		t.Errorf("call: %+v", blocks[3].InputTruncated)
 	}
 
-	// The whole of the text and thinking blocks, by their index; the shared
-	// session was not cut with the page.
-	full, err := e.MessageText(ctx, "big.jsonl", "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	encode(t, full)
-	var kept []string
-	for _, x := range full {
-		kept = append(kept, fmt.Sprintf("%d %s %d %v", x.Index, x.Type, len([]rune(x.Text)), x.Truncated))
-	}
-	if want := []string{"0 thinking 200001 false", "1 text 200000 false", "4 text 200001 false"}; !slices.Equal(kept, want) {
-		t.Errorf("message text = %q, want %q", kept, want)
+	// The whole of a text or thinking block, by its index; the shared session
+	// was not cut with the page.
+	for _, c := range []struct {
+		block int
+		kind  string
+		runes int
+	}{{0, "thinking", 200001}, {1, "text", 200000}, {4, "text", 200001}} {
+		x, err := e.MessageText(ctx, "big.jsonl", "a", c.block)
+		if err != nil || x.Index != c.block || x.Type != c.kind || len([]rune(x.Text)) != c.runes || x.Truncated {
+			t.Errorf("MessageText(a, %d): %s of %d bytes, %v", c.block, x.Type, len(x.Text), err)
+		}
+		encode(t, x)
 	}
 
 	// A system prompt is a message too.
@@ -459,17 +526,21 @@ func TestMessageTextIsCut(t *testing.T) {
 	if err != nil || prompt.Entry.Message.Blocks[0].Truncated || !prompt.Entry.Message.Blocks[1].Truncated {
 		t.Fatalf("system prompt: %v", err)
 	}
-	if full, err := e.MessageText(ctx, "big.jsonl", "s"); err != nil || len(full) != 2 || full[1].Text != long {
-		t.Errorf("system prompt text: %d blocks, %v", len(full), err)
+	if x, err := e.MessageText(ctx, "big.jsonl", "s", 1); err != nil || x.Text != long {
+		t.Errorf("system prompt text: %d bytes, %v", len(x.Text), err)
 	}
 
-	// A tool result has no page, and so no text to ask for.
-	for _, id := range []string{"r", "none", ""} {
-		if _, err := e.MessageText(ctx, "big.jsonl", id); !errors.Is(err, ErrNotFound) {
-			t.Errorf("MessageText(%q) = %v", id, err)
+	// A tool result has no page, and so no text to ask for; an image and a tool
+	// call are no text.
+	for _, c := range []struct {
+		id    string
+		block int
+	}{{"r", 0}, {"none", 0}, {"", 0}, {"a", -1}, {"a", 2}, {"a", 3}, {"a", 5}} {
+		if _, err := e.MessageText(ctx, "big.jsonl", c.id, c.block); !errors.Is(err, ErrNotFound) {
+			t.Errorf("MessageText(%q, %d) = %v", c.id, c.block, err)
 		}
 	}
-	if _, err := e.MessageText(ctx, "../escape.jsonl", "a"); err == nil {
+	if _, err := e.MessageText(ctx, "../escape.jsonl", "a", 0); err == nil {
 		t.Error("a file outside the root was read")
 	}
 }

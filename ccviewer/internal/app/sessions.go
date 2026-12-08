@@ -86,10 +86,10 @@ func (s *Sessions) ToolInput(ctx context.Context, file, toolUseID string) (json.
 	})
 }
 
-// MessageText returns the text and thinking blocks of a message, whole.
-func (s *Sessions) MessageText(ctx context.Context, file, messageID string) ([]sessions.Block, error) {
-	return with(s, func(v *sessions.Service) ([]sessions.Block, error) {
-		return v.MessageText(ctx, file, messageID)
+// MessageText returns one text or thinking block of a message, whole.
+func (s *Sessions) MessageText(ctx context.Context, file, messageID string, blockIndex int) (sessions.Block, error) {
+	return with(s, func(v *sessions.Service) (sessions.Block, error) {
+		return v.MessageText(ctx, file, messageID, blockIndex)
 	})
 }
 

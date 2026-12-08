@@ -464,8 +464,8 @@ export const Sessions = {
   list: bind<[], ListResult>("Sessions.List", () => []),
   /** Message returns one message with its place in the session, long content cut. */
   message: bind<[string, string], MessagePage>("Sessions.Message", (file: string, messageID: string) => [file, messageID]),
-  /** MessageText returns the text and thinking blocks of a message, whole. */
-  messageText: bind<[string, string], Block[]>("Sessions.MessageText", (file: string, messageID: string) => [file, messageID]),
+  /** MessageText returns one text or thinking block of a message, whole. */
+  messageText: bind<[string, string, number], Block>("Sessions.MessageText", (file: string, messageID: string, blockIndex: number) => [file, messageID, blockIndex]),
   /** Rename sets the name of the session with the id; "" clears it. */
   rename: bind<[string, string], void>("Sessions.Rename", (id: string, name: string) => [id, name]),
   /**

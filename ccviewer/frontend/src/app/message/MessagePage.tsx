@@ -9,11 +9,13 @@ import {
   currentTurn,
   infoParts,
   messageTitle,
+  missingParts,
   neighborPreview,
   roleName,
   splitBlocks,
   systemPromptText,
   tokensText,
+  wholeParts,
 } from "../../lib/messageView.ts";
 import { messagePath, sessionPath, sessionsPath } from "../../lib/router.ts";
 import { displayName } from "../../lib/sessionFilters.ts";
@@ -22,7 +24,7 @@ import { errorText, useApp, useScreenKeys } from "../context.ts";
 import type { Scope } from "../session/Conversation.tsx";
 import { type PanelSection, RightPanel, usePanel } from "../session/RightPanel.tsx";
 import { ToolCall } from "../session/ToolCall.tsx";
-import { Collapsible, MessageBlocks, ShowFull, useFull } from "../session/Turn.tsx";
+import { Collapsible, MessageBlocks, Omitted, ShowFull, useFull } from "../session/Turn.tsx";
 import { showToast } from "../Toasts.tsx";
 import { TopBar } from "../TopBar.tsx";
 
@@ -33,8 +35,11 @@ const RAIL = [
 const SECTION_IDS = RAIL.map((section) => section.id);
 
 // A message is not paged: this keeps one of hundreds of tool calls from stalling
-// the page. The app cuts what is long in it; all of that is there for the asking.
+// the page. The app cuts what is long in it and leaves out what there is no room
+// for; all of that is there for the asking.
 const CALLS = 50;
+// The parts of a system prompt asked for at a time.
+const PARTS = 50;
 
 export function MessagePage({ file, messageId }: { file: string; messageId: string }) {
   const { router, sessions } = useApp();
@@ -184,23 +189,38 @@ function Body({ entry, message, file }: { entry: Entry; message: Message; file: 
     <>
       {content.length > 0 && (
         <div className={classes.join(" ")}>
-          <MessageBlocks entry={entry} message={{ ...message, blocks: content }} scope={scope} />
+          <MessageBlocks entry={entry} message={{ ...message, blocks: content, omittedBlocks: 0 }} scope={scope} />
         </div>
       )}
       {calls.length > 0 && <Calls calls={calls} scope={scope} />}
+      {/* Last, and with all the blocks: those left out can be of either kind. */}
+      {message.omittedBlocks ? (
+        <div className={classes.join(" ")}>
+          <Omitted entry={entry} message={message} scope={scope} />
+        </div>
+      ) : null}
     </>
   );
 }
 
 function SystemPrompt({ file, entry, message }: { file: string; entry: Entry; message: Message }) {
+  const missing = missingParts(message);
   // Held here: what was fetched stays when the prompt is folded away.
-  const full = useFull(() => Sessions.messageText(file, entry.id));
-  const clipped = !full.value && message.blocks.some((block) => block.truncated);
+  const full = useFull(async () => {
+    const parts: Block[] = [];
+    // One part an answer: the whole prompt can be too much for one.
+    for (let i = 0; i < missing.length; i += PARTS) {
+      const asked = missing.slice(i, i + PARTS).map((index) => Sessions.messageText(file, entry.id, index));
+      parts.push(...(await Promise.all(asked)));
+    }
+    return parts;
+  });
   return (
     <div className="message">
       <Collapsible label="system prompt">
-        <pre className="system-prompt">{systemPromptText(full.value ?? message.blocks)}</pre>
-        {clipped && <ShowFull full={full} />}
+        <pre className="system-prompt">{systemPromptText(wholeParts(message.blocks, full.value ?? []))}</pre>
+        {!full.value && message.omittedBlocks ? <p className="muted">{message.omittedBlocks} more parts not shown</p> : null}
+        {!full.value && missing.length > 0 && <ShowFull full={full} />}
       </Collapsible>
     </div>
   );

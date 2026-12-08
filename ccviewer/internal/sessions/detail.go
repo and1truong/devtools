@@ -18,8 +18,9 @@ import (
 // A page of entries is bounded in bytes as well as in entries: a transcript
 // holds file bodies, pasted logs and repeated system prompts, and a reply of
 // tens of megabytes stalls the screen. What a page leaves out is there for the
-// asking: Block and ToolCall. The page of one message cuts too, its text later,
-// and has MessageText, ToolInput and ToolCall for the rest.
+// asking, one block or call at a time: Block and ToolCall. The page of one
+// message is bounded too, with more room, and has MessageText, ToolInput,
+// ToolCall and Block for the rest.
 const (
 	// PageSize is the most entries one page holds.
 	PageSize = 200
@@ -34,10 +35,12 @@ const (
 	// maxInputBytes is the longest the arguments of a call can be after their
 	// strings are cut; longer ones, of very many values, are left out whole.
 	maxInputBytes = 256 << 10
-	// maxEntryBytes bounds the content of the blocks of one entry, and
-	// maxEntryBlocks their number. A block of its own always fits.
-	maxEntryBytes  = 1 << 20
-	maxEntryBlocks = 500
+	// maxEntryBytes bounds the content of the blocks of one entry of a page,
+	// maxMessageBytes that of the page of one message, and maxEntryBlocks the
+	// number of blocks of either. A block of its own always fits.
+	maxEntryBytes   = 1 << 20
+	maxMessageBytes = 4 << 20
+	maxEntryBlocks  = 500
 	// maxPageBytes bounds the encoded entries of a page, which ends early
 	// rather than pass it. It holds one entry at least.
 	maxPageBytes = 4 << 20
@@ -377,25 +380,24 @@ func (s *Service) ToolInput(ctx context.Context, file, toolUseID string) (json.R
 	return call.Input, err
 }
 
-// MessageText returns the text and thinking blocks of a message, as Message
-// names it, with nothing cut. Their Index is that of the blocks of Message.
-func (s *Service) MessageText(ctx context.Context, file, messageID string) ([]Block, error) {
+// MessageText returns one text or thinking block of a message, as Message names
+// it, with nothing cut. blockIndex is the Index of the block. It answers for one
+// block only: all the text of a message can be tens of megabytes.
+func (s *Service) MessageText(ctx context.Context, file, messageID string, blockIndex int) (Block, error) {
 	_, session, err := s.open(ctx, file)
 	if err != nil {
-		return nil, err
+		return Block{}, err
 	}
 	entries := session.Main.Entries
 	i := slices.IndexFunc(entries, func(e transcript.Entry) bool { return hasPage(&e) && e.ID == messageID })
-	if i < 0 {
-		return nil, ErrNotFound
+	if i < 0 || blockIndex < 0 || blockIndex >= len(entries[i].Message.Blocks) {
+		return Block{}, ErrNotFound
 	}
-	blocks := []Block{}
-	for j, x := range entries[i].Message.Blocks {
-		if x.Type == transcript.BlockText || x.Type == transcript.BlockThinking {
-			blocks = append(blocks, Block{Index: j, Type: x.Type, Text: x.Text})
-		}
+	x := &entries[i].Message.Blocks[blockIndex]
+	if x.Type != transcript.BlockText && x.Type != transcript.BlockThinking {
+		return Block{}, ErrNotFound
 	}
-	return blocks, nil
+	return Block{Index: blockIndex, Type: x.Type, Text: x.Text}, nil
 }
 
 // hasPage reports whether an entry is a message with a page of its own: any but
@@ -405,8 +407,9 @@ func hasPage(e *transcript.Entry) bool {
 }
 
 // Message returns one message of a session with its place among the others. Its
-// blocks are all there, with long text, arguments and results cut. An id the
-// session does not have is not an error: Found is false (spec 02b section 10).
+// blocks are cut as those of a page of entries are, with more room for text and
+// for the whole (see the limits above). An id the session does not have is not
+// an error: Found is false (spec 02b section 10).
 func (s *Service) Message(ctx context.Context, file, messageID string) (MessagePage, error) {
 	at, session, err := s.open(ctx, file)
 	if err != nil {
@@ -446,9 +449,7 @@ func (s *Service) Message(ctx context.Context, file, messageID string) (MessageP
 		return &ref
 	}
 	entry := entryView(session, main, indexes[current])
-	for i := range entry.Message.Blocks {
-		clipBlock(&entry.Message.Blocks[i], maxMessageTextRunes)
-	}
+	bound(entry.Message, maxMessageTextRunes, maxMessageBytes)
 	page.Found, page.Position, page.Entry = true, current+1, &entry
 	page.Previous, page.Next = neighbor(current-1), neighbor(current+1)
 	return page, nil
@@ -528,24 +529,29 @@ func pageEntry(session *transcript.Session, t *transcript.Transcript, i int) Ent
 		n.Text, view.Truncated = clip(n.Text, maxTextRunes)
 		view.Notification = &n
 	}
-	m := view.Message
-	if m == nil {
-		return view
+	if view.Message != nil {
+		bound(view.Message, maxTextRunes, maxEntryBytes)
 	}
+	return view
+}
+
+// bound cuts a message copied from a transcript to what one reply holds: at most
+// maxEntryBlocks blocks, each cut by clipBlock, and maxBytes of their content.
+// A block there is no room for is listed empty.
+func bound(m *Message, maxText, maxBytes int) {
 	if n := len(m.Blocks); n > maxEntryBlocks {
 		m.Blocks, m.OmittedBlocks = m.Blocks[:maxEntryBlocks], n-maxEntryBlocks
 	}
-	left := maxEntryBytes
+	left := maxBytes
 	for i := range m.Blocks {
 		x := &m.Blocks[i]
-		clipBlock(x, maxTextRunes)
+		clipBlock(x, maxText)
 		if size := contentBytes(x); size <= left {
 			left -= size
 		} else {
 			empty(x)
 		}
 	}
-	return view
 }
 
 // clipBlock cuts what is long in a block copied from a transcript: its text

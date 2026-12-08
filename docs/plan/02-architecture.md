@@ -201,7 +201,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 |---|---|
 | (02, missing) list sessions | `Sessions.List() (ListResult)` rows + filters metadata (see gap G4) |
 | (02, missing) session detail | `Sessions.Detail(file) (Detail)`; `Sessions.Entries(file, from, count)` and `Sessions.Subagent(file, toolUseID, from, count)` (bounded pages, §4.1); `Sessions.ToolCall(file, toolUseID)` (full arguments and result); `Sessions.Block(file, agentID, entryIndex, blockIndex)` (one full block) |
-| (02, missing) single message | `Sessions.Message(file, messageID)` (clipped; full values via `Sessions.MessageText`, `ToolInput`, `ToolCall`, S11b) |
+| (02, missing) single message | `Sessions.Message(file, messageID)` (bounded, §4.1; full values one at a time via `Sessions.MessageText(file, messageID, blockIndex)`, `ToolInput`, `ToolCall`, `Block`) |
 | (02, missing) rename | `Sessions.Rename(id, name)` |
 | DELETE /api/session?file= | `Sessions.Trash(file)` |
 | (04, missing) set project | `Projects.SetSessionProject(id, projectName)` ("" = automatic) |
@@ -254,12 +254,19 @@ therefore bound bytes too (constants in `internal/sessions/detail.go`):
 `block.index` is the block's position in the transcript's message; `agentID` is "" for the
 session's own transcript, else `subagent.agentId`. Both paged replies carry `from` and
 `total`; `Subagent.turns` covers the whole sub-agent and its indexes are `entry.index`.
-`Message` shows one message *(revised in S11b)*: the text of a block (thinking and system
-prompt too) is cut at 200,000 chars (`block.truncated`; whole through `MessageText`), tool
-inputs and results as in the table (whole through `ToolInput` and `ToolCall`). It has no bound
-on the number of blocks or on their sum. `ToolCall`, `ToolInput`, `MessageText` and `Block`
-answer an explicit request and have no byte bound; `Detail` grows with the number of turns,
-user messages and unlinked sub-agents.
+`Message` shows one message *(revised in S11b and after Review 2)*: the text of a block
+(thinking and system prompt too) is cut at 200,000 chars (`block.truncated`; whole through
+`MessageText`), tool inputs and results as in the table (whole through `ToolInput` and
+`ToolCall`). As an entry of a page it lists at most 500 blocks (`message.omittedBlocks`; each
+through `Block`), but their content has 4 MiB, counted before JSON escaping; blocks without
+room are listed empty with the same flags. `MessageText` returns one text or thinking block,
+never all of a message. `ToolCall`, `ToolInput`, `MessageText` and `Block` answer an explicit
+request for one block or call and have no byte bound.
+
+Some replies still grow with the length of the session, by small rows: `Detail` (turns, user
+messages, unlinked sub-agents), and `Message.nav` (about 100 bytes a message: 1 MB at 10,000
+messages; the spec's navigation list, 02b §10) and `Message.userMessages` (previews of 140
+chars, listed whole by "In this session").
 
 `Artifacts.Source` *(S12)* cuts `index.md`, which may be as large as an upload, at 4 MiB on a
 character boundary and says so (`truncated`). `Artifacts.List` carries no content: its

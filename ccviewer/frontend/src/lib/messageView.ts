@@ -60,16 +60,25 @@ export function splitBlocks(blocks: readonly Block[]): { content: Block[]; calls
   return { content, calls };
 }
 
-/** The block with the index among those fetched whole (Sessions.MessageText). */
-export function blockAt(blocks: readonly Block[], index: number): Block {
-  const block = blocks.find((other) => other.index === index);
-  // As the app says of what is no longer there.
-  if (!block) throw new Error("not found");
-  return block;
+/**
+ * The indexes of the parts of a system prompt that the page cut, emptied or left
+ * out; each is fetched whole by itself (Sessions.MessageText). Its parts are all
+ * text, so those left out follow the last one listed.
+ */
+export function missingParts({ blocks, omittedBlocks = 0 }: Message): number[] {
+  const next = (blocks.at(-1)?.index ?? -1) + 1;
+  const cut = blocks.filter((block) => block.truncated).map((block) => block.index);
+  return [...cut, ...Array.from({ length: omittedBlocks }, (_, i) => next + i)];
+}
+
+/** The parts of a system prompt, those fetched whole in place of the page's. */
+export function wholeParts(blocks: readonly Block[], fetched: readonly Block[]): Block[] {
+  // A Map keeps the place of what is replaced and adds the rest at the end.
+  return [...new Map([...blocks, ...fetched].map((block) => [block.index, block])).values()];
 }
 
 /** A system prompt as it was: its text, or its parts as JSON when it has several. */
 export function systemPromptText(blocks: readonly Block[]): string {
-  const parts = blocks.map((block) => block.text ?? `[${block.type}]`);
+  const parts = blocks.map((block) => block.text ?? (block.truncated ? "[not shown]" : `[${block.type}]`));
   return parts.length === 1 ? parts[0]! : JSON.stringify(parts, null, 2);
 }

@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Block, Message, MessageRef } from "../mygo.ts";
 import {
-  blockAt,
   currentTurn,
   infoParts,
   messageTitle,
+  missingParts,
   neighborPreview,
   roleName,
   splitBlocks,
   systemPromptText,
+  wholeParts,
 } from "./messageView.ts";
 
 const message = (over: Partial<Message>): Message => ({
@@ -83,10 +84,15 @@ describe("content", () => {
     expect(calls.map((b) => b.index)).toEqual([1, 3]);
   });
 
-  test("the whole of a block is the one of its index", () => {
-    const whole = [block(0, "thinking", "a"), block(2, "text", "b")];
-    expect(blockAt(whole, 2)).toBe(whole[1]!);
-    expect(() => blockAt(whole, 1)).toThrow("not found");
+  test("a system prompt asks for the parts cut, emptied or left out", () => {
+    const blocks = [block(0, "text", "a"), { ...block(1, "text", "b"), truncated: true }, { ...block(2, "text"), truncated: true }];
+    expect(missingParts(message({ blocks, omittedBlocks: 2 }))).toEqual([1, 2, 3, 4]);
+    expect(missingParts(message({ blocks: [block(0, "text", "a")] }))).toEqual([]);
+
+    // A part without room says so until it is fetched.
+    expect(systemPromptText(blocks)).toBe('[\n  "a",\n  "b",\n  "[not shown]"\n]');
+    const whole = wholeParts(blocks, [block(1, "text", "bb"), block(2, "text", "c"), block(3, "text", "d")]);
+    expect(whole.map((b) => b.text)).toEqual(["a", "bb", "c", "d"]);
   });
 
   test("a system prompt of one part is its text, of several their JSON", () => {
