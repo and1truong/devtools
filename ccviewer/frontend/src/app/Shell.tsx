@@ -2,7 +2,7 @@
 // keys, the command palette, toasts, dialogs and the errors of §7.3.
 
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { shortcutFor } from "../lib/keys.ts";
+import { mayStepHistory, shortcutFor } from "../lib/keys.ts";
 import { createLatest } from "../lib/latest.ts";
 import { linkAction, navSection, type Router, screenKey, sessionsPath } from "../lib/router.ts";
 import { AppInfo, events, type Info, type ListResult, Sessions } from "../mygo.ts";
@@ -56,6 +56,7 @@ export function Shell({ router }: { router: Router }) {
   useLayoutEffect(() => window.scrollTo(0, 0), [screen]);
   useLinks(router);
   useKeys(setPalette);
+  useHistoryMenu();
 
   let content: ReactNode;
   if (start === null) {
@@ -137,6 +138,17 @@ function useLinks(router: Router): void {
   }, [router]);
 }
 
+// Back and Forward of the History menu (internal/app/menu.go).
+function useHistoryMenu(): void {
+  useLayoutEffect(
+    () =>
+      events.historyStep.on((delta) => {
+        if (mayStepHistory(document.activeElement as HTMLElement | null, overlays.isOpen)) window.history.go(delta);
+      }),
+    [],
+  );
+}
+
 // The global keys (spec 01 §7.4).
 function useKeys(setPalette: (update: (open: boolean) => boolean) => void): void {
   useLayoutEffect(() => {
@@ -167,11 +179,6 @@ function useKeys(setPalette: (update: (open: boolean) => boolean) => void): void
         overlays.closeTop();
         return;
       }
-      if (shortcut.kind === "history") {
-        event.preventDefault();
-        if (!event.repeat) window.history.go(shortcut.delta);
-        return;
-      }
       for (const { current } of screenKeys) {
         const run = handlerFor(current, shortcut);
         if (run) {
@@ -187,7 +194,7 @@ function useKeys(setPalette: (update: (open: boolean) => boolean) => void): void
 
 function handlerFor(
   keys: ScreenKeys,
-  shortcut: Exclude<NonNullable<ReturnType<typeof shortcutFor>>, { kind: "palette" | "closeOverlay" | "history" }>,
+  shortcut: Exclude<NonNullable<ReturnType<typeof shortcutFor>>, { kind: "palette" | "closeOverlay" }>,
 ): (() => void) | undefined {
   if (shortcut.kind === "section") {
     const { section } = keys;

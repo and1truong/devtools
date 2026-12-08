@@ -20,7 +20,6 @@ export interface FocusTarget {
 export type Shortcut =
   | { kind: "palette" }
   | { kind: "closeOverlay" }
-  | { kind: "history"; delta: -1 | 1 }
   | { kind: "search" }
   | { kind: "section"; number: number }
   | { kind: "closePanel" }
@@ -35,6 +34,14 @@ export function isTyping(focus: FocusTarget | null): boolean {
 }
 
 /**
+ * Whether Back and Forward (the History menu) may leave the screen: not while
+ * typing or under an overlay, since leaving discards an unsaved form.
+ */
+export function mayStepHistory(focus: FocusTarget | null, overlayOpen: boolean): boolean {
+  return !overlayOpen && !isTyping(focus);
+}
+
+/**
  * The shortcut a key press stands for, or null. While an overlay is open, only
  * the palette key and Esc act.
  */
@@ -43,11 +50,6 @@ export function shortcutFor(key: KeyInput, focus: FocusTarget | null, overlayOpe
   // Cmd only, not Ctrl; it works while typing too.
   if (key.metaKey && !key.ctrlKey && !key.altKey && !key.shiftKey && key.key.toLowerCase() === "k") {
     return { kind: "palette" };
-  }
-  // Back and Forward. Not while typing or under an overlay: leaving a screen
-  // discards an unsaved form.
-  if (key.metaKey && !key.ctrlKey && !key.altKey && !key.shiftKey && (key.key === "[" || key.key === "]")) {
-    return overlayOpen || isTyping(focus) ? null : { kind: "history", delta: key.key === "[" ? -1 : 1 };
   }
   if (key.metaKey || key.ctrlKey || key.altKey) return null;
   if (key.key === "Escape") {

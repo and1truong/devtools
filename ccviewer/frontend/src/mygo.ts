@@ -609,4 +609,9 @@ export const events = {
    * ended. A page that comes later asks Insights.Running or RunningAll.
    */
   insightProgress: event<InsightProgress>("InsightProgress"),
+  /**
+   * HistoryStep asks a page to go back (-1) or forward (1) in its history. The
+   * page decides: it stays where it is while the user types or an overlay is open.
+   */
+  historyStep: event<number>("HistoryStep"),
 } as const;

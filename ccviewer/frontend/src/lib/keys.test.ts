@@ -3,6 +3,7 @@ import {
   createOverlayStack,
   filterByLabel,
   type KeyInput,
+  mayStepHistory,
   shortcutFor,
   trappedIndex,
   wrapIndex,
@@ -61,25 +62,18 @@ describe("shortcutFor", () => {
     for (const name of ["/", "1", "j", "k"]) expect(shortcutFor(key(name), null, true)).toBeNull();
   });
 
-  test("Cmd+[ goes back and Cmd+] forward, not while typing or under an overlay", () => {
-    for (const [name, delta] of [["[", -1], ["]", 1]] as const) {
-      const press = key(name, { metaKey: true });
-      expect(shortcutFor(press, null, false)).toEqual({ kind: "history", delta });
-      expect(shortcutFor(press, select, false)).toEqual({ kind: "history", delta });
-      expect(shortcutFor(press, input, false)).toBeNull();
-      expect(shortcutFor(press, textarea, false)).toBeNull();
-      expect(shortcutFor(press, null, true)).toBeNull();
-      for (const modifier of ["ctrlKey", "altKey", "shiftKey"] as const) {
-        expect(shortcutFor(key(name, { metaKey: true, [modifier]: true }), null, false)).toBeNull();
-      }
-      expect(shortcutFor(key(name), null, false)).toBeNull();
-    }
-  });
-
   test("keys that belong to an input method are left alone", () => {
     expect(shortcutFor(key("Escape", { isComposing: true }), input, true)).toBeNull();
     expect(shortcutFor(key("j", { isComposing: true }), null, false)).toBeNull();
   });
+});
+
+test("Back and Forward leave a screen unless the user types or an overlay is open", () => {
+  expect(mayStepHistory(null, false)).toBe(true);
+  expect(mayStepHistory({ tagName: "IFRAME" }, false)).toBe(true);
+  expect(mayStepHistory({ tagName: "INPUT" }, false)).toBe(false);
+  expect(mayStepHistory({ tagName: "TEXTAREA" }, false)).toBe(false);
+  expect(mayStepHistory(null, true)).toBe(false);
 });
 
 test("Esc closes the topmost overlay first", () => {

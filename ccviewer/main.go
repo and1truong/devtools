@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 
@@ -48,6 +49,10 @@ func main() {
 	mygo.App.OnSecondInstance(func([]string, string) { windows.Focus() })
 	mygo.App.OnQuit(func() { shutdown(holder) })
 	mygo.App.WhenReady(func() {
+		// Only macOS has a menu bar by default; elsewhere this would add one.
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetMenu(windows.Menu())
+		}
 		// Off the main thread, which has to keep running the event loop.
 		go startup(context.Background(), nativeHost(windows), holder)
 	})
