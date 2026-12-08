@@ -35,7 +35,7 @@ export function MessageCard({ entry, message, scope }: { entry: Entry; message: 
   const classes = ["message", `message-${message.role}`];
   if (message.apiError) classes.push("failed");
   return (
-    <article className={classes.join(" ")}>
+    <article className={classes.join(" ")} data-entry-id={scope.depth === 0 && entry.id ? entry.id : undefined}>
       <div className="message-meta">
         {entry.time > 0 && <span>{shortDateTime(entry.time)}</span>}
         {path !== null && (

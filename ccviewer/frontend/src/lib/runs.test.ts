@@ -62,13 +62,18 @@ describe("createRunTracker", () => {
 
 describe("failureToast", () => {
   test("says why a generation failed", () => {
-    expect(failureToast("failed", "Claude Code CLI timed out")).toBe("Summarize failed: Claude Code CLI timed out");
+    expect(failureToast("summary", "failed", "Claude Code CLI timed out")).toBe("Summarize failed: Claude Code CLI timed out");
     // Refused before it started: no end is reported.
-    expect(failureToast(undefined, "already generating")).toBe("Summarize failed: already generating");
+    expect(failureToast("summary", undefined, "already generating")).toBe("Summarize failed: already generating");
+  });
+
+  test("names the kind of any other insight", () => {
+    expect(failureToast("learnings", "failed", "timed out")).toBe("Generate learnings failed: timed out");
   });
 
   test("a canceled generation did not fail", () => {
-    expect(failureToast("canceled", "context canceled")).toBeNull();
+    expect(failureToast("summary", "canceled", "context canceled")).toBeNull();
+    expect(failureToast("learnings", "canceled", "context canceled")).toBeNull();
   });
 
   test("goes by the end of the call's own generation", () => {

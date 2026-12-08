@@ -14,8 +14,9 @@ export interface Progress {
  * One that was canceled, by hand, by moving the session to the Trash or with a
  * window, did not fail.
  */
-export function failureToast(ended: string | undefined, message: string): string | null {
-  return ended === "canceled" ? null : `Summarize failed: ${message}`;
+export function failureToast(kind: string, ended: string | undefined, message: string): string | null {
+  if (ended === "canceled") return null;
+  return `${kind === "summary" ? "Summarize" : `Generate ${kind}`} failed: ${message}`;
 }
 
 export function createRunTracker() {

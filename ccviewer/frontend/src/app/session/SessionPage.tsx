@@ -1,5 +1,6 @@
 // The session screen (docs/plan/03-gap-decisions.md G5): top bar, header,
-// summary and conversation, with the section rail on the right.
+// summary and conversation, with the right panel and its rail (spec 02b section
+// 9).
 //
 // What it shows is read again whenever the list of sessions is: when the window
 // gets the focus, when an insight has been made, and after every change made
@@ -9,21 +10,40 @@ import { useEffect, useRef, useState } from "react";
 import { createLatest } from "../../lib/latest.ts";
 import { sessionsPath } from "../../lib/router.ts";
 import { displayName } from "../../lib/sessionFilters.ts";
+import {
+  eventsPreview,
+  eventsStatus,
+  insightsPreview,
+  insightsStatus,
+  modelsPreview,
+  overviewPreview,
+  overviewStatus,
+  panelKinds,
+  toolsPreview,
+  userMessagesPreview,
+} from "../../lib/sessionPanel.ts";
 import { type Detail, type Insight, Insights, Sessions } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
-import { errorText, useApp, useScreenKeys } from "../context.ts";
+import { errorText, useApp } from "../context.ts";
 import { confirmDialog } from "../Dialogs.tsx";
-import { askInsightRunning, summarize, useInsightRunning } from "../insightRuns.ts";
-import { type RailSection, SectionRail } from "../SectionRail.tsx";
+import { askInsightRunning, summarize, useInsightRunning, useRunningKinds } from "../insightRuns.ts";
+import type { RailSection } from "../SectionRail.tsx";
 import { showToast } from "../Toasts.tsx";
 import { TopBar } from "../TopBar.tsx";
-import { Conversation } from "./Conversation.tsx";
+import { Conversation, type Jump } from "./Conversation.tsx";
+import { EventsSection } from "./EventsSection.tsx";
 import { Header } from "./Header.tsx";
+import { InsightsSection } from "./InsightsSection.tsx";
+import { InThisSession } from "./InThisSession.tsx";
+import { ModelsSection } from "./ModelsSection.tsx";
+import { OverviewSection } from "./OverviewSection.tsx";
+import { type PanelSection, RightPanel, usePanel } from "./RightPanel.tsx";
 import { SuggestionCard } from "./SuggestionCard.tsx";
 import { SummaryBlock } from "./SummaryBlock.tsx";
+import { ToolsSection } from "./ToolsSection.tsx";
 
 // Gap G5: the order of the rail.
-export const SESSION_SECTIONS: RailSection[] = [
+const SESSION_SECTIONS: RailSection[] = [
   { id: "insights", icon: "✨", label: "Insights" },
   { id: "overview", icon: "📊", label: "Overview" },
   { id: "tools", icon: "🛠", label: "Tools" },
@@ -32,20 +52,17 @@ export const SESSION_SECTIONS: RailSection[] = [
   { id: "events", icon: "🔔", label: "Events" },
 ];
 
+const SECTION_IDS = SESSION_SECTIONS.map((section) => section.id);
+
 interface Loaded {
   detail: Detail;
-  /** The summary, if one has been made. */
-  summary: Insight | undefined;
+  /** The insights made, the summary among them, and the kinds there are. */
+  insights: Insight[];
+  kinds: string[];
 }
 
 export function SessionPage({ file }: { file: string }) {
   const { router, sessions, reloadSessions } = useApp();
-  const [section, setSection] = useState<string | null>(null);
-  useScreenKeys({
-    section: (number) => setSection(SESSION_SECTIONS[number - 1]?.id ?? section),
-    closePanel: () => setSection(null),
-  });
-
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [latest] = useState(createLatest);
@@ -55,9 +72,9 @@ export function SessionPage({ file }: { file: string }) {
   useEffect(() => {
     const isLatest = latest.take();
     Promise.all([Sessions.detail(file), Insights.get(file)]).then(
-      ([detail, { insights }]) => {
+      ([detail, { insights, kinds }]) => {
         if (!isLatest()) return;
-        setLoaded({ detail, summary: insights.find((insight) => insight.kind === "summary") });
+        setLoaded({ detail, insights, kinds });
         setFailure(null);
       },
       (error) => {
@@ -72,12 +89,24 @@ export function SessionPage({ file }: { file: string }) {
   }, [file, sessions, latest]);
 
   const detail = loaded?.detail;
+  const insights = loaded?.insights ?? [];
+  const summary = insights.find((insight) => insight.kind === "summary");
+  const kinds = panelKinds(loaded?.kinds ?? []);
   const running = useInsightRunning(file, "summary");
-  // A summary may have been started before this page was open.
+  const runningKinds = useRunningKinds(file, kinds);
+  // A generation may have been started before this page was open.
   const id = detail?.id;
+  const allKinds = loaded?.kinds.join(" ");
   useEffect(() => {
-    if (id !== undefined) askInsightRunning(id, file, "summary");
-  }, [id, file]);
+    if (id === undefined || !allKinds) return;
+    for (const kind of allKinds.split(" ")) askInsightRunning(id, file, kind);
+  }, [id, file, allKinds]);
+
+  // Spec 02b line 55: Overview, or Insights when there are learnings.
+  const learned = insights.some((insight) => insight.kind === "learnings");
+  const panel = usePanel(SECTION_IDS, loaded ? [learned ? "insights" : "overview"] : null);
+  const [jump, setJump] = useState<Jump | null>(null);
+  const openMessage = (messageId: string) => setJump((was) => ({ id: messageId, n: (was?.n ?? 0) + 1 }));
 
   const [renaming, setRenaming] = useState(false);
   /** Reads the list, and with it this page, again after a change. */
@@ -102,6 +131,37 @@ export function SessionPage({ file }: { file: string }) {
     if (onScreen()) router.navigate(sessionsPath());
     showToast("Moved to Trash");
     await reload();
+  };
+
+  const sections = (detail: Detail): PanelSection[] => {
+    const { stats, userMessages } = detail;
+    const parts: Record<string, Omit<PanelSection, keyof RailSection>> = {
+      insights: {
+        status: insightsStatus(kinds, insights, runningKinds, detail),
+        preview: insightsPreview(kinds, insights, runningKinds),
+        content: () => (
+          <InsightsSection detail={detail} kinds={kinds} insights={insights} running={runningKinds} reload={reload} />
+        ),
+      },
+      overview: {
+        status: overviewStatus(detail),
+        preview: overviewPreview(detail),
+        content: () => <OverviewSection detail={detail} />,
+      },
+      tools: { status: "ok", preview: toolsPreview(stats), content: () => <ToolsSection stats={stats} /> },
+      models: { status: "ok", preview: modelsPreview(stats), content: () => <ModelsSection stats={stats} /> },
+      "in-session": {
+        status: "ok",
+        preview: userMessagesPreview(userMessages.length),
+        content: () => <InThisSession file={file} messages={userMessages} onOpen={openMessage} />,
+      },
+      events: {
+        status: eventsStatus(stats),
+        preview: eventsPreview(stats.events),
+        content: () => <EventsSection events={stats.events} />,
+      },
+    };
+    return SESSION_SECTIONS.map((section) => ({ ...section, ...parts[section.id]! }));
   };
 
   const listed = sessions.sessions.find((row) => row.file === file);
@@ -148,16 +208,11 @@ export function SessionPage({ file }: { file: string }) {
           {loaded ? (
             <>
               <Header detail={loaded.detail} renaming={renaming} onRenamed={() => setRenaming(false)} reload={reload} />
-              <SummaryBlock detail={loaded.detail} summary={loaded.summary} running={running} reload={reload} />
-              {loaded.summary?.suggest && !loaded.summary.suggestState && (
-                <SuggestionCard
-                  key={loaded.summary.createdAt}
-                  file={file}
-                  suggestion={loaded.summary.suggest}
-                  reload={reload}
-                />
+              <SummaryBlock detail={loaded.detail} summary={summary} running={running} reload={reload} />
+              {summary?.suggest && !summary.suggestState && (
+                <SuggestionCard key={summary.createdAt} file={file} suggestion={summary.suggest} reload={reload} />
               )}
-              <Conversation detail={loaded.detail} />
+              <Conversation detail={loaded.detail} jump={jump} />
             </>
           ) : failure === null ? (
             <p className="muted">Loading…</p>
@@ -167,7 +222,7 @@ export function SessionPage({ file }: { file: string }) {
             </p>
           )}
         </div>
-        <SectionRail sections={SESSION_SECTIONS} active={section} onSelect={setSection} />
+        <RightPanel panel={panel} rail={SESSION_SECTIONS} sections={detail ? sections(detail) : null} />
       </div>
     </>
   );

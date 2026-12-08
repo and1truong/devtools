@@ -1,6 +1,7 @@
 // One tool call: "name · hint · ok", which opens to its arguments and result
 // (docs/plan/03-gap-decisions.md G5 item 5). The result is the one the backend
-// matched to the call by its id.
+// matched to the call by its id. On the page of one message it is open (spec
+// 02b section 10).
 
 import { argumentsText, bashCommand, isClipped, toolStatus } from "../../lib/conversation.ts";
 import { type Block, Sessions } from "../../mygo.ts";
@@ -8,24 +9,30 @@ import type { Scope } from "./Conversation.tsx";
 import { SubagentBlock } from "./SubagentBlock.tsx";
 import { Collapsible, type Full, ShowFull, useFull } from "./Turn.tsx";
 
-export function ToolCall({ block, scope }: { block: Block; scope: Scope }) {
+export function ToolCall({ block, scope, open = false }: { block: Block; scope: Scope; open?: boolean }) {
   const full = useFull(() => Sessions.toolCall(scope.file, block.toolUseId ?? ""));
   const shown = full.value ?? block;
   const status = toolStatus(shown);
+  const label = (
+    <>
+      <span className="tool-name">{block.name}</span>
+      {block.hint && <span className="tool-hint"> · {block.hint}</span>}
+      <span className={`tool-status ${status === "error" ? "error" : "muted"}`}> · {status}</span>
+      {isClipped(shown) && <span className="muted"> · clipped</span>}
+    </>
+  );
   return (
     <div className="tool-call">
-      <Collapsible
-        label={
-          <>
-            <span className="tool-name">{block.name}</span>
-            {block.hint && <span className="tool-hint"> · {block.hint}</span>}
-            <span className={`tool-status ${status === "error" ? "error" : "muted"}`}> · {status}</span>
-            {isClipped(shown) && <span className="muted"> · clipped</span>}
-          </>
-        }
-      >
-        <ToolBody block={shown} full={full} />
-      </Collapsible>
+      {open ? (
+        <>
+          <div className="muted">{label}</div>
+          <ToolBody block={shown} full={full} />
+        </>
+      ) : (
+        <Collapsible label={label}>
+          <ToolBody block={shown} full={full} />
+        </Collapsible>
+      )}
       {block.subagent && <SubagentBlock info={block.subagent} id={block.subagent.toolUseId} scope={scope} />}
     </div>
   );

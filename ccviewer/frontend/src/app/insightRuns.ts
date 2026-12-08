@@ -15,8 +15,17 @@ export function useInsightRunning(file: string, kind: string): boolean {
   return useSyncExternalStore(runs.subscribe, () => runs.isRunning(file, kind));
 }
 
+/** Which of the kinds are being generated for the file. */
+export function useRunningKinds(file: string, kinds: readonly string[]): string[] {
+  // A string: the same value as long as nothing changes.
+  const running = useSyncExternalStore(runs.subscribe, () =>
+    JSON.stringify(kinds.filter((kind) => runs.isRunning(file, kind))),
+  );
+  return JSON.parse(running) as string[];
+}
+
 /** Generates an insight, running until the app answers. */
-export async function generateInsight(file: string, kind: string): Promise<void> {
+async function generateInsight(file: string, kind: string): Promise<void> {
   const end = runs.wait(file, kind);
   try {
     await Insights.create(file, kind);
@@ -26,19 +35,21 @@ export async function generateInsight(file: string, kind: string): Promise<void>
 }
 
 /**
- * Generates the summary for a button of a screen, which may be left meanwhile.
+ * Generates an insight for a button of a screen, which may be left meanwhile.
  * A failure is said in a toast; being canceled is not one. The shell reloads
- * the list when the summary is done.
+ * the list when the insight is done, and with it the screen.
  */
-export function summarize(file: string): void {
-  generateInsight(file, "summary").catch((error) => {
-    const toast = failureToast(runs.ended(file, "summary"), errorText(error));
+export function generate(file: string, kind: string): void {
+  generateInsight(file, kind).catch((error) => {
+    const toast = failureToast(kind, runs.ended(file, kind), errorText(error));
     if (toast === null) return;
     showToast(toast);
     // The run may have found that claude is gone.
     checkClaude(false);
   });
 }
+
+export const summarize = (file: string): void => generate(file, "summary");
 
 /** Asks whether a generation runs that began before this page heard of any. */
 export function askInsightRunning(id: string, file: string, kind: string): void {

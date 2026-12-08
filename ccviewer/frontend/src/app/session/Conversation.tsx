@@ -23,15 +23,22 @@ export interface Scope {
 // Kept in memory only (G5): until the page is reloaded.
 let showAllEvents = false;
 
-export function Conversation({ detail }: { detail: Detail }) {
+/** A message of the conversation to go to; n tells one request from the next. */
+export interface Jump {
+  id: string;
+  n: number;
+}
+
+export function Conversation({ detail, jump }: { detail: Detail; jump: Jump | null }) {
   const { file } = detail;
   const [showAll, setShowAll] = useState(showAllEvents);
   const load = useCallback((from: number, count: number) => Sessions.entries(file, from, count), [file]);
   const pages = usePages(load, `${detail.size}:${detail.fileMod}`);
   const scope: Scope = { file, agentId: "", depth: 0, showAll };
+  const section = useJump(jump, pages);
 
   return (
-    <section className="conversation" aria-label="Conversation">
+    <section className="conversation" aria-label="Conversation" ref={section}>
       <div className="conversation-head">
         <label>
           <input
@@ -56,6 +63,27 @@ export function Conversation({ detail }: { detail: Detail }) {
       )}
     </section>
   );
+}
+
+// Brings the message of a jump into sight, loading the pages up to it first.
+function useJump<P extends Page>(jump: Jump | null, pages: Pages<P>) {
+  const section = useRef<HTMLElement>(null);
+  const done = useRef(0);
+  const { entries, reach } = pages;
+  useEffect(() => {
+    if (!jump || done.current === jump.n) return;
+    // Only messages of the session's own transcript carry an id.
+    const target = section.current?.querySelector(`[data-entry-id="${CSS.escape(jump.id)}"]`);
+    if (!target) {
+      reach((entry) => entry.id === jump.id);
+      return;
+    }
+    done.current = jump.n;
+    section.current?.querySelector(".jumped")?.classList.remove("jumped");
+    target.classList.add("jumped");
+    target.scrollIntoView({ block: "start" });
+  }, [jump, entries, reach]);
+  return section;
 }
 
 /** What is loaded of a transcript, and the way to the rest. */

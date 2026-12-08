@@ -22,6 +22,8 @@ export interface Pages<P extends Page> {
   loading: boolean;
   error: string | null;
   more(): void;
+  /** Loads on until an entry that matches is among them, or to the end. */
+  reach(matches: (entry: Entry) => boolean): void;
 }
 
 /**
@@ -35,7 +37,16 @@ export function usePages<P extends Page>(load: (from: number, count: number) => 
     loading: true,
     error: null,
   });
-  const state = useRef({ entries: [] as Entry[], busy: false, stale: false, shown: true });
+  const state = useRef({
+    entries: [] as Entry[],
+    busy: false,
+    stale: false,
+    shown: true,
+    /** The last read ended at the total. */
+    complete: false,
+    /** What reach is looking for. */
+    wanted: null as ((entry: Entry) => boolean) | null,
+  });
   const loader = useRef(load);
   loader.current = load;
 
@@ -50,6 +61,8 @@ export function usePages<P extends Page>(load: (from: number, count: number) => 
     try {
       const entries = again ? [] : [...now.entries];
       const wanted = again ? now.entries.length : entries.length + 1;
+      // Asked each time round: reach can come while pages are being read.
+      const short = () => entries.length < wanted || (now.wanted !== null && !entries.some(now.wanted));
       let page: P;
       let total: number;
       do {
@@ -57,10 +70,13 @@ export function usePages<P extends Page>(load: (from: number, count: number) => 
         entries.push(...page.entries);
         // An empty page ends it, whatever the total says.
         total = page.entries.length > 0 ? page.total : entries.length;
-      } while (entries.length < wanted && entries.length < total);
+      } while (short() && entries.length < total);
       now.entries = entries;
+      now.complete = entries.length >= total;
+      now.wanted = null;
       if (now.shown) setView({ entries, page: { ...page, total }, loading: false, error: null });
     } catch (error) {
+      now.wanted = null;
       if (now.shown) setView((v) => ({ ...v, loading: false, error: errorText(error) }));
     }
     now.busy = false;
@@ -80,5 +96,16 @@ export function usePages<P extends Page>(load: (from: number, count: number) => 
   }, [read, version]);
 
   const more = useCallback(() => void read(false), [read]);
-  return { ...view, hasMore: view.page !== null && view.entries.length < view.page.total, more };
+  const reach = useCallback(
+    (matches: (entry: Entry) => boolean) => {
+      const now = state.current;
+      // With all of it read there is nothing to load: a read would only hand
+      // the caller a new list, to ask again for what is not there, for ever.
+      if (now.entries.some(matches) || (now.complete && !now.busy)) return;
+      now.wanted = matches;
+      void read(false);
+    },
+    [read],
+  );
+  return { ...view, hasMore: view.page !== null && view.entries.length < view.page.total, more, reach };
 }
