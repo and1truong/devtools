@@ -28,6 +28,32 @@ export interface Artifact {
   deletedAt?: number;
 }
 
+export interface ArtifactCreate {
+  paths: string[];
+  slug?: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+}
+
+export interface ArtifactCreated {
+  artifact: Artifact;
+  notes: string[];
+}
+
+export interface ArtifactInspection {
+  source: string;
+  name: string;
+  kind: string;
+  entry: string;
+  files: string[];
+  fileCount: number;
+  size: number;
+  notes: string[];
+  sources: ArtifactSourceFile[];
+  sourcesOmitted: boolean;
+}
+
 export interface ArtifactList {
   artifacts: Artifact[];
   tags: ArtifactTag[];
@@ -45,6 +71,11 @@ export interface ArtifactPatch {
 export interface ArtifactSource {
   text: string;
   truncated: boolean;
+}
+
+export interface ArtifactSourceFile {
+  path: string;
+  text: string;
 }
 
 export interface ArtifactTag {
@@ -525,14 +556,23 @@ export const Insights = {
  * Markdown artifact.
  */
 export const Artifacts = {
+  /** Create makes an artifact of a file, folder or zip and returns it. */
+  create: bind<[ArtifactCreate], ArtifactCreated>("Artifacts.Create", (req: ArtifactCreate) => [req]),
   /** Delete removes an artifact in Trash and its files for good. */
   delete: bind<[string], void>("Artifacts.Delete", (id: string) => [id]),
   /** Get returns an artifact and its state: "ok", "trashed" or "not_found". */
   get: bind<[string], ArtifactView>("Artifacts.Get", (id: string) => [id]),
+  /** Inspect says what artifact the file, folder or zip at the one path would make. */
+  inspect: bind<[string[]], ArtifactInspection>("Artifacts.Inspect", (paths: string[]) => [paths]),
   /** List returns the artifacts in use, their tags and how many are in Trash. */
   list: bind<[], ArtifactList>("Artifacts.List", () => []),
   /** ListTrash returns the artifacts in Trash, the last moved there first. */
   listTrash: bind<[], Artifact[]>("Artifacts.ListTrash", () => []),
+  /**
+   * PickFiles asks the user for a file or a folder, by mode, and returns its path,
+   * or nothing when the user cancels.
+   */
+  pickFiles: bind<[string], string[]>("Artifacts.PickFiles", (mode: string) => [mode]),
   /** Restore brings an artifact back from Trash and returns it. */
   restore: bind<[string], Artifact>("Artifacts.Restore", (id: string) => [id]),
   /** Source returns the text of a Markdown artifact, cut when very long. */

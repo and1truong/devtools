@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -25,8 +26,11 @@ const maxSourceBytes = 4 << 20
 // Service manages the artifacts.
 type Service struct {
 	db *sql.DB
-	// items holds one folder per artifact.
+	// items holds one folder per artifact, staging what an import has not
+	// finished.
 	items      string
+	staging    string
+	limit      limits
 	tsxModules []string
 	// mu serializes creation, restore and permanent deletion (spec 09 line 9).
 	mu  sync.Mutex
@@ -39,6 +43,8 @@ func New(db *sql.DB, dir string, tsxModules []string) *Service {
 	return &Service{
 		db:         db,
 		items:      filepath.Join(dir, "items"),
+		staging:    filepath.Join(dir, "staging"),
+		limit:      defaultLimits,
 		tsxModules: append([]string{}, tsxModules...),
 		now:        time.Now,
 	}
@@ -131,7 +137,8 @@ func (s *Service) Source(ctx context.Context, id string) (ArtifactSource, error)
 		}
 		data = data[:n]
 	}
-	return ArtifactSource{Text: string(data), Truncated: truncated}, nil
+	// Bindings cannot carry what is not UTF-8, which an imported file may be.
+	return ArtifactSource{Text: strings.ToValidUTF8(string(data), "\uFFFD"), Truncated: truncated}, nil
 }
 
 // read returns up to limit bytes of a file of an artifact. What is not there,

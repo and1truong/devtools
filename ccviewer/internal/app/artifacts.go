@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
+
+	"github.com/egoist/mygo"
 
 	"ccviewer/internal/artifacts"
 )
@@ -11,10 +14,61 @@ import (
 // Markdown artifact.
 type Artifacts struct {
 	deps *Holder
+	// open shows the system's dialog to choose files.
+	open func(mygo.OpenDialogOptions) ([]string, error)
 }
 
 // NewArtifacts returns the service.
-func NewArtifacts(deps *Holder) *Artifacts { return &Artifacts{deps: deps} }
+func NewArtifacts(deps *Holder) *Artifacts {
+	return &Artifacts{deps: deps, open: mygo.Dialog.Open}
+}
+
+// pickOptions are the dialog of a mode: "file" or "folder".
+func pickOptions(mode string) (mygo.OpenDialogOptions, error) {
+	switch mode {
+	case "file":
+		return mygo.OpenDialogOptions{Filters: []mygo.FileFilter{{
+			Name:       "Artifacts",
+			Extensions: []string{"html", "htm", "md", "tsx", "jsx", "zip"},
+		}}}, nil
+	case "folder":
+		return mygo.OpenDialogOptions{Directory: true}, nil
+	}
+	return mygo.OpenDialogOptions{}, errors.New("bad mode")
+}
+
+// PickFiles asks the user for a file or a folder, by mode, and returns its path,
+// or nothing when the user cancels.
+func (a *Artifacts) PickFiles(ctx context.Context, mode string) ([]string, error) {
+	options, err := pickOptions(mode)
+	if err != nil {
+		return nil, err
+	}
+	options.Parent = mygo.CallerWindow(ctx)
+	paths, err := a.open(options)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{}, paths...), nil
+}
+
+// Inspect says what artifact the file, folder or zip at the one path would make.
+func (a *Artifacts) Inspect(ctx context.Context, paths []string) (artifacts.ArtifactInspection, error) {
+	d, err := a.deps.Get()
+	if err != nil {
+		return artifacts.ArtifactInspection{}, err
+	}
+	return d.Artifacts.Inspect(ctx, paths)
+}
+
+// Create makes an artifact of a file, folder or zip and returns it.
+func (a *Artifacts) Create(ctx context.Context, req artifacts.ArtifactCreate) (artifacts.ArtifactCreated, error) {
+	d, err := a.deps.Get()
+	if err != nil {
+		return artifacts.ArtifactCreated{}, err
+	}
+	return d.Artifacts.Create(ctx, req)
+}
 
 // List returns the artifacts in use, their tags and how many are in Trash.
 func (a *Artifacts) List(ctx context.Context) (artifacts.ArtifactList, error) {

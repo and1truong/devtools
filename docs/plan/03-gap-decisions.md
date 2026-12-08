@@ -366,3 +366,45 @@ The capture gives the rules of spec 09 lines 9-47 but not every message or corne
   by count then name. `List` has `itemsDir` and `tsxModules` but no `filesBase` (each artifact
   has its own origin, `AppInfo.ArtifactURLs`); `tsxModules` is empty until S14 fills it from
   the vendor manifest.
+
+## G10. Artifact import from paths (09 lines 23-39 and 79; added in S13)
+
+Spec 09 describes a multipart upload; here Go reads one chosen path. Messages about the
+multipart parts are dropped. Fills and choices:
+
+- **One path:** a directory is a folder upload, a `.zip` file a zip, another file a single
+  file; the extension is judged on the name on disk. No path: "Choose a file, folder or zip to
+  continue"; several: "Drop one file, one folder or one .zip at a time"; not absolute: "bad
+  path". A symlink that *is* the chosen path is followed.
+- **Unreadable:** "<name> could not be read", or "The folder could not be read" (09 line 79);
+  the cause goes to the log.
+- **Folder paths** are relative to the chosen folder: its own name is never part of them (the
+  browser added it, and the shared-directory step took it away). That step still applies, so a
+  folder holding only `dist/…` is imported as the content of `dist`.
+- **Symlinks and special files inside a folder** refuse it with "symlinks are not allowed:
+  <path>", as in a zip: following one would copy any file of the machine into an artifact whose
+  script can send it away (R10).
+- **Folder limits:** junk counts towards 2000 files and 200 MiB (09 line 31). The walk also
+  ends at 10,000 directories ("too many files (limit 2000)") or 64 levels ("unsafe path in
+  upload: …").
+- **Zip:** its list of files may take at most 8 MiB to read, else "too many files (limit
+  2000)", so that a crafted list cannot exhaust memory before the entries are counted.
+  Encrypted entries and names that are not UTF-8 are refused ("could not be read as a zip" /
+  "unsafe path in upload: …"). The CRC-32 is checked also when the zip says 0.
+- **Same file to the file system:** paths that differ only in Unicode form (NFC/NFD) are one
+  file on macOS: "duplicate path in upload: <path>", found while writing, so by `Create` only.
+- **Entry file:** it is stored under its lowercase name (`Index.HTML` becomes `index.html`),
+  the recorded `entry`, so that it is found on a case-sensitive file system too. Four entries:
+  "Found A, B, C and D, using A."
+- **Names:** stored byte for byte, composed or decomposed. Server ids are ASCII (09 line 17)
+  and lose Vietnamese letters; the form's slug (09 line 15) does not.
+- **Inspect** writes nothing. It reads content only for the blank-file check and the TSX
+  sources, so a damaged zip entry may only be refused by `Create`. `files` holds the first 60
+  paths, the entry always among them; `fileCount` and `size` cover all. `sources` are every
+  `.tsx`, `.ts`, `.jsx`, `.js` file when together at most 5 MiB, else none with
+  `sourcesOmitted` (a part would make the analysis report present files as missing).
+- **Text that is not UTF-8** is stored as it is; `Source` and `sources` replace the bad bytes
+  with U+FFFD, as bindings carry UTF-8 only.
+- **`Create`** takes `{paths, slug?, title?, description?, tags?}`; the id comes from the slug,
+  else the final title, else the original name. `PickFiles(mode)` takes "file" or "folder".
+- **TSX title** (G9): names with combining marks are read whole.

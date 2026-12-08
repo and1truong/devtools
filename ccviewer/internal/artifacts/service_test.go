@@ -38,8 +38,10 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{Service: New(db.DB(), d.Artifacts, []string{"react"}), t: t, dirs: d, clock: 1000}
 	f.now = func() time.Time { return time.UnixMilli(f.clock) }
-	if err := os.MkdirAll(f.items, 0o700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{f.items, f.staging} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return f
 }

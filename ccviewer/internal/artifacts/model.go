@@ -43,6 +43,13 @@ var (
 	ErrTitleLong       = errors.New("title is too long (limit 200 characters)")
 	ErrDescriptionLong = errors.New("description is too long (limit 2000 characters)")
 	ErrTooManyTags     = errors.New("at most 30 tags")
+
+	ErrNothingChosen    = errors.New("Choose a file, folder or zip to continue")
+	ErrSeveralItems     = errors.New("Drop one file, one folder or one .zip at a time")
+	ErrBadPath          = errors.New("bad path")
+	ErrTooLarge         = errors.New("upload too large (limit 200 MB)")
+	ErrTooManyFiles     = errors.New("too many files (limit 2000)")
+	ErrFolderUnreadable = errors.New("The folder could not be read")
 )
 
 // Artifact is the record of one artifact. Times are in Unix milliseconds.
@@ -109,4 +116,48 @@ type ArtifactPatch struct {
 	Title       *string   `json:"title,omitempty"`
 	Description *string   `json:"description,omitempty"`
 	Tags        *[]string `json:"tags,omitempty"`
+}
+
+// ArtifactSourceFile is one script of a TSX upload.
+type ArtifactSourceFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// ArtifactInspection is what an artifact made of a file, folder or zip would
+// be.
+type ArtifactInspection struct {
+	Source string `json:"source"`
+	// Name is the name of what was chosen.
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Entry string `json:"entry"`
+	// Files are the first paths in order, 60 at most, the entry among them.
+	Files []string `json:"files"`
+	// FileCount and Size cover every file that would be stored.
+	FileCount int      `json:"fileCount"`
+	Size      int64    `json:"size"`
+	Notes     []string `json:"notes"`
+	// Sources are the scripts of a TSX upload, for the import warnings, empty
+	// for other kinds. SourcesOmitted marks scripts too large to send.
+	Sources        []ArtifactSourceFile `json:"sources"`
+	SourcesOmitted bool                 `json:"sourcesOmitted"`
+}
+
+// ArtifactCreate asks for a new artifact. Paths holds the one file, folder or
+// zip to make it of; every other field may be left empty.
+type ArtifactCreate struct {
+	Paths []string `json:"paths"`
+	// Slug is the id the form asks for, used when it has the form of one.
+	Slug        string   `json:"slug,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// ArtifactCreated is a new artifact and what its creator should know about the
+// choice of its entry.
+type ArtifactCreated struct {
+	Artifact Artifact `json:"artifact"`
+	Notes    []string `json:"notes"`
 }

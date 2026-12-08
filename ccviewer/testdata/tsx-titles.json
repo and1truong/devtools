@@ -125,6 +125,16 @@
     "title": "File Notes"
   },
   {
+    "name": "default function name in decomposed Vietnamese",
+    "source": "export default function Ba\u0301oCa\u0301o() {}\n",
+    "title": "Ba\u0301o Ca\u0301o"
+  },
+  {
+    "name": "capital after a combining mark",
+    "source": "const Cafe\u0301Menu = () => null\nexport default Cafe\u0301Menu\n",
+    "title": "Cafe\u0301 Menu"
+  },
+  {
     "name": "nothing to say",
     "source": "export const helper = 1\n",
     "title": ""

@@ -132,7 +132,9 @@ func atTitle(src string) string {
 	return ""
 }
 
-const identifier = `([\p{L}_$][\p{L}\p{N}_$]*)`
+// A name may hold combining marks: Vietnamese written decomposed has them after
+// its letters.
+const identifier = `([\p{L}_$][\p{L}\p{Mn}\p{Mc}\p{N}_$]*)`
 
 // The forms of a default export that name the component. A wrapped one, such as
 // "export default memo(Chart)", does not.
@@ -170,15 +172,19 @@ func exportTitle(src string) string {
 func splitCapitals(name string) string {
 	runes := []rune(name)
 	var b strings.Builder
+	// before is the last letter or digit, past any combining marks on it.
+	var before rune
 	for i, r := range runes {
 		if i > 0 && unicode.IsUpper(r) {
-			before := runes[i-1]
 			if unicode.IsLower(before) || unicode.IsDigit(before) ||
 				unicode.IsUpper(before) && i+1 < len(runes) && unicode.IsLower(runes[i+1]) {
 				b.WriteByte(' ')
 			}
 		}
 		b.WriteRune(r)
+		if !unicode.IsMark(r) {
+			before = r
+		}
 	}
 	return b.String()
 }

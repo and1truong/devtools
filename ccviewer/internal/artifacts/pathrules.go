@@ -1,0 +1,131 @@
+package artifacts
+
+import (
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+
+	"ccviewer/internal/redact"
+)
+
+// The rules for the paths of an upload (spec 09 lines 25, 31 and 35). Paths are
+// relative and use "/". A path is never rewritten: a bad one refuses the whole
+// upload.
+
+const (
+	maxPathBytes      = 240
+	maxPathSegments   = 16
+	maxSegmentBytes   = 255
+	maxShownPathRunes = 120
+)
+
+// shownPath is a path as an error shows it: without control characters, at most
+// 120 characters.
+func shownPath(p string) string {
+	p = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(p, "�"))
+	return cutRunes(p, maxShownPathRunes)
+}
+
+// The errors about one path are composed here from a name the user chose.
+
+func unsafePath(p string) error {
+	return redact.Safe("unsafe path in upload: " + shownPath(p))
+}
+
+func duplicatePath(p string) error {
+	return redact.Safe("duplicate path in upload: " + shownPath(p))
+}
+
+func symlinkPath(p string) error {
+	return redact.Safe("symlinks are not allowed: " + shownPath(p))
+}
+
+// driveName reports a path that starts as one of a Windows drive, which is
+// refused on every system.
+func driveName(p string) bool {
+	return len(p) >= 2 && p[1] == ':' && ('a' <= p[0]|0x20 && p[0]|0x20 <= 'z')
+}
+
+// checkPath refuses a path that must not become a file of an artifact.
+func checkPath(p string) error {
+	// fs.ValidPath refuses a leading slash, ".", ".." and empty segments, and
+	// what is not UTF-8, but accepts "." alone.
+	if p == "" || p == "." || len(p) > maxPathBytes || strings.ContainsAny(p, "\\\x00") ||
+		driveName(p) || !fs.ValidPath(p) || !filepath.IsLocal(filepath.FromSlash(p)) {
+		return unsafePath(p)
+	}
+	segments := strings.Split(p, "/")
+	if len(segments) > maxPathSegments {
+		return unsafePath(p)
+	}
+	for _, segment := range segments {
+		if len(segment) > maxSegmentBytes {
+			return unsafePath(p)
+		}
+	}
+	return nil
+}
+
+// junkPath reports what macOS adds by itself, which is dropped without a word.
+func junkPath(p string) bool {
+	for segment := range strings.SplitSeq(p, "/") {
+		if segment == "__MACOSX" || segment == ".DS_Store" {
+			return true
+		}
+	}
+	return false
+}
+
+// settle turns the files of a folder or a zip, whose paths passed checkPath,
+// into those of the artifact: junk dropped, no two paths that differ only in
+// case, the directory they all share removed, sorted by path.
+func settle(files []uploadFile) ([]uploadFile, error) {
+	files = slices.DeleteFunc(files, func(f uploadFile) bool { return junkPath(f.path) })
+	slices.SortStableFunc(files, func(a, b uploadFile) int { return strings.Compare(a.path, b.path) })
+	// Neither a file nor a directory may have the name of another file.
+	isFile, isDir := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		key := strings.ToLower(f.path)
+		if isFile[key] || isDir[key] {
+			return nil, duplicatePath(f.path)
+		}
+		isFile[key] = true
+		for i := range len(key) {
+			if key[i] != '/' {
+				continue
+			}
+			if isFile[key[:i]] {
+				return nil, duplicatePath(f.path)
+			}
+			isDir[key[:i]] = true
+		}
+	}
+	// Removing one prefix from every path keeps their order.
+	if prefix := sharedDir(files); prefix != "" {
+		for i := range files {
+			files[i].path = files[i].path[len(prefix):]
+		}
+	}
+	return files, nil
+}
+
+// sharedDir returns the top-level directory, with its "/", that holds every
+// file, or "".
+func sharedDir(files []uploadFile) string {
+	shared := ""
+	for _, f := range files {
+		i := strings.IndexByte(f.path, '/')
+		if i < 0 || shared != "" && f.path[:i+1] != shared {
+			return ""
+		}
+		shared = f.path[:i+1]
+	}
+	return shared
+}
