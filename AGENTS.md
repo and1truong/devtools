@@ -9,7 +9,7 @@ task names before writing code.
 - No TCP listener, no HTTP server, ever (`net.Listen`, `http.ListenAndServe` are forbidden in
   `ccviewer/`). App data goes through MyGo bindings only; the only custom scheme is `artifact`.
 - Untrusted content (artifacts, transcript text) never runs in a trusted page: follow
-  `docs/plan/04-security.md` R1-R13. No `innerHTML`/`dangerouslySetInnerHTML`/`eval`, `window.open` or
+  `docs/plan/04-security.md` R1-R14. No `innerHTML`/`dangerouslySetInnerHTML`/`eval`, `window.open` or
   `target="_blank"` in the frontend (external links go through `AppInfo.OpenExternal`).
 - Transcripts are read-only; the only write is `Sessions.Trash`. Never read credential files.
   Never print or log tokens; route error text through `internal/redact`.

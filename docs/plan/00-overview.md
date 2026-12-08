@@ -8,7 +8,7 @@ Linux later. No web server, no TCP listener, no deployment.
 | `01-decisions.vi.md` | Decisions list with reasons (Vietnamese, for the user's review), incl. HTTP → desktop mapping |
 | `02-architecture.md` | Layout, startup, storage and schema, bound services (API mapping), frontend, TSX, portability |
 | `03-gap-decisions.md` | Fills for the parts of the spec missing from the capture (each labelled "gap decision") |
-| `04-security.md` | MyGo trust model as verified in source, artifact isolation rules R1-R13, isolation tests, Bun handling |
+| `04-security.md` | MyGo trust model as verified in source, artifact isolation rules R1-R14, isolation tests, Bun handling |
 | `05-dependencies.md` | Every third-party dependency, source and reason (approve before S1) |
 | `06-slices.md` | Ordered slices S1-S7, S7b, S8-S21 (goal, files, spec sections, acceptance, commit subject) and the three Opus reviews |
 | `07-tests.md` | **Tests**: what runs at which step and why, exact command per slice |

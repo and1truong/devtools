@@ -219,7 +219,7 @@ session/artifact time points, seconds for insight `createdAt` (spec 01 §6).
 | POST …/trash, …/restore | `Artifacts.Trash(id)`, `Artifacts.Restore(id)` |
 | DELETE /api/artifacts/{id} | `Artifacts.Delete(id)` |
 | (new) | `Artifacts.PickFiles(ctx, mode)` native open dialog (file / folder) returning paths |
-| (new) | `Artifacts.OpenWindow(id)` untrusted artifact window |
+| (new) | `Artifacts.OpenWindow(id, path?)` untrusted artifact window, optionally at a file of the artifact (path added in S18) |
 | (new) | `AppInfo.Get()` → itemsDir, platform, version; `AppInfo.ArtifactURL(id)` / `ArtifactURLs(ids)` (S7c; `filesBase` removed, each artifact has its own origin) (no `claudeAvailable`: the first check can take seconds, so pages call `Insights.Status`; revised in S7) |
 | (new) | `AppInfo.OpenWindow(route)` new trusted app window (Cmd+click) |
 | (new) | `AppInfo.OpenExternal(url)` http/https/mailto only |

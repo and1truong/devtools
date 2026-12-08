@@ -272,6 +272,10 @@ the repo root unless shown with `cd ccviewer`.
 ### S10 — Session detail: header, chips, summary, conversation
 - Files: `frontend/src/app/session/{SessionPage,Header,TagChips,ProjectMenu,SummaryBlock,SuggestionCard,Conversation,Turn,ToolCall,SubagentBlock}.tsx`.
 - Spec: gap G5 items 1-8, 03 §9, 02b line 79 (message rendering parts reused), 01 §7.
+- Also (after S8): R14 in the shared Markdown component and a shared `ExternalLink` + window
+  status line (`src/lib/links.ts` with `linkMismatch` and autolink detection, tests): remote
+  images as chips, destination shown, confirm on text/host mismatch, `autolink` on for
+  transcript text.
 - Accept: as G5; Generate/Regenerate/Summarize state from `Insights.Running` + `InsightProgress` (survives navigation), disabled with tooltip when `claudeAvailable` is false (tooltip has "Check again" → `Insights.Status(true)`; also re-checked on window focus); project menu "Automatic (from cwd: X)" from `Detail.derivedProject`/`projectManual`; only `inline` entries render by default, "Show all events" toggle shows the
   rest compactly; tool calls show the result matched by id; paging of entries and of
   sub-agent blocks by `from + entries.length` up to `total` (never assume 200 per page);
@@ -369,6 +373,12 @@ the repo root unless shown with `cd ccviewer`.
   `Artifacts.Source` + strict renderer + TOC (240 px, `cc.art.toc`, scroll tracking,
   narrow dropdown); trash with Undo; R13 "tried to open" bar (pure decision function in
   `src/lib/frames.ts` tested: which violations show the bar).
+- Also (after S8): relative links in a Markdown artifact. `#…` scrolls in place (09 line 93).
+  A link to another file of the same artifact (resolved under its `/a/<id>/`, escapes already
+  rejected by the renderer) opens that file in the untrusted artifact window:
+  `Artifacts.OpenWindow(id, relPath)` gains an optional path; Go cleans it and requires it to
+  stay under the artifact (`os.Root` semantics), else "bad path". Images of the same artifact
+  load in place (R12 image exception). Remote images and external links per R14 (S10 component).
 - Commit: `S18: artifact viewer`
 
 ### S19 — Full isolation e2e test
@@ -444,7 +454,7 @@ README lines 13/19; bound API shapes, field names, units and error strings again
 01/02/03/04 and gap G4-G7; test discipline (only named tests, no network); `nolisten` holds.
 
 ### Review 2 — after S15 (UI shell, sessions UI, artifact backend, TSX runtime, scheme; S6b-S15)
-Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R13 in code (window policies on every window, single scheme, `os.Root`
+Covers: S6b (runner flags, byte cap, progress/status API, smoke test confines its `~/.claude` access to the one stat); rules R1-R14 in code (window policies on every window, single scheme, `os.Root`
 confinement, GET/HEAD only, no app data on the scheme, CSP, no `innerHTML`/`eval`/message
 listeners, frame attributes) and that `TestIsolationSpike` still passes as written; strict
 Markdown renderer against 09 line 91 and its XSS corpus; session list/detail/message screens
