@@ -93,7 +93,8 @@ sandbox-app: vendor
 test-go: vendor
 	cd ccviewer && go test ./...
 
-test-ts:
+# vendor: the TSX tool's hostile test runs the real tool, which copies the bundle.
+test-ts: vendor
 	bun test ccviewer/frontend ccviewer/tsxvendor tools/tsx-artifact
 
 # Calls a model: one Haiku call with the claude of this machine, on an invented

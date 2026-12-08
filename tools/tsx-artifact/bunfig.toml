@@ -1,0 +1,5 @@
+# The settings ./make-artifact gives Bun, in place of any bunfig.toml of the
+# folder it is run in.
+
+[install]
+auto = "disable"

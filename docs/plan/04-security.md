@@ -169,6 +169,8 @@ sources but still treats them as data:
 - wrapper script `make-artifact` runs `bun --config=<abs>/bunfig.toml --no-install <abs>/make-artifact.ts`,
   so a `bunfig.toml` (preload, macros, registry) in the cwd or source dir is ignored and
   auto-install is off; our `bunfig.toml` sets `[install] auto = "disable"`.
+  *(Added in S20.)* Also `--no-env-file`: with the flags above Bun still loaded a `.env` of the
+  folder it is run in.
 - sources are read with `fs.readFileSync` as text and transformed by sucrase; never
   imported, `require`d or passed to `Bun.build`/`Bun.Transpiler`, so Bun macros
   (`with { type: "macro" }`) and the source dir's `tsconfig.json` paths have no effect.

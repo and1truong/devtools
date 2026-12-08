@@ -549,6 +549,9 @@ the repo root unless shown with `cd ccviewer`.
   test passes; webview fixtures (large TSX, multi-file recharts, no-Tailwind, error
   variants) reach `data-ready="1"` or the expected overlay title in an untrusted artifact
   window, for both a direct `.tsx` upload and a CLI-built html artifact.
+  *(Added in S20.)* Also `errors.ts` and `testing.ts` (what the tests share); `tsconfig.json`
+  leaves the fixtures that must not typecheck out; `make test-ts` builds the vendor bundle.
+  Choices in `03-gap-decisions.md` G17.
 - Commit: `S20: TSX artifact packaging CLI`
 
 ### S21 — Packaging and full verification

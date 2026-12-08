@@ -582,3 +582,41 @@ multipart parts are dropped. Fills and choices:
 - **Wording not captured:** "This document is too long to show whole: only its start is shown."
   (`Source.truncated`); "Show contents" / "Hide contents"; "Details"; "Back to Artifacts" on the
   back arrow.
+
+## G17. TSX packaging tool (10; added in S20)
+
+- **Only its own files are replaced** (stricter than 10 §4.1, which recognizes a previous
+  output "through its marker files" and does not say which). An output folder carries
+  `vendor/tsx-artifact.json`: each file written with its SHA-256. It is replaced only if it
+  holds nothing but those files, unchanged (deleted ones do not matter); an added file or
+  folder, `.DS_Store` included, or a changed file is a refusal. The old folder is checked
+  again after it is moved aside, and removed file by file, never recursively. The zip's
+  comment holds the SHA-256 of what precedes its end record; an existing `<out>.zip` that is
+  not such a zip, unchanged, is a refusal too (10 §4.1 names only non-regular targets and
+  source files). The list is in `vendor/`, so an upload of the folder takes it along; it is
+  not in the zip.
+- **Atomic:** folder and zip are written into a staging folder next to the output and renamed
+  into place. Replacing an existing folder takes two renames (no swap call in Bun): killed
+  between them, the old output is in `.tsx-artifact-staging-*/old`. Folder and zip are each
+  complete or unchanged, not both as one.
+- **Vendor folder:** every file of the bundle's manifest, `wrapper.html` included, and
+  `manifest.json`, each checked against it. `index.html` is `wrapper.html` filled in one pass.
+- **Exit status:** also an I/O failure is 2; 1 stays what `--check` says.
+- **Arguments:** the word after an option is its value unless it starts with `-` (then
+  `--out=-x`); a repeated option takes the last value; `--zip=x` is a usage error.
+- **Input:** "5 MB" and "50 MB" are MiB. The extension of a file input must be lowercase, as
+  the page compiles by it. A file over 16 levels is refused, not left out. Dot names,
+  `node_modules` and `__MACOSX` are left out by exact name before they are looked at, so a
+  symlink with such a name is ignored. In single-file mode a symlink or special file on the
+  way to an import is refused.
+- **Paths:** as the server, duplicates also differ only in Unicode form (G10); a root
+  `index.html` or `vendor`, file or folder, in any case, is refused.
+- **Output texts** not captured: "Artifact folder:", "Title:", "Vendor: N files, SIZE
+  (vendor/)", "Total: N files, SIZE", "Zip: PATH (SIZE)", "bare imports: none". The final hint
+  is the captured sentence, also after `--zip`. Warnings go to standard error.
+- **Sensitive files (open, for the user):** the folder mode copies what 10 §3.2 says, which is
+  more than the app imports (G11 item 1): keys, key stores, `*.env`, credential and state
+  files, `*.sqlite`, and `node_modules` spelled in another case. The upload leaves them out;
+  the output folder and the zip hold them. The tool does not copy `.well-known`, which the app
+  would keep. The README says so.
+

@@ -1,0 +1,21 @@
+#!/bin/sh
+# The TSX packaging tool. Bun gets its settings from here, not from the folder
+# this is run in: a bunfig.toml there (preload, macros, registry) is ignored, as
+# is a .env, and nothing is installed (docs/plan/04-security.md section 5).
+
+# Also when this is run through a link to it.
+self=$0
+while [ -h "$self" ]; do
+  target=$(readlink "$self") || exit 2
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname -- "$self")/$target ;;
+  esac
+done
+dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P) || exit 2
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "bun not found: install Bun from https://bun.sh" >&2
+  exit 2
+fi
+exec bun "--config=$dir/bunfig.toml" --no-install --no-env-file "$dir/make-artifact.ts" "$@"
