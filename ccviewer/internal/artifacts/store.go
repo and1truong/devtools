@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 )
 
-// The tables artifacts and artifact_tags.
+// The tables artifacts, artifact_tags and deleted_artifact_ids.
 
 // querier is a database or a transaction.
 type querier interface {
@@ -108,21 +108,24 @@ func replaceTags(ctx context.Context, tx *sql.Tx, id string, tags []string) erro
 	return nil
 }
 
-// nextID returns the first id made of base that is not a page of the app and
-// that no record, in use or in Trash, and nothing in items/ has (spec 09 line
-// 19). The caller holds mu until the artifact is recorded.
+// nextID returns the first id made of base that is not a page of the app, that
+// no record, in use or in Trash, and nothing in items/ has (spec 09 line 19),
+// and that no artifact deleted for good had: a new artifact with that id would
+// get its origin, and what it stored in the webview (R12). The caller holds mu
+// until the artifact is recorded.
 func (s *Service) nextID(ctx context.Context, base string) (string, error) {
 	for n := 1; ; n++ {
 		id := candidateID(base, n)
 		if reserved(id) {
 			continue
 		}
-		var recorded bool
-		err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM artifacts WHERE id = ?)", id).Scan(&recorded)
+		var taken bool
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifacts WHERE id = ?1)
+			OR EXISTS (SELECT 1 FROM deleted_artifact_ids WHERE id = ?1)`, id).Scan(&taken)
 		if err != nil {
 			return "", err
 		}
-		if recorded {
+		if taken {
 			continue
 		}
 		_, err = os.Lstat(filepath.Join(s.items, id))

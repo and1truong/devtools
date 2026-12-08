@@ -134,7 +134,7 @@ func TestStartup(t *testing.T) {
 		t.Errorf("config = %+v", deps.Config)
 	}
 	var version int
-	if err := deps.Store.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
+	if err := deps.Store.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
 		t.Errorf("schema version %d, %v", version, err)
 	}
 	// Preparing the sessions service reads nothing and creates nothing: the
@@ -299,11 +299,11 @@ func TestStartupFatal(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer db.Close()
-				if _, err := db.Exec("PRAGMA user_version = 4"); err != nil {
+				if _, err := db.Exec("PRAGMA user_version = 5"); err != nil {
 					t.Fatal(err)
 				}
 			},
-			want: []string{"database schema 4 is newer than this app (3)"},
+			want: []string{"database schema 5 is newer than this app (4)"},
 		},
 		{
 			name: "artifact directory cannot be created, and the message is redacted",

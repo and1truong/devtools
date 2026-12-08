@@ -526,6 +526,37 @@ func TestDeleteWithoutFiles(t *testing.T) {
 		if n := f.count("SELECT count(*) FROM artifacts"); n != 0 {
 			t.Errorf("missing %s: the record is still there", remove)
 		}
+		if n := f.count("SELECT count(*) FROM deleted_artifact_ids WHERE id = 'a'"); n != 1 {
+			t.Errorf("missing %s: the id was not noted", remove)
+		}
+	}
+}
+
+// The record goes and the id is noted, or neither.
+func TestDeleteKeepsRecordWhenIDCannotBeNoted(t *testing.T) {
+	f := newFixture(t)
+	f.add("a", KindHTML, "x")
+	if _, err := f.Trash(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("CREATE TRIGGER refuse BEFORE INSERT ON deleted_artifact_ids BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Delete(ctx, "a"); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("got %v", err)
+	}
+	if n := f.count("SELECT count(*) FROM artifacts WHERE id = 'a'"); n != 1 {
+		t.Error("the record is gone")
+	}
+	// A second Delete, once the cause is gone.
+	if _, err := f.db.Exec("DROP TRIGGER refuse"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Delete(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count("SELECT count(*) FROM deleted_artifact_ids WHERE id = 'a'"); n != 1 {
+		t.Error("the id was not noted")
 	}
 }
 
@@ -549,6 +580,84 @@ func TestDeleteKeepsRecordWhenFilesStay(t *testing.T) {
 	}
 	if n := f.count("SELECT count(*) FROM artifacts"); n != 1 {
 		t.Error("the record is gone")
+	}
+}
+
+// The id of an artifact deleted for good is never given again: its host is made
+// of the id, and the webview keeps what was stored under that host (R1, R12).
+func TestDeletedIDIsNeverReused(t *testing.T) {
+	f := newFixture(t)
+	page := f.file("page.html", "x")
+	create := func(title, slug string) string {
+		t.Helper()
+		created, err := f.Create(ctx, ArtifactCreate{Paths: []string{page}, Title: title, Slug: slug})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.Artifact.ID
+	}
+	remove := func(id string) {
+		t.Helper()
+		if _, err := f.Trash(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Delete(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := create("Todo App", ""); got != "todo-app" {
+		t.Fatalf("first: %s", got)
+	}
+	remove("todo-app")
+	// Made of the title.
+	if got := create("Todo App", ""); got != "todo-app-2" {
+		t.Errorf("same title: %s", got)
+	}
+	// Asked for by the page.
+	if got := create("Other", "todo-app"); got != "todo-app-3" {
+		t.Errorf("requested slug: %s", got)
+	}
+	// A numbered id is retired like any other, whichever way it is reached.
+	remove("todo-app-2")
+	if got := create("Todo App", ""); got != "todo-app-4" {
+		t.Errorf("after a numbered one: %s", got)
+	}
+	remove("todo-app-3")
+	if got := create("Other", "todo-app-3"); got != "todo-app-3-2" {
+		t.Errorf("requested numbered slug: %s", got)
+	}
+	// A base cut to make room for its number.
+	long := strings.Repeat("a", 64)
+	create("Long", long)
+	remove(long)
+	cut := create("Long", long)
+	if cut != strings.Repeat("a", 62)+"-2" {
+		t.Errorf("long: %s", cut)
+	}
+	remove(cut)
+	if got := create("Long", long); got != strings.Repeat("a", 62)+"-3" {
+		t.Errorf("long again: %s", got)
+	}
+}
+
+// A new run knows what an earlier one deleted.
+func TestDeletedIDIsKept(t *testing.T) {
+	f := newFixture(t)
+	f.add("a", KindHTML, "x")
+	if _, err := f.Trash(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Delete(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(ctx, f.dirs.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	again := New(db.DB(), f.dirs.Artifacts, nil)
+	if id, err := again.nextID(ctx, "a"); err != nil || id != "a-2" {
+		t.Errorf("after reopening: %q %v", id, err)
 	}
 }
 

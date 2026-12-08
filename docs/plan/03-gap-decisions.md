@@ -353,6 +353,9 @@ The capture gives the rules of spec 09 lines 9-47 but not every message or corne
   taken base. The server slug has no leading hyphen (an id cannot start with one). "Original
   name without its extension" removes only the extensions of 09 line 39, so a folder `v1.2`
   keeps its name. Anything in `items/` with the name, also a file or a link, takes the id.
+  *(Added after Review 2; goes beyond 09 line 19.)* So does an artifact deleted for good,
+  forever: a requested slug or title that had such an id is numbered (`todo-app-2`), since the
+  same id would be the same origin and its stored web data (`04-security.md` R12).
 - **Markdown title and preview:** fenced code blocks are skipped for the artifact title too.
   The title keeps its Markdown marks (09 line 39 only collapses spaces); the preview strips
   them. Preview title and headings are cut at 200 chars.

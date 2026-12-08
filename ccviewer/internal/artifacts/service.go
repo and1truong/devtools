@@ -279,7 +279,8 @@ func (s *Service) Restore(ctx context.Context, id string) (Artifact, error) {
 
 // Delete removes an artifact in Trash for good: its folder first, then its
 // record. A stop in between leaves a record without files, which a second
-// Delete removes.
+// Delete removes. The id stays taken: the database notes it in the statement
+// that removes the record (migration 004).
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if !artifactfs.ValidID(id) {
 		return ErrBadID

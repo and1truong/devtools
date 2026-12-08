@@ -171,6 +171,9 @@ Durable (user data; never cleared by a migration):
 - `insights(session_id TEXT, kind TEXT, content TEXT, model TEXT, src_size INTEGER, src_mod INTEGER /* ms */, created_at INTEGER /* s */, suggest_json TEXT NULL, suggest_state TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(session_id, kind))`
 - `artifacts(id TEXT PK, title, description, kind, entry, source, origin_name, size, files, md_preview_json NULL, created_at, updated_at, deleted_at INTEGER NOT NULL DEFAULT 0)`
 - `artifact_tags(artifact_id TEXT REFERENCES artifacts ON DELETE CASCADE, tag TEXT, PRIMARY KEY(artifact_id, tag))`
+- `deleted_artifact_ids(id TEXT PK)` (migration 004, Review 2): ids of artifacts deleted for
+  good, never given again; the trigger `artifacts_keep_deleted_id` fills it when a row of
+  `artifacts` is deleted (`04-security.md` R12)
 - `app_settings(name TEXT PK, value BLOB NOT NULL)` (migration 003, S15): what the app makes for
   itself and keeps; one row, `artifact_origin_key` (`04-security.md` R12; never leaves Go)
 

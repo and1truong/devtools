@@ -63,7 +63,7 @@ func TestCreatesSchema(t *testing.T) {
 	s := openT(t, d.DB)
 	db := s.DB()
 
-	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 4 {
 		t.Errorf("user_version = %d", v)
 	}
 	if v := query[string](t, db, "PRAGMA journal_mode"); v != "wal" {
@@ -75,17 +75,22 @@ func TestCreatesSchema(t *testing.T) {
 	if v := query[int](t, db, "PRAGMA busy_timeout"); v != 5000 {
 		t.Errorf("busy_timeout = %d", v)
 	}
+	// FULL: a commit, such as the note of a deleted artifact id, is on disk.
+	if v := query[int](t, db, "PRAGMA synchronous"); v != 2 {
+		t.Errorf("synchronous = %d", v)
+	}
 
 	for table, want := range map[string]string{
-		"app_settings":    "name value",
-		"session_meta":    "id name project_id updated_at",
-		"session_tags":    "session_id tag",
-		"projects":        "created_at id name name_key",
-		"project_aliases": "alias alias_key project_id",
-		"insights":        "content created_at kind model session_id src_mod src_size suggest_json suggest_state",
-		"artifacts":       "created_at deleted_at description entry files id kind md_preview_json origin_name size source title updated_at",
-		"artifact_tags":   "artifact_id tag",
-		"summary_cache":   "cache_version json mtime_ns rel_path size sub_fp",
+		"app_settings":         "name value",
+		"deleted_artifact_ids": "id",
+		"session_meta":         "id name project_id updated_at",
+		"session_tags":         "session_id tag",
+		"projects":             "created_at id name name_key",
+		"project_aliases":      "alias alias_key project_id",
+		"insights":             "content created_at kind model session_id src_mod src_size suggest_json suggest_state",
+		"artifacts":            "created_at deleted_at description entry files id kind md_preview_json origin_name size source title updated_at",
+		"artifact_tags":        "artifact_id tag",
+		"summary_cache":        "cache_version json mtime_ns rel_path size sub_fp",
 	} {
 		if got := strings.Join(columns(t, db, table), " "); got != want {
 			t.Errorf("%s columns = %q, want %q", table, got, want)
@@ -122,6 +127,40 @@ func TestReferences(t *testing.T) {
 	if n := query[int](t, db, "SELECT count(*) FROM artifact_tags"); n != 0 {
 		t.Error("deleting an artifact kept its tags")
 	}
+	if n := query[int](t, db, "SELECT count(*) FROM deleted_artifact_ids WHERE id = 'x'"); n != 1 {
+		t.Error("deleting an artifact did not note its id")
+	}
+}
+
+// A database of version 3 keeps its artifacts and notes what it deletes from
+// then on.
+func TestUpgradeFromV3NotesDeletedArtifacts(t *testing.T) {
+	d := testenv.Isolate(t)
+	path := filepath.Join(d.Root, "v3.sqlite")
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(context.Background(), raw, migrations[:3]); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, raw, "INSERT INTO artifacts (id, title, kind, entry, created_at, updated_at) VALUES ('x', 'X', 'html', 'index.html', 0, 0)")
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db := openT(t, path).DB()
+	if n := query[int](t, db, "SELECT count(*) FROM artifacts WHERE id = 'x'"); n != 1 {
+		t.Fatal("the artifact is gone")
+	}
+	exec(t, db, "DELETE FROM artifacts WHERE id = 'x'")
+	if n := query[int](t, db, "SELECT count(*) FROM deleted_artifact_ids WHERE id = 'x'"); n != 1 {
+		t.Error("the id was not noted")
+	}
 }
 
 func TestReopenKeepsData(t *testing.T) {
@@ -157,7 +196,7 @@ func TestUpgradeFromV1KeepsUserData(t *testing.T) {
 	}
 
 	db := openT(t, path).DB()
-	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 4 {
 		t.Errorf("user_version = %d", v)
 	}
 	if v := query[string](t, db, "SELECT name FROM session_meta WHERE id = 's1'"); v != "kept" {
@@ -190,7 +229,7 @@ func TestNewerSchemaIsRefusedAndUntouched(t *testing.T) {
 	if !errors.As(err, &newer) {
 		t.Fatalf("error = %v", err)
 	}
-	if got, want := err.Error(), "database schema 7 is newer than this app (3)"; got != want {
+	if got, want := err.Error(), "database schema 7 is newer than this app (4)"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
 	}
 	after, err := os.ReadFile(path)
@@ -213,7 +252,7 @@ func TestFailedMigrationChangesNothing(t *testing.T) {
 	if err := migrate(context.Background(), db, broken); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
-	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 4 {
 		t.Errorf("user_version = %d", v)
 	}
 	if n := query[int](t, db, "SELECT count(*) FROM sqlite_master WHERE name = 'half'"); n != 0 {

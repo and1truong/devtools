@@ -97,7 +97,7 @@ func TestOriginKeyUpgradeFromV2(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openT(t, path)
-	if v := query[int](t, s.DB(), "PRAGMA user_version"); v != 3 {
+	if v := query[int](t, s.DB(), "PRAGMA user_version"); v != 4 {
 		t.Errorf("user_version = %d", v)
 	}
 	originKey(t, s)
