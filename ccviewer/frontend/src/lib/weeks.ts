@@ -60,3 +60,34 @@ export function weekRange(week: Week): string {
   const label = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
   return `${label(monday)}–${label(sunday)}`;
 }
+
+// ---- Days and months, for the week picker (spec 02 section 8.3) ----
+
+/** "YYYY-MM-DD" of the UTC day of the date, which sorts as the days do. */
+export function dayKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export interface Month {
+  year: number;
+  /** 0 for January. */
+  month: number;
+}
+
+/** The month so many months away. */
+export function shiftMonth({ year, month }: Month, delta: number): Month {
+  const date = utcDate(year, month + delta, 1);
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() };
+}
+
+/** Six rows of seven days, Monday first, around the month. */
+export function monthGrid({ year, month }: Month): Date[][] {
+  const first = utcDate(year, month, 1);
+  const start = first.getTime() - mondayIndex(first) * DAY;
+  return Array.from({ length: 6 }, (_, row) => Array.from({ length: 7 }, (_, column) => new Date(start + (row * 7 + column) * DAY)));
+}
+
+/** "March 2026", in en-US whatever the locale (spec 01 §7.8). */
+export function monthTitle({ year, month }: Month): string {
+  return utcDate(year, month, 1).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}

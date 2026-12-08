@@ -3,8 +3,9 @@
 
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { shortcutFor } from "../lib/keys.ts";
+import { createLatest } from "../lib/latest.ts";
 import { linkAction, navSection, type Router, screenKey, sessionsPath } from "../lib/router.ts";
-import { AppInfo, type Info, type ListResult, Sessions } from "../mygo.ts";
+import { AppInfo, events, type Info, type ListResult, Sessions } from "../mygo.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { type App, AppContext, errorText, isComposing, overlays, type ScreenKeys, screenKeys } from "./context.ts";
 import { cancelDialogs, DialogHost } from "./Dialogs.tsx";
@@ -33,10 +34,14 @@ export function Shell({ router }: { router: Router }) {
     };
   }, []);
 
+  const [latest] = useState(createLatest);
   const reloadSessions = useCallback(async () => {
+    const isLatest = latest.take();
     const sessions = await Sessions.list();
-    setStart((s) => (s && "info" in s ? { ...s, sessions } : s));
-  }, []);
+    // An answer asked for before a change must not undo what a later one shows.
+    if (isLatest()) setStart((s) => (s && "info" in s ? { ...s, sessions } : s));
+  }, [latest]);
+  useReloads(start !== null && "info" in start, reloadSessions);
 
   useLayoutEffect(
     () =>
@@ -76,6 +81,23 @@ export function Shell({ router }: { router: Router }) {
       <Toasts />
     </div>
   );
+}
+
+// The list is scanned again when the window gets the focus (gap G4), and when a
+// summary, which it shows, has been made.
+function useReloads(loaded: boolean, reloadSessions: () => Promise<void>): void {
+  useEffect(() => {
+    if (!loaded) return;
+    const reload = () => void reloadSessions().catch((error) => showToast(`Error: ${errorText(error)}`));
+    window.addEventListener("focus", reload);
+    const stop = events.insightProgress.on(({ kind, state }) => {
+      if (kind === "summary" && state === "done") reload();
+    });
+    return () => {
+      window.removeEventListener("focus", reload);
+      stop();
+    };
+  }, [loaded, reloadSessions]);
 }
 
 // Clicks on links (spec 01 §7.2, decision B). A component that handles a click
