@@ -471,3 +471,16 @@ multipart parts are dropped. Fills and choices:
   `__ART_ENTRY__`, `__ART_TAILWIND__` (`on`/`off`) and refers to files as `./vendor/…`.
   Whoever fills it (S15, S20) replaces placeholders and prefix in one pass, HTML-escapes the
   values and percent-encodes the entry segment by segment.
+
+## G13. Artifact scheme and artifact window (added in S15)
+
+- **Vendor files:** the handler serves the `.js` files of the manifest and `manifest.json`;
+  `wrapper.html`, though listed, is 404 (it is a template, never a page of its own).
+- **Artifact window:** `Artifacts.OpenWindow(id)` opens artifacts in use and in Trash (both are
+  served); "bad id" and "artifact not found" otherwise. Its title is "<stored title> — Artifact"
+  as it was when the window opened (a later rename does not change it); the page's `<title>` is
+  ignored (R5).
+- **Origin key:** a stored value that is not 32 bytes stops the start with "origin key: the
+  stored value is damaged". It is not replaced silently, since that would move every artifact to
+  a new origin; deleting the `app_settings` row makes a new one.
+

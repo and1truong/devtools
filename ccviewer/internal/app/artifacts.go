@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"ccviewer/internal/artifactfs"
 	"ccviewer/internal/artifacts"
 )
 
@@ -16,11 +17,33 @@ type Artifacts struct {
 	deps *Holder
 	// open shows the system's dialog to choose files.
 	open func(mygo.OpenDialogOptions) ([]string, error)
+	// show opens the window of an artifact.
+	show func(key artifactfs.OriginKey, id, title string) error
 }
 
 // NewArtifacts returns the service.
-func NewArtifacts(deps *Holder) *Artifacts {
-	return &Artifacts{deps: deps, open: mygo.Dialog.Open}
+func NewArtifacts(deps *Holder, windows *Windows) *Artifacts {
+	return &Artifacts{deps: deps, open: mygo.Dialog.Open, show: windows.OpenArtifact}
+}
+
+// OpenWindow shows an artifact, in use or in Trash, in a window of its own that
+// calls nothing of the app.
+func (a *Artifacts) OpenWindow(ctx context.Context, id string) error {
+	d, err := a.deps.Get()
+	if err != nil {
+		return err
+	}
+	if !artifactfs.ValidID(id) {
+		return artifacts.ErrBadID
+	}
+	view, err := d.Artifacts.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if view.Artifact == nil {
+		return artifacts.ErrNotFound
+	}
+	return a.show(d.OriginKey, id, view.Artifact.Title)
 }
 
 // pickOptions are the dialog of a mode: "file" or "folder".

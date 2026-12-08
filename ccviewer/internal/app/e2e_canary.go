@@ -63,6 +63,9 @@ const e2eCanaryRoute = `if (location.pathname === "/__e2e/canary") window.mygo.c
 func init() {
 	e2eServices = []any{E2ECanary{}}
 	e2ePreload = e2eCanaryRoute
+	// A test's window may be behind others, where a page gets no animation
+	// frames: the TSX runtime says it is ready after two.
+	e2eThrottling = mygo.ThrottlingOff
 	observePolicy = func(kind, url string, allowed bool) {
 		if err := e2eRecord("policy.log", map[string]any{"kind": kind, "url": url, "allowed": allowed}); err != nil {
 			log.Print(err)

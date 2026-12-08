@@ -43,10 +43,17 @@ generate:
 vendor:
 	bun ccviewer/tsxvendor/build.ts
 
+# The last step: the app's pages make no code out of strings
+# (docs/plan/04-security.md R7), also not through something bundled into them,
+# such as the TSX runtime, which does.
 web:
 	rm -rf ccviewer/frontend/dist
 	bun build ccviewer/frontend/src/main.tsx --outdir ccviewer/frontend/dist --target browser --production
 	cp ccviewer/frontend/index.html ccviewer/frontend/dist/index.html
+	@grep -qE 'new Function\(|(^|[^A-Za-z0-9_$$])eval\(' ccviewer/frontend/dist/*.js; status=$$?; \
+	if [ $$status -ne 1 ]; then \
+	  echo "error: ccviewer/frontend/dist/*.js has 'new Function(' or 'eval(', or could not be searched" >&2; exit 1; \
+	fi
 
 build: vendor web generate
 	$(call guarded,go tool mygo build)

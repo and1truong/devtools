@@ -569,6 +569,11 @@ export const Artifacts = {
   /** ListTrash returns the artifacts in Trash, the last moved there first. */
   listTrash: bind<[], Artifact[]>("Artifacts.ListTrash", () => []),
   /**
+   * OpenWindow shows an artifact, in use or in Trash, in a window of its own that
+   * calls nothing of the app.
+   */
+  openWindow: bind<[string], void>("Artifacts.OpenWindow", (id: string) => [id]),
+  /**
    * PickFiles asks the user for a file or a folder, by mode, and returns its path,
    * or nothing when the user cancels.
    */

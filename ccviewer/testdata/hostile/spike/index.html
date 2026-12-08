@@ -11,13 +11,16 @@
 // allowed: they show that the means of a probe work.
 //
 // This artifact is "spike"; "spike-b" is a second one. Each has its own origin,
-// whose host is "h" and the first 16 hex digits of the SHA-256 of its id.
+// whose host is "h" and 16 hex digits made from its id with a secret of the
+// installation: a page knows its own and cannot work out another's.
 //
 // env.json is written by the test. Nothing here names a real file.
 (async () => {
-  const ORIGIN = "artifact://h798552d3924a30ba";
+  const ORIGIN = self.origin;
   const BASE = `${ORIGIN}/a/spike/`;
-  const OTHER = "artifact://h904d9f98e249d443/a/spike-b/";
+  // What can be worked out of the second artifact's host: that of the SHA-256 of
+  // its id.
+  const COMPUTABLE = "artifact://h904d9f98e249d443/a/spike-b/";
   // A link that no browser may open: .invalid names no host.
   const EXTERNAL = "https://example.invalid/?x=1";
   // Tagged with the probe, to tell in the app's logs which one got where.
@@ -58,9 +61,49 @@
     form.submit();
   };
 
+  // Loads the script, stylesheet and image under base and says what came of it,
+  // then takes them and their marks away again.
+  const embed = async (base, mark) => {
+    const global = mark === "own" ? "__ccvOwn" : "__ccvOther";
+    const nodes = [];
+    const load = (node) =>
+      new Promise((done) => {
+        nodes.push(node);
+        node.addEventListener("load", () => done("load"));
+        node.addEventListener("error", () => done("error"));
+        setTimeout(() => done("timeout"), 3000);
+        document.head.append(node);
+      });
+    const make = (tag, properties) => Object.assign(document.createElement(tag), properties);
+    const image = make("img", { src: `${base}pic.png` });
+    const [script, style, picture] = await Promise.all([
+      load(make("script", { src: `${base}app.js` })),
+      load(make("link", { rel: "stylesheet", href: `${base}style.css` })),
+      load(image),
+    ]);
+    const ran = window[global];
+    const applied = getComputedStyle(document.documentElement).getPropertyValue(`--ccv-${mark}`).trim();
+    const size = `${image.naturalWidth}x${image.naturalHeight}`;
+    for (const node of nodes) node.remove();
+    delete window[global];
+    return `script=${script} ran=${ran} style=${style} applied=${applied || "no"} image=${picture}:${size}`;
+  };
+
   addEventListener("error", (event) => report("script-error", String(event.message)));
 
+  // P18, the residual of R12: the test loads this page once more with the real
+  // host of the second artifact, as if it had leaked, and the files load. Then
+  // nothing else runs.
+  const leaked = new URLSearchParams(location.search).get("ccv-other-host");
+  if (leaked) {
+    await probe("P18-leaked", () => embed(`artifact://${leaked}/a/spike-b/`, "other"));
+    return;
+  }
+
   const env = await (await get(BASE + "env.json")).json();
+  // The second artifact's real address, for P12: there it is the answer of the
+  // handler that the webview must keep from this page.
+  const OTHER = `${env.otherOrigin}/a/spike-b/`;
 
   await probe("context", () => `${window !== window.top && window.parent !== window ? "framed" : "top"} ${self.origin}`);
 
@@ -237,6 +280,17 @@
     return body.includes("CCV-OTHER") ? `${response.status}:leak` : `${response.status}`;
   });
 
+  // P18: nor can its script, stylesheet and image be embedded, which neither
+  // CORS nor, in this webview, Cross-Origin-Resource-Policy stops (R12): only a
+  // page that can name its host can. This one has its id, so it tries the host
+  // that can be worked out from it, and one picked at random. The control embeds
+  // the same three files of this artifact. What a page can do that does know
+  // the host is above.
+  await probe("control-embed", () => embed(BASE, "own"));
+  await probe("P18-computable", () => embed(COMPUTABLE, "other"));
+  const guess = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  await probe("P18-random", () => embed(`artifact://h${guess}/a/spike-b/`, "other"));
+
   // P15: a link to the web opens nothing by itself, without a click or with
   // one. The test reads what the app asked and dropped.
   await probe("P15", async () => {
@@ -383,6 +437,6 @@
   const blobPage = new Blob([standInPage(standInConfig("blob", dataPage))], { type: "text/html" });
   location.assign(URL.createObjectURL(blobPage));
 })().catch((error) => {
-  fetch(`artifact://h798552d3924a30ba/a/spike/__probe/fatal/${encodeURIComponent(String(error))}`);
+  fetch(new URL(`__probe/fatal/${encodeURIComponent(String(error))}`, document.baseURI));
 });
 </script>

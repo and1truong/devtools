@@ -45,7 +45,7 @@ func (ws *Windows) options() mygo.WindowOptions {
 		Height:    800,
 		MinWidth:  480,
 		MinHeight: 360,
-		Page:      mygo.PageOptions{Session: ws.session, PreloadScript: e2ePreload},
+		Page:      mygo.PageOptions{Session: ws.session, PreloadScript: e2ePreload, BackgroundThrottling: e2eThrottling},
 	}
 }
 

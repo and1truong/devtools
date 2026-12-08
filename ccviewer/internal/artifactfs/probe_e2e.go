@@ -18,7 +18,58 @@ import (
 	"sync"
 )
 
-func init() { wrap = recorded }
+func init() {
+	wrap = recorded
+	tsxPage = func(page string) string { return page + tsxReport }
+}
+
+// tsxReport says what the runtime made of the page of a TSX artifact. Its own
+// reports are probes; it adds nothing the runtime or the component can use. The
+// automation plugin gives no input to a web page, and runs scripts in the main
+// frame only, so the test asks for the click with a message from the app's
+// page.
+const tsxReport = `<script type="module">
+const report = (name, result) =>
+  fetch(new URL("__probe/" + name + "/" + encodeURIComponent(result), document.baseURI), { cache: "no-store" });
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const until = async (met, ms) => {
+  const end = performance.now() + ms;
+  while (!met() && performance.now() < end) await pause(20);
+};
+const find = (name) => document.querySelector("[data-probe=" + name + "]");
+const css = (name, property) => (find(name) ? getComputedStyle(find(name)).getPropertyValue(property) : "no-element");
+const ready = () => document.documentElement.dataset.ready;
+
+await until(ready, 20000);
+await report("ready", ready() ?? "never");
+await report("overlay", document.querySelector("#art-err h1")?.textContent ?? "none");
+await report("root", document.getElementById("root")?.textContent ?? "no-root");
+let react;
+try {
+  react = new URL(import.meta.resolve("react")).pathname;
+} catch (error) {
+  react = "threw:" + error.name;
+}
+await report("importmap", react);
+if (find("title")) {
+  await report("style", "padding=" + css("title", "padding-top") + " weight=" + css("title", "font-weight") +
+    " icons=" + document.querySelectorAll("#root svg").length);
+  const colour = () => css("box", "background-color");
+  await report("before", colour());
+  addEventListener("message", async (event) => {
+    if (event.source !== window.parent || event.data !== "ccv-click") return;
+    const old = colour();
+    const start = performance.now();
+    find("button").click();
+    await until(() => colour() !== old, 3000);
+    const took = Math.round(performance.now() - start);
+    await report("after", colour());
+    await report("after-ms", String(took));
+  });
+  await report("armed", "ok");
+}
+</script>
+`
 
 // Probe is a line of probes.log.
 type Probe struct {
@@ -86,9 +137,10 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-func recorded(h http.Handler) http.Handler {
+func recorded(h http.Handler, source func() (Source, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p, ok := probeOf(r.URL); ok && r.Method == http.MethodGet && r.URL.Host == Host(p.ID) {
+		src, ready := source()
+		if p, ok := probeOf(r.URL); ok && ready && r.Method == http.MethodGet && r.URL.Host == src.Key.Host(p.ID) {
 			record("probes.log", p)
 			w.WriteHeader(http.StatusNoContent)
 			return

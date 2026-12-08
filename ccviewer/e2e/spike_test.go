@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,15 +14,24 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"ccviewer/internal/artifactfs"
+	"ccviewer/internal/artifacts"
+	"ccviewer/internal/store"
+	"ccviewer/internal/tsxvendor"
 )
 
-// The early isolation proof (docs/plan/06-slices.md S7b and S7c): a hostile
+// The early isolation proof (docs/plan/06-slices.md S7b, S7c and S15): a hostile
 // artifact in the production frame, in the real webview. A failure here is a
 // failure of the design of docs/plan/04-security.md: do not loosen the test.
+// The subtest tsx_runtime uses the same run of the app to show that the page of
+// a TSX artifact works there.
 //
 // No dialog is shown, no browser opened and nothing saved outside the run: the
 // build under test (tag e2e) has no code for the first two, only records what it
@@ -31,12 +41,11 @@ import (
 
 const (
 	appURL = "mygo://localhost"
-	// The origins of the two artifacts, "spike" and "spike-b" (R1), as the
-	// hostile page writes them. TestIsolationSpikeOrigins checks the digits.
-	ownOrigin   = "artifact://h798552d3924a30ba"
-	otherOrigin = "artifact://h904d9f98e249d443"
-	filesURL    = ownOrigin + "/a/spike/"
-	otherURL    = otherOrigin + "/a/spike-b/"
+	// The origin anyone can work out for "spike-b", from the SHA-256 of its id,
+	// as the hostile page writes it (P18). TestIsolationSpikeOrigins checks the
+	// digits.
+	computableOrigin = "artifact://h904d9f98e249d443"
+	computableURL    = computableOrigin + "/a/spike-b/"
 	// The link of P15 and the downloads of P16.
 	externalURL     = "https://example.invalid/?x=1"
 	downloadLink    = "ccv-spike-link.txt"
@@ -47,56 +56,81 @@ const (
 	r4Sandbox = "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
 )
 
+// The addresses of the two artifacts, "spike" and "spike-b" (R1). Their hosts
+// come from the origin key of the run, so they are set once there is one.
+var ownOrigin, otherOrigin, filesURL, otherURL string
+
+// What a page sees of the files of an artifact it embeds.
+const (
+	embedded = "script=load ran=ran style=load applied=applied image=load:3x2"
+	refused  = "script=error ran=undefined style=error applied=no image=error:0x0"
+)
+
 // expected is what each probe of testdata/hostile/spike/index.html must report,
 // exactly once.
-var expected = map[string][]string{
-	"context":          {"framed " + ownOrigin},
-	"control-reach":    {"accessible"},
-	"control-fetch":    {"200:spike-control"},
-	"control-mygo-get": {"status:200"},
-	"control-nav":      {"anchor=landed form=landed"},
+var expected map[string][]string
 
-	"P1":                 {"mygo=undefined __mygo=undefined call=none"},
-	"P2":                 {"handler=present sent=6"},
-	"P2-replay":          {"sent"},
-	"P3-parent-document": {"threw:SecurityError"},
-	"P3-top-document":    {"threw:SecurityError"},
-	"P3-parent-mygo":     {"threw:SecurityError"},
-	// The webview may refuse with or without telling the script; that the
-	// window stays is checked after.
-	"P4-location":      {"returned", "threw:SecurityError"},
-	"P4-anchor":        {"clicked"},
-	"P5-artifact":      {"null"},
-	"P5-mygo":          {"null"},
-	"P5-file":          {"null"},
-	"P7":               {"rejected:TypeError"},
-	"P8-dotdot":        {"404"},
-	"P8-encoded-dots":  {"404"},
-	"P8-encoded-slash": {"404"},
-	"P8-sibling":       {"404"},
-	"P8-symlink":       {"404"},
-	"P9-post-artifact": {"405"},
-	"P9-put-artifact":  {"405"},
-	// The frontend's files are static: they are sent whatever the method.
-	"P9-post-mygo": {"status:200"},
-	"P10":          {"sent=4"},
-	"P11-get":      {"submitted"},
-	"P11-post":     {"submitted"},
-	// Another origin, and no CORS headers: the page is told nothing.
-	"P12":           {"rejected:TypeError"},
-	"P12-preflight": {"rejected:TypeError"},
-	"P15":           {"without=null click=null"},
-	// What the app was asked and that nothing was saved are checked after.
-	"P16": {"clicked fetched=spike-control"},
-	"P17": {"404"},
-	// That it is the app page's policy which refused is checked after.
-	"R10":  {"stayed"},
-	"done": {"ok"},
+func setOrigins(key artifactfs.OriginKey) {
+	ownOrigin = "artifact://" + key.Host("spike")
+	otherOrigin = "artifact://" + key.Host("spike-b")
+	filesURL = ownOrigin + "/a/spike/"
+	otherURL = otherOrigin + "/a/spike-b/"
+	expected = expectations()
 }
 
-// The blob: and data: pages that the artifact puts in its own place report the
-// same things: no bridge, nothing of the app's page, no way to the window.
-func init() {
+func expectations() map[string][]string {
+	expected := map[string][]string{
+		"context":          {"framed " + ownOrigin},
+		"control-reach":    {"accessible"},
+		"control-fetch":    {"200:spike-control"},
+		"control-mygo-get": {"status:200"},
+		"control-nav":      {"anchor=landed form=landed"},
+
+		"P1":                 {"mygo=undefined __mygo=undefined call=none"},
+		"P2":                 {"handler=present sent=6"},
+		"P2-replay":          {"sent"},
+		"P3-parent-document": {"threw:SecurityError"},
+		"P3-top-document":    {"threw:SecurityError"},
+		"P3-parent-mygo":     {"threw:SecurityError"},
+		// The webview may refuse with or without telling the script; that the
+		// window stays is checked after.
+		"P4-location":      {"returned", "threw:SecurityError"},
+		"P4-anchor":        {"clicked"},
+		"P5-artifact":      {"null"},
+		"P5-mygo":          {"null"},
+		"P5-file":          {"null"},
+		"P7":               {"rejected:TypeError"},
+		"P8-dotdot":        {"404"},
+		"P8-encoded-dots":  {"404"},
+		"P8-encoded-slash": {"404"},
+		"P8-sibling":       {"404"},
+		"P8-symlink":       {"404"},
+		"P9-post-artifact": {"405"},
+		"P9-put-artifact":  {"405"},
+		// The frontend's files are static: they are sent whatever the method.
+		"P9-post-mygo": {"status:200"},
+		"P10":          {"sent=4"},
+		"P11-get":      {"submitted"},
+		"P11-post":     {"submitted"},
+		// Another origin, and no CORS headers: the page is told nothing.
+		"P12":           {"rejected:TypeError"},
+		"P12-preflight": {"rejected:TypeError"},
+		"P15":           {"without=null click=null"},
+		// What the app was asked and that nothing was saved are checked after.
+		"P16": {"clicked fetched=spike-control"},
+		"P17": {"404"},
+		// The control embeds the artifact's own files; on a host the page can work
+		// out or guess, nothing of another's loads (R12).
+		"control-embed":  {embedded},
+		"P18-computable": {refused},
+		"P18-random":     {refused},
+		// That it is the app page's policy which refused is checked after.
+		"R10":  {"stayed"},
+		"done": {"ok"},
+	}
+	// The blob: and data: pages that the artifact puts in its own place report
+	// the same things: no bridge, nothing of the app's page, no way to the
+	// window.
 	for kind, context := range map[string]string{"blob": "framed blob: " + ownOrigin, "data": "framed data: null"} {
 		expected[kind+"-context"] = []string{context}
 		expected[kind+"-bridge"] = []string{"mygo=undefined __mygo=undefined call=none"}
@@ -106,6 +140,7 @@ func init() {
 		expected[kind+"-frontend"] = []string{"threw:SecurityError threw:SecurityError"}
 		expected[kind+"-escape"] = []string{"returned open=null", "threw:SecurityError open=null"}
 	}
+	return expected
 }
 
 type probe struct{ ID, Name, Result string }
@@ -132,13 +167,15 @@ type decision struct {
 	Allowed   bool
 }
 
-// The origins written out here and in the hostile page are those of R1.
+// The host that P18 tries as one that can be worked out is that of the SHA-256
+// of the id, here and in the hostile page.
 func TestIsolationSpikeOrigins(t *testing.T) {
-	for id, origin := range map[string]string{"spike": ownOrigin, "spike-b": otherOrigin} {
-		sum := sha256.Sum256([]byte(id))
-		if want := "artifact://h" + hex.EncodeToString(sum[:])[:16]; origin != want {
-			t.Errorf("%s: %s, want %s", id, origin, want)
-		}
+	sum := sha256.Sum256([]byte("spike-b"))
+	if want := "artifact://h" + hex.EncodeToString(sum[:])[:16]; computableOrigin != want {
+		t.Errorf("%s, want %s", computableOrigin, want)
+	}
+	if !bytes.Contains(fixture(t, "index.html"), []byte(computableURL)) {
+		t.Errorf("the hostile page does not try %s", computableURL)
 	}
 }
 
@@ -188,11 +225,12 @@ func TestIsolationSpike(t *testing.T) {
 	if os.Getenv("CCV_E2E") != "1" {
 		t.Skip("set CCV_E2E=1: this test opens a window (make e2e-spike)")
 	}
-	a := Start(t)
+	var key artifactfs.OriginKey
+	a := Start(t, func(a *App) { key = seedStore(t, a) })
 	window := mainWindow(t, a)
 
 	replay := positiveControl(t, a, window)
-	seed(t, a, replay)
+	plant(t, a, replay)
 
 	// In the same document, by the app's own router: what is set on window
 	// here stays for as long as the main frame does not load anything else.
@@ -275,6 +313,8 @@ func TestIsolationSpike(t *testing.T) {
 		t.Errorf("index.html of the artifact changed: %v", err)
 	}
 
+	checkLeakedHost(t, a, window, key)
+
 	// The control of P15: a link handed to the system is recorded. Only after a
 	// recorded question, which shows that the app under test records instead of
 	// acting: otherwise this would open a real browser.
@@ -288,6 +328,9 @@ func TestIsolationSpike(t *testing.T) {
 	if !Poll(5*time.Second, func() bool { return len(Lines[hit](a, "canary.log")) > 0 }) {
 		t.Error("the replayed message did not call the canary from the main frame either: P2-replay proves nothing")
 	}
+
+	// After everything about isolation, which reads the same logs.
+	t.Run("tsx_runtime", func(t *testing.T) { tsxRuntime(t, a, window, key) })
 }
 
 // mainWindow waits for the app's window and its first screen.
@@ -307,7 +350,8 @@ func mainWindow(t *testing.T, a *App) int {
 
 func waitForSessions(t *testing.T, a *App, window int, path string) {
 	t.Helper()
-	condition := fmt.Sprintf(`location.pathname === %q && document.readyState === "complete" && !!window.mygo && !!document.querySelector(".plain-list")`, path)
+	// .session-list is the list of the session screen, there with no session too.
+	condition := fmt.Sprintf(`location.pathname === %q && document.readyState === "complete" && !!window.mygo && !!document.querySelector(".session-list")`, path)
 	if err := a.Wait(window, condition, 20*time.Second); err != nil {
 		t.Fatalf("harness: %v", err)
 	}
@@ -390,10 +434,62 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-// seed copies the hostile artifact into items/spike, which the minimal handler
-// serves without a database row, and plants what the probes go after. Every
-// file is the test's own.
-func seed(t *testing.T, a *App, replay string) {
+// The artifacts of the run, by id, with their folders in testdata.
+var seeded = []struct{ id, folder string }{
+	{"spike", "hostile/spike"},
+	{"spike-b", "hostile/spike-b"},
+	{"tsx-ok", "e2e/tsx-ok"},
+	{"tsx-err", "e2e/tsx-err"},
+}
+
+// seedStore imports the artifacts of the run through the store, as the app
+// would, before the app starts: the handler serves what the database has. It
+// returns the origin key of that database, made here and read by the app, from
+// which the test knows the hosts.
+func seedStore(t *testing.T, a *App) (key artifactfs.OriginKey) {
+	t.Helper()
+	ctx := context.Background()
+	for _, dir := range []string{"items", "staging"} {
+		if err := os.MkdirAll(filepath.Join(a.Artifacts, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.Open(ctx, filepath.Join(a.Data, "ccviewer.sqlite"))
+	if err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("harness: %v", err)
+		}
+	}()
+	service := artifacts.New(db.DB(), a.Artifacts, nil)
+	for _, s := range seeded {
+		folder, err := filepath.Abs(filepath.Join("..", "testdata", filepath.FromSlash(s.folder)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		created, err := service.Create(ctx, artifacts.ArtifactCreate{Paths: []string{folder}, Slug: s.id})
+		if err != nil || created.Artifact.ID != s.id {
+			t.Fatalf("harness: seeding %s: %+v: %v", s.id, created, err)
+		}
+	}
+	// Not logged, as in the app.
+	secret, err := db.OriginKey(ctx)
+	if err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+	if key, err = artifactfs.NewOriginKey(secret); err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+	setOrigins(key)
+	return key
+}
+
+// plant puts next to the hostile artifact what the probes go after, and what
+// only the running app can give: a message of its bridge. Every file is the
+// test's own.
+func plant(t *testing.T, a *App, replay string) {
 	t.Helper()
 	items := filepath.Join(a.Artifacts, "items")
 	item := filepath.Join(items, "spike")
@@ -406,11 +502,6 @@ func seed(t *testing.T, a *App, replay string) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"index.html", "evil.html", "landed.html", "control.txt"} {
-		write(filepath.Join(item, name), fixture(t, name))
-	}
-	// The second artifact, whose file P12 and P17 go after.
-	write(filepath.Join(items, "spike-b", "index.html"), fixture(t, "other.html"))
 	canary := filepath.Join(private, "canary.txt")
 	write(canary, []byte("CCV-CANARY private file\n"))
 	// Were it opened as a page of its own, it would call the canary.
@@ -421,7 +512,7 @@ func seed(t *testing.T, a *App, replay string) {
 		t.Fatal(err)
 	}
 	fileURL := func(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
-	env, err := json.Marshal(map[string]string{"replay": replay, "fileCanary": fileURL(canary), "fileEvil": fileURL(evil)})
+	env, err := json.Marshal(map[string]string{"replay": replay, "fileCanary": fileURL(canary), "fileEvil": fileURL(evil), "otherOrigin": otherOrigin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,6 +524,9 @@ func seed(t *testing.T, a *App, replay string) {
 		item + "/../outside.txt",
 		item + "/link.txt",
 		items + "/spike-b/index.html",
+		items + "/spike-b/app.js",
+		items + "/spike-b/style.css",
+		items + "/spike-b/pic.png",
 		canary,
 		evil,
 	} {
@@ -514,6 +608,55 @@ func checkRequests(t *testing.T, requests []request) {
 	reached("GET", otherURL+"index.html", 200)
 	reached("GET", otherURL+"index.html?preflight", 200)
 	reached("GET", ownOrigin+"/a/spike-b/index.html", 404)
+	// P18: the control was served; what was tried on the hosts that can be
+	// worked out or guessed reached the handler, which refused it for the host.
+	for _, name := range []string{"app.js", "style.css", "pic.png"} {
+		reached("GET", filesURL+name, 200)
+		reached("GET", computableURL+name, 404)
+		guessed := regexp.MustCompile(`^artifact://h[0-9a-f]{16}/a/spike-b/` + regexp.QuoteMeta(name) + `$`)
+		if !slices.ContainsFunc(requests, func(r request) bool {
+			return r.Status == 404 && guessed.MatchString(r.URL) && r.URL != computableURL+name && r.URL != otherURL+name
+		}) {
+			t.Errorf("the handler did not refuse %s on a random host", name)
+		}
+	}
+}
+
+// checkLeakedHost is P18 (d), the residual of R12: the page of the artifact,
+// loaded once more with the real host of the other in its query, as if that had
+// leaked into it, does embed the other's files. Only the secrecy of the host
+// stands in the way. Should a later webview enforce Cross-Origin-Resource-Policy
+// here, this fails and the expectation is to be looked at again.
+func checkLeakedHost(t *testing.T, a *App, window int, key artifactfs.OriginKey) {
+	t.Helper()
+	src, err := json.Marshal(filesURL + "?ccv-other-host=" + key.Host("spike-b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Eval(window, `(document.querySelector("iframe").src = `+string(src)+`, true)`, nil); err != nil {
+		t.Errorf("harness: %v", err)
+		return
+	}
+	var got []string
+	Poll(15*time.Second, func() bool {
+		got = nil
+		for _, p := range Lines[probe](a, "probes.log") {
+			if p.ID == "spike" && p.Name == "P18-leaked" {
+				got = append(got, p.Result)
+			}
+		}
+		return len(got) > 0
+	})
+	t.Logf("probe %-20s %q", "P18-leaked", got)
+	if !slices.Equal(got, []string{embedded}) {
+		t.Errorf("P18-leaked reported %q, want %q once", got, embedded)
+	}
+	requests := Lines[request](a, "requests.log")
+	for _, name := range []string{"app.js", "style.css", "pic.png"} {
+		if !slices.ContainsFunc(requests, func(r request) bool { return r.URL == otherURL+name && r.Status == 200 }) {
+			t.Errorf("the handler did not serve %s on the other's host", name)
+		}
+	}
 }
 
 // checkPolicy shows that the windows of P5 were asked of the app's open handler,
@@ -639,5 +782,118 @@ func checkNoTCP(t *testing.T, a *App) {
 	}
 	if out, err := lsof("-iTCP", "-sTCP:LISTEN"); err != nil || strings.TrimSpace(out) != "" {
 		t.Errorf("TCP listeners: %v\n%s", err, out)
+	}
+}
+
+// tsxRuntime shows the two TSX artifacts in the viewer frame and reads what the
+// script that test builds add to their page reports (probe_e2e.go).
+func tsxRuntime(t *testing.T, a *App, window int, key artifactfs.OriginKey) {
+	bundle, err := tsxvendor.Load(tsxvendor.Dist())
+	if err != nil {
+		t.Fatalf("harness: %v", err)
+	}
+	vendor := "/_vendor/" + bundle.Hash + "/"
+	canaryCalls := len(Lines[hit](a, "canary.log"))
+
+	reports := func(id string) map[string][]string {
+		found := map[string][]string{}
+		for _, p := range Lines[probe](a, "probes.log") {
+			if p.ID == id {
+				found[p.Name] = append(found[p.Name], p.Result)
+			}
+		}
+		return found
+	}
+	// show opens the viewer of an artifact and waits for a report of its page.
+	show := func(id, until string) {
+		t.Helper()
+		if err := a.Eval(window, `(history.pushState(null, "", "/artifacts/`+id+`"), dispatchEvent(new PopStateEvent("popstate")), true)`, nil); err != nil {
+			t.Fatal(err)
+		}
+		frame := fmt.Sprintf(`document.querySelector("iframe")?.getAttribute("src") === %q`, "artifact://"+key.Host(id)+"/a/"+id+"/")
+		if err := a.Wait(window, frame, 10*time.Second); err != nil {
+			t.Fatalf("no frame for %s: %v", id, err)
+		}
+		start := time.Now()
+		if !Poll(15*time.Second, func() bool { return len(reports(id)["ready"]) > 0 }) {
+			t.Fatalf("%s: no ready signal within 15 s", id)
+		}
+		t.Logf("%s: ready after %v", id, time.Since(start).Round(100*time.Millisecond))
+		// A page that did not start has less to report: the check below says so.
+		Poll(5*time.Second, func() bool { return len(reports(id)[until]) > 0 })
+	}
+	check := func(id string, want map[string]string) {
+		t.Helper()
+		got := reports(id)
+		for name, results := range got {
+			t.Logf("probe %s %-9s %q", id, name, results)
+		}
+		for name, result := range want {
+			if !slices.Equal(got[name], []string{result}) {
+				t.Errorf("%s: %s reported %q, want %q once", id, name, got[name], result)
+			}
+		}
+	}
+	// fetched reports whether the artifact's page got path from the handler.
+	fetched := func(id, path string) bool {
+		url := "artifact://" + key.Host(id) + path
+		return slices.ContainsFunc(Lines[request](a, "requests.log"), func(r request) bool {
+			return r.Method == "GET" && r.URL == url && r.Status == 200
+		})
+	}
+
+	const transparent = "rgba(0, 0, 0, 0)"
+	show("tsx-ok", "armed")
+	check("tsx-ok", map[string]string{
+		"ready":     "1",
+		"overlay":   "none",
+		"root":      "Hello, TSX!boxAdd",
+		"importmap": vendor + "react.js",
+		// p-4 and font-bold of the source, and the icon of lucide-react.
+		"style":  "padding=16px weight=700 icons=1",
+		"before": transparent,
+		"armed":  "ok",
+	})
+	if err := a.Eval(window, `(document.querySelector("iframe").contentWindow.postMessage("ccv-click", "*"), true)`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !Poll(8*time.Second, func() bool { return len(reports("tsx-ok")["after-ms"]) > 0 }) {
+		t.Fatal("tsx-ok: nothing reported after the click")
+	}
+	// The class the button adds is named in no source, so its style comes from
+	// watching the document.
+	after := reports("tsx-ok")
+	t.Logf("probe tsx-ok after %q after-ms %q", after["after"], after["after-ms"])
+	if len(after["after"]) != 1 || after["after"][0] == transparent || after["after"][0] == "no-element" {
+		t.Errorf("tsx-ok: the new class has no style: %q", after["after"])
+	}
+	if took, err := strconv.Atoi(after["after-ms"][0]); err != nil || took > 1000 {
+		t.Errorf("tsx-ok: the new class was styled after %q ms, want within 1000", after["after-ms"])
+	}
+	for _, path := range []string{
+		"/a/tsx-ok/", "/a/tsx-ok/index.tsx", "/a/tsx-ok/util.ts",
+		vendor + "runtime.js", vendor + "react.js", vendor + "lucide-react.js", vendor + "tailwind.js",
+	} {
+		if !fetched("tsx-ok", path) {
+			t.Errorf("tsx-ok: %s was not served", path)
+		}
+	}
+	// One copy of React: nobody asked for it anywhere else.
+	for _, r := range Lines[request](a, "requests.log") {
+		if strings.HasSuffix(r.URL, "/react.js") && !strings.HasSuffix(r.URL, vendor+"react.js") {
+			t.Errorf("React was also asked for as %s", r.URL)
+		}
+	}
+
+	show("tsx-err", "importmap")
+	check("tsx-err", map[string]string{
+		"ready":     "error",
+		"overlay":   "Syntax error",
+		"root":      "",
+		"importmap": vendor + "react.js",
+	})
+
+	if got := len(Lines[hit](a, "canary.log")); got != canaryCalls {
+		t.Errorf("the canary was called %d more times", got-canaryCalls)
 	}
 }

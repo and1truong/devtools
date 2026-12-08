@@ -1,5 +1,7 @@
 package app
 
+import "github.com/egoist/mygo"
+
 // What test builds (build tag e2e, e2e_canary.go) add. In every other build
 // these stay as they are here: nothing (docs/plan/04-security.md R8).
 var (
@@ -7,6 +9,9 @@ var (
 	e2eServices []any
 	// e2ePreload is a script for the pages of the app's windows.
 	e2ePreload string
+	// e2eThrottling is whether the pages of windows slow down while covered:
+	// the default of the webview, except in test builds.
+	e2eThrottling mygo.BackgroundThrottling
 	// observePolicy is told what the window policies were asked, and what
 	// they allowed.
 	observePolicy = func(kind, url string, allowed bool) {}

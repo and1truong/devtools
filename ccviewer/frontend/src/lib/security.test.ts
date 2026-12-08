@@ -99,6 +99,44 @@ describe("R3 and R7", () => {
   });
 });
 
+// R7: the TSX runtime, ccviewer/tsxvendor, makes code out of strings. It is for
+// the pages of artifacts only: no source of the app's pages imports anything of
+// it. tools/tsx-artifact/analyze.ts, which both use, only transforms text.
+const vendorRuntime = join(frontend, "../tsxvendor");
+
+// A string that names a path into it, as an import, a require or a URL would.
+const namesVendorRuntime = (code: string) => /["'`](?:[^"'`\n]*\/)?tsxvendor(?:\/[^"'`\n]*)?["'`]/.test(code);
+
+describe("R7 TSX runtime", () => {
+  test("no source of the app's pages imports it", () => {
+    const files = allSources();
+    expect(existsSync(join(vendorRuntime, "runtime/main.ts"))).toBe(true);
+    const found = files.filter(
+      (file) => !relative(vendorRuntime, file).startsWith("..") || namesVendorRuntime(readFileSync(file, "utf8")),
+    );
+    expect(found.map((file) => relative(frontend, file))).toEqual([]);
+  });
+
+  test("the check can fail", () => {
+    for (const code of [
+      'import { runModules } from "../../../tsxvendor/runtime/loader.ts";',
+      "export * from '../../../../ccviewer/tsxvendor/runtime/classes';",
+      'await import("../../../tsxvendor/runtime/main")',
+      'require("ccviewer/tsxvendor")',
+      "new URL(`../../tsxvendor/${name}`, import.meta.url)",
+    ]) {
+      expect([code, namesVendorRuntime(code)]).toEqual([code, true]);
+    }
+    for (const code of [
+      'import { walk } from "../../../../tools/tsx-artifact/analyze.ts";',
+      "// the same as ccviewer/tsxvendor/build.ts",
+      'const tsxModules = ["react"];',
+    ]) {
+      expect([code, namesVendorRuntime(code)]).toEqual([code, false]);
+    }
+  });
+});
+
 // R6: the policy lets frames load blob: and data: pages, for the downloads of
 // an artifact. A blob: made by an app page would have the app's origin, so the
 // app's pages make none and put nothing but artifact pages in a frame.

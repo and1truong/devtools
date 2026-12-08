@@ -16,12 +16,18 @@ func FrontendOrigin(goos string) string {
 	return "mygo://localhost"
 }
 
+// ArtifactOrigin is the origin of an artifact on goos, its own (R1). The id
+// must be valid.
+func ArtifactOrigin(goos string, key artifactfs.OriginKey, id string) string {
+	host := key.Host(id)
+	if goos == "windows" {
+		return "http://" + host + "." + artifactfs.Scheme + ".localhost"
+	}
+	return artifactfs.Scheme + "://" + host
+}
+
 // ArtifactURL is the address of the page of an artifact on goos: the root of
 // its folder, on its own origin (R1). The id must be valid.
-func ArtifactURL(goos, id string) string {
-	host := artifactfs.Host(id)
-	if goos == "windows" {
-		return "http://" + host + "." + artifactfs.Scheme + ".localhost/a/" + id + "/"
-	}
-	return artifactfs.Scheme + "://" + host + "/a/" + id + "/"
+func ArtifactURL(goos string, key artifactfs.OriginKey, id string) string {
+	return ArtifactOrigin(goos, key, id) + "/a/" + id + "/"
 }

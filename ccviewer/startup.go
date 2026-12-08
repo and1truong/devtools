@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ccviewer/internal/app"
+	"ccviewer/internal/artifactfs"
 	"ccviewer/internal/artifacts"
 	"ccviewer/internal/config"
 	"ccviewer/internal/insights"
@@ -108,6 +109,11 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 	if err != nil {
 		return nil, err
 	}
+	key, err := originKey(ctx, db)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("database: %w", err)
+	}
 	// 4. Artifact directory.
 	if err := prepareArtifactDir(cfg.ArtifactsDir); err != nil {
 		db.Close()
@@ -135,8 +141,20 @@ func prepare(ctx context.Context, h host) (_ *app.Deps, err error) {
 		}),
 		// A TSX artifact may import what the vendor bundle holds.
 		Artifacts: artifacts.New(db.DB(), cfg.ArtifactsDir, vendor.Modules),
+		Vendor:    vendor,
+		OriginKey: key,
 		Locks:     locks,
 	}, nil
+}
+
+// originKey is the secret of this installation that makes the origins of
+// artifacts, made on the first run.
+func originKey(ctx context.Context, db *store.Store) (artifactfs.OriginKey, error) {
+	secret, err := db.OriginKey(ctx)
+	if err != nil {
+		return artifactfs.OriginKey{}, err
+	}
+	return artifactfs.NewOriginKey(secret)
 }
 
 // prepareArtifactDir creates items/ and an empty staging/ under dir.

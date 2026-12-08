@@ -10,18 +10,32 @@ import (
 	"ccviewer/internal/artifactfs"
 )
 
+// testKey is the origin key of the tests: the bytes 0 to 31.
+var testKey = func() artifactfs.OriginKey {
+	secret := make([]byte, 32)
+	for i := range secret {
+		secret[i] = byte(i)
+	}
+	key, err := artifactfs.NewOriginKey(secret)
+	if err != nil {
+		panic(err)
+	}
+	return key
+}()
+
 func TestOrigins(t *testing.T) {
-	// "h798552d3924a30ba" is the start of the SHA-256 of "spike".
+	// "h6d7a62677cca03d1" is the start of the HMAC-SHA-256 of "spike" with the
+	// key of the tests.
 	for goos, want := range map[string][2]string{
-		"darwin":  {"mygo://localhost", "artifact://h798552d3924a30ba/a/spike/"},
-		"linux":   {"mygo://localhost", "artifact://h798552d3924a30ba/a/spike/"},
-		"windows": {"http://mygo.localhost", "http://h798552d3924a30ba.artifact.localhost/a/spike/"},
+		"darwin":  {"mygo://localhost", "artifact://h6d7a62677cca03d1/a/spike/"},
+		"linux":   {"mygo://localhost", "artifact://h6d7a62677cca03d1/a/spike/"},
+		"windows": {"http://mygo.localhost", "http://h6d7a62677cca03d1.artifact.localhost/a/spike/"},
 	} {
-		if got := [2]string{FrontendOrigin(goos), ArtifactURL(goos, "spike")}; got != want {
+		if got := [2]string{FrontendOrigin(goos), ArtifactURL(goos, testKey, "spike")}; got != want {
 			t.Errorf("%s: %v, want %v", goos, got, want)
 		}
-		a, err1 := url.Parse(ArtifactURL(goos, "one"))
-		b, err2 := url.Parse(ArtifactURL(goos, "two"))
+		a, err1 := url.Parse(ArtifactURL(goos, testKey, "one"))
+		b, err2 := url.Parse(ArtifactURL(goos, testKey, "two"))
 		if err1 != nil || err2 != nil || a.Host == b.Host {
 			t.Errorf("%s: two artifacts share an origin: %v, %v", goos, a, b)
 		}

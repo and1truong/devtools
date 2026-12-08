@@ -133,7 +133,7 @@ func TestStartup(t *testing.T) {
 		t.Errorf("config = %+v", deps.Config)
 	}
 	var version int
-	if err := deps.Store.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+	if err := deps.Store.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
 		t.Errorf("schema version %d, %v", version, err)
 	}
 	// Preparing the sessions service reads nothing and creates nothing: the
@@ -163,6 +163,29 @@ func TestStartup(t *testing.T) {
 	// The sessions root is only read, never created.
 	if _, err := os.Stat(d.Sessions); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("sessions root: %v", err)
+	}
+}
+
+// R12: the hosts of artifacts stay the same from one run to the next.
+func TestStartupKeepsOriginKey(t *testing.T) {
+	d := testenv.Isolate(t)
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var hosts []string
+	for range 2 {
+		f := &fakeHost{}
+		holder := &app.Holder{}
+		startup(context.Background(), f.host(t, d, holder), holder)
+		source, ready := holder.ArtifactSource()
+		if !ready {
+			t.Fatalf("not started: %s", f.detail)
+		}
+		hosts = append(hosts, source.Key.Host("demo"))
+		// Releases the database and the locks for the next run.
+		shutdown(holder)
+	}
+	if hosts[0] != hosts[1] {
+		t.Errorf("the host changed across a restart: %v", hosts)
 	}
 }
 
@@ -254,11 +277,11 @@ func TestStartupFatal(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer db.Close()
-				if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
+				if _, err := db.Exec("PRAGMA user_version = 4"); err != nil {
 					t.Fatal(err)
 				}
 			},
-			want: []string{"database schema 3 is newer than this app (2)"},
+			want: []string{"database schema 4 is newer than this app (3)"},
 		},
 		{
 			name: "artifact directory cannot be created, and the message is redacted",

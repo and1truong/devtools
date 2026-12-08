@@ -113,9 +113,10 @@ type Window struct {
 	URL  string `json:"url"`
 }
 
-// Start builds the app and runs it. The app is stopped when the test ends; the
+// Start builds the app, has seed put into the run's data what must be there
+// before the app starts, and runs it. The app is stopped when the test ends; the
 // directory of the run is removed, or kept for a look if the test failed.
-func Start(t *testing.T) *App {
+func Start(t *testing.T, seed func(*App)) *App {
 	t.Helper()
 	// Not t.TempDir: a socket path holds about 100 bytes.
 	root, err := os.MkdirTemp("", "ccv-e2e-")
@@ -163,7 +164,9 @@ func Start(t *testing.T) *App {
 		t.Fatal(err)
 	}
 
-	a.launch(a.build(), env)
+	binary := a.build()
+	seed(a)
+	a.launch(binary, env)
 	a.connect()
 	return a
 }

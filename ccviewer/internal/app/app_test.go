@@ -42,13 +42,19 @@ func TestAppInfoWaitsForStartup(t *testing.T) {
 }
 
 func TestAppInfoArtifactURLs(t *testing.T) {
-	service := NewAppInfo(&Holder{}, NewWindows(false))
-	one := ArtifactURL(runtime.GOOS, "one")
+	holder := &Holder{}
+	service := NewAppInfo(holder, NewWindows(false))
+	// The addresses are made with the key that startup brings.
+	if got, err := service.ArtifactURL("one"); err == nil || err.Error() != "starting" || got != "" {
+		t.Errorf("before publishing: %q, %v", got, err)
+	}
+	holder.Publish(&Deps{OriginKey: testKey})
+	one := ArtifactURL(runtime.GOOS, testKey, "one")
 	if got, err := service.ArtifactURL("one"); err != nil || got != one {
 		t.Errorf("%q, %v", got, err)
 	}
 	got, err := service.ArtifactURLs([]string{"one", "two"})
-	if want := map[string]string{"one": one, "two": ArtifactURL(runtime.GOOS, "two")}; err != nil || !maps.Equal(got, want) {
+	if want := map[string]string{"one": one, "two": ArtifactURL(runtime.GOOS, testKey, "two")}; err != nil || !maps.Equal(got, want) {
 		t.Errorf("%v, %v", got, err)
 	}
 	if got, err := service.ArtifactURLs(nil); err != nil || got == nil || len(got) != 0 {

@@ -54,7 +54,11 @@ func (a *AppInfo) ArtifactURL(id string) (string, error) {
 	if !artifactfs.ValidID(id) {
 		return "", errors.New("bad id")
 	}
-	return ArtifactURL(runtime.GOOS, id), nil
+	d, err := a.deps.Get()
+	if err != nil {
+		return "", err
+	}
+	return ArtifactURL(runtime.GOOS, d.OriginKey, id), nil
 }
 
 // ArtifactURLs returns the addresses of several artifacts by id.

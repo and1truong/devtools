@@ -18,7 +18,7 @@ func TestArtifactsServiceImports(t *testing.T) {
 	ctx := context.Background()
 	d := testenv.Isolate(t)
 	holder := &Holder{}
-	service := NewArtifacts(holder)
+	service := NewArtifacts(holder, NewWindows(false))
 
 	if _, err := service.Inspect(ctx, []string{"/x"}); err == nil || err.Error() != "starting" {
 		t.Errorf("Inspect before startup: %v", err)
@@ -57,7 +57,7 @@ func TestArtifactsServiceImports(t *testing.T) {
 }
 
 func TestArtifactsPickFiles(t *testing.T) {
-	service := NewArtifacts(&Holder{})
+	service := NewArtifacts(&Holder{}, NewWindows(false))
 	var asked []mygo.OpenDialogOptions
 	var answer []string
 	service.open = func(o mygo.OpenDialogOptions) ([]string, error) { // never the real dialog

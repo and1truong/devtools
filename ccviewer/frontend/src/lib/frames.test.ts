@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { artifactFrameURL } from "./frames.ts";
 
-// As artifactfs.Host writes it.
+// The shape of a host of artifactfs.OriginKey.Host. Which 16 hex digits it holds
+// does not matter here: the real ones come from a secret only the app has.
 const host = (id: string) => "h" + createHash("sha256").update(id).digest("hex").slice(0, 16);
 
 describe("artifactFrameURL", () => {

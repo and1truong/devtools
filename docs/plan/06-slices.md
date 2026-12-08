@@ -414,16 +414,29 @@ the repo root unless shown with `cd ccviewer`.
 
 ### S15 — Artifact scheme handler and artifact window
 - Files: `internal/artifactfs/*` (extends the S7b minimal handler: DB lookup, trashed state,
-  TSX wrapper, vendor), `internal/app/{artifactwindow.go,origins.go}`, `scheme_test.go`.
+  TSX wrapper, vendor, origin key and hosts), `internal/app/{artifactwindow.go,origins.go}`,
+  `internal/store/{originkey.go,migrations/003_app_settings.sql}`, `startup.go`, `scheme_test.go`.
 - Must keep `TestIsolationSpike` green (re-run named in `07-tests.md`).
 - Spec: 09 lines 49-55, decisions R1, R2, R5, `04-security.md` §2.
 - Accept: paths `/a/<id>/…` and `/_vendor/<hash>/…` only; GET/HEAD only; `os.Root`;
   wrapper for tsx at `""`/`index.html`; content types (md/tsx/ts/jsx as text/plain),
   sniffing, Range/conditional, headers (no-cache, nosniff, no-referrer; vendor immutable);
   trashed artifacts still served; `AppInfo.ArtifactURL(id)` per OS; untrusted artifact window;
-  R12 CORP header (unit tests per content type) and spike probe P18 (B's script/stylesheet
-  blocked, image allowed; the Markdown-image half of P18 waits for S18/S19); R13 artifact-window
+  R12 CORP header (unit tests per content type); R13 artifact-window
   part (`OnWillNavigate` → R3 confirmation) with the artifact-window half of P19 in S19.
+- Accept *(revised in S15: WKWebView ignores CORP on the artifact scheme)*:
+  - artifact host = `h` + 16 hex of HMAC-SHA-256(origin key, id) (R1, R12); the key is 32 random
+    bytes in `app_settings` (migration 003), made in startup phase B on first use, the same after
+    a restart, in no binding result, error or log; a stored value of another length stops the
+    start (not silently replaced); `AppInfo.ArtifactURL(s)` answers "starting" before startup;
+  - spike probe P18 as revised in `04-security.md`: nothing of B loads on the computable
+    (SHA-256) host or a random one, A's own files load, B's real host passed in
+    `?ccv-other-host=` (read by the hostile fixture only, no app code) makes B's files load; the
+    mutation back to SHA-256(id) fails P18 (a), run in a copy outside the checkout. A cannot work
+    out B's host, so P12 gets it from `env.json`, which the harness writes. The Markdown-image
+    half of P18 waits for S18/S19;
+  - the artifact window's title is "<stored title> — Artifact" and page title changes are
+    prevented (R5).
 - Also (after S14, notes of G12):
   - `app.Deps` keeps the bundle checked at startup (manifest, hash, embedded FS); the handler
     serves `/_vendor/<hash>/<name>` **only for names listed in the manifest** (others and any
@@ -450,6 +463,11 @@ the repo root unless shown with `cd ccviewer`.
   `ready/1` within 15 s, expected root text, styles applied, the new class styled within 1 s
   of the click; tsx-err `ready/error` with overlay title "Syntax error". Release builds serve
   the wrapper without that script (unit test).
+- *(Corrected in S15.)* The automation plugin sends no input to a web page and runs scripts in
+  its main frame only, so the "click" is a message that the test has the app page post to the
+  artifact frame, and the added script clicks the button. Test builds also turn background
+  throttling off (`ThrottlingOff`): a covered window gets no animation frames, and the runtime
+  says ready after two.
 - Commit: `S15: artifact scheme handler and untrusted artifact window`
 
 ### S16 — Artifacts UI: list, edit drawer, trash page

@@ -35,7 +35,7 @@ func main() {
 
 	mygo.Intercept(app.RedactErrors)
 	mygo.Bind(app.NewAppInfo(holder, windows), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
-		app.NewInsights(holder), app.NewArtifacts(holder))
+		app.NewInsights(holder), app.NewArtifacts(holder, windows))
 	// Nothing, except in e2e builds.
 	if services := app.E2EServices(os.Getenv("MYGO_GENERATE") != ""); len(services) > 0 {
 		mygo.Bind(services...)
@@ -60,13 +60,7 @@ func main() {
 // mygo.Protocol.Handle call: MyGo trusts a top-level page of every handled
 // scheme (docs/plan/04-security.md R1). It does no I/O.
 func registerArtifactScheme(holder *app.Holder) error {
-	return mygo.Protocol.Handle(artifactfs.Scheme, artifactfs.Handler(func() (string, bool) {
-		deps, err := holder.Get()
-		if err != nil {
-			return "", false
-		}
-		return filepath.Join(deps.Config.ArtifactsDir, "items"), true
-	}))
+	return mygo.Protocol.Handle(artifactfs.Scheme, artifactfs.Handler(holder.ArtifactSource))
 }
 
 // isolatePaths moves the directories MyGo itself writes to (window state, logs,

@@ -1,10 +1,11 @@
 package app
 
-// What an app window may have the system do only after the user says so: open a
+// What a window may have the system do only after the user says so: open a
 // link in the browser (docs/plan/04-security.md R3) and save a download (R11).
 //
 // MyGo does not say which frame asked, and cannot prove that a click did, so
-// every such request of a window is asked about, whoever made it.
+// every such request of a window is asked about, whoever made it. App windows and
+// artifact windows are alike in this.
 
 import (
 	"fmt"
@@ -124,30 +125,36 @@ func printable(s string) string {
 // user chooses so. Everything else is dropped.
 func openHandler(parent *mygo.Window, p prompter, g *gate) func(mygo.WindowOpenRequest) *mygo.WindowOptions {
 	return func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		external := ExternalURL(req.URL)
-		observePolicy("open", req.URL, external)
-		if !external {
-			return nil
-		}
-		// The URL is not logged, as it may carry anything.
-		if !g.enter() {
-			observePrompt("drop-link", req.URL)
-			log.Print("dropped a link request: a question is open or was just cancelled")
-			return nil
-		}
-		// Not on the main thread, which the handler runs on.
-		go func() {
-			open := p.confirmLink(parent, req.URL, linkQuestion(req.URL))
-			g.leave(!open)
-			if !open {
-				return
-			}
-			if err := p.openExternal(req.URL); err != nil {
-				log.Print("cannot open a link with the system")
-			}
-		}()
+		observePolicy("open", req.URL, ExternalURL(req.URL))
+		askLink(parent, p, g, req.URL)
 		return nil
 	}
+}
+
+// askLink asks the user whether a link a window wants opened should open with
+// the system, which it does only on that answer. A link that ExternalURL does
+// not allow is dropped. It returns at once.
+func askLink(parent *mygo.Window, p prompter, g *gate, link string) {
+	if !ExternalURL(link) {
+		return
+	}
+	// The URL is not logged, as it may carry anything.
+	if !g.enter() {
+		observePrompt("drop-link", link)
+		log.Print("dropped a link request: a question is open or was just cancelled")
+		return
+	}
+	// Not on the main thread, which the window policies run on.
+	go func() {
+		open := p.confirmLink(parent, link, linkQuestion(link))
+		g.leave(!open)
+		if !open {
+			return
+		}
+		if err := p.openExternal(link); err != nil {
+			log.Print("cannot open a link with the system")
+		}
+	}()
 }
 
 // downloadHandler has the user choose where a download goes. Without a listener

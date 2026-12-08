@@ -1,0 +1,2 @@
+/* P18: the stylesheet of the second artifact, which must not apply in the first. */
+:root { --ccv-other: applied; }

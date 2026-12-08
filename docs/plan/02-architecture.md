@@ -95,7 +95,8 @@ not blocked), in order (spec 01 §1 adapted):
 2. Load `config.yaml` (strict). Missing file means defaults. Syntax error, unknown key or a
    relative path (§3.1) is fatal.
 3. Open the DB (`CC_VIEWER_DB` or `<data>/ccviewer.sqlite`), run migrations. DB `user_version`
-   newer than the app is fatal. No downgrade.
+   newer than the app is fatal. No downgrade. Read the artifact origin key, making it on first
+   use (`04-security.md` R12); a damaged one is fatal.
 4. Prepare the artifact dir (`CC_ARTIFACTS_DIR` or `<data>/artifacts`): create `items/` and
    `staging/` 0700, empty `staging/`.
 5. Verify the embedded TSX vendor manifest and wrapper (spec 09 line 55 startup check). Invalid is fatal.
@@ -169,6 +170,8 @@ Durable (user data; never cleared by a migration):
 - `insights(session_id TEXT, kind TEXT, content TEXT, model TEXT, src_size INTEGER, src_mod INTEGER /* ms */, created_at INTEGER /* s */, suggest_json TEXT NULL, suggest_state TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(session_id, kind))`
 - `artifacts(id TEXT PK, title, description, kind, entry, source, origin_name, size, files, md_preview_json NULL, created_at, updated_at, deleted_at INTEGER NOT NULL DEFAULT 0)`
 - `artifact_tags(artifact_id TEXT REFERENCES artifacts ON DELETE CASCADE, tag TEXT, PRIMARY KEY(artifact_id, tag))`
+- `app_settings(name TEXT PK, value BLOB NOT NULL)` (migration 003, S15): what the app makes for
+  itself and keeps; one row, `artifact_origin_key` (`04-security.md` R12; never leaves Go)
 
 The tag catalog is derived from `session_tags`, so "a tag no longer used disappears from the
 catalog" (spec 01 §4.2) holds by construction. *(Revised after S5.)* `Tags.List` counts only

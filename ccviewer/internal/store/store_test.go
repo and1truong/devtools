@@ -63,7 +63,7 @@ func TestCreatesSchema(t *testing.T) {
 	s := openT(t, d.DB)
 	db := s.DB()
 
-	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
 		t.Errorf("user_version = %d", v)
 	}
 	if v := query[string](t, db, "PRAGMA journal_mode"); v != "wal" {
@@ -77,6 +77,7 @@ func TestCreatesSchema(t *testing.T) {
 	}
 
 	for table, want := range map[string]string{
+		"app_settings":    "name value",
 		"session_meta":    "id name project_id updated_at",
 		"session_tags":    "session_id tag",
 		"projects":        "created_at id name name_key",
@@ -156,7 +157,7 @@ func TestUpgradeFromV1KeepsUserData(t *testing.T) {
 	}
 
 	db := openT(t, path).DB()
-	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
 		t.Errorf("user_version = %d", v)
 	}
 	if v := query[string](t, db, "SELECT name FROM session_meta WHERE id = 's1'"); v != "kept" {
@@ -189,7 +190,7 @@ func TestNewerSchemaIsRefusedAndUntouched(t *testing.T) {
 	if !errors.As(err, &newer) {
 		t.Fatalf("error = %v", err)
 	}
-	if got, want := err.Error(), "database schema 7 is newer than this app (2)"; got != want {
+	if got, want := err.Error(), "database schema 7 is newer than this app (3)"; got != want {
 		t.Errorf("error = %q, want %q", got, want)
 	}
 	after, err := os.ReadFile(path)
@@ -212,7 +213,7 @@ func TestFailedMigrationChangesNothing(t *testing.T) {
 	if err := migrate(context.Background(), db, broken); err == nil {
 		t.Fatal("broken migration succeeded")
 	}
-	if v := query[int](t, db, "PRAGMA user_version"); v != 2 {
+	if v := query[int](t, db, "PRAGMA user_version"); v != 3 {
 		t.Errorf("user_version = %d", v)
 	}
 	if n := query[int](t, db, "SELECT count(*) FROM sqlite_master WHERE name = 'half'"); n != 0 {
