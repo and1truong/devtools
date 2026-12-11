@@ -10,3 +10,8 @@ mygo_windows_*.syso
 # generated TSX vendor bundle (the placeholder stays so go:embed has a directory)
 /core/tsxvendor/dist/*
 !/core/tsxvendor/dist/README.md
+
+# ccweb: build output and the generated frontend bundle (the placeholder stays so go:embed has a directory)
+/ccweb/build/
+/ccweb/frontend/dist/*
+!/ccweb/frontend/dist/README.md

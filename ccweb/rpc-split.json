@@ -1,0 +1,16 @@
+{
+  "client": ["AppInfo.CopyText", "AppInfo.OpenWindow", "Artifacts.OpenWindow", "Artifacts.PickFiles"],
+  "events": { "InsightProgress": "sse", "HistoryStep": "never" },
+  "pending": [
+    "Sessions.Block", "Sessions.Detail", "Sessions.Entries", "Sessions.List", "Sessions.Message",
+    "Sessions.MessageText", "Sessions.Rename", "Sessions.Subagent", "Sessions.ToolCall",
+    "Sessions.ToolInput", "Sessions.Trash",
+    "Projects.Delete", "Projects.List", "Projects.Merge", "Projects.Rename", "Projects.SetSessionProject",
+    "Tags.List", "Tags.Rename", "Tags.SetSessionTags",
+    "Insights.ApplySuggestion", "Insights.Cancel", "Insights.Create", "Insights.Delete",
+    "Insights.DismissSuggestion", "Insights.Get", "Insights.Running", "Insights.RunningAll",
+    "Insights.Status",
+    "Artifacts.Create", "Artifacts.Delete", "Artifacts.Get", "Artifacts.Inspect", "Artifacts.List",
+    "Artifacts.ListTrash", "Artifacts.Restore", "Artifacts.Source", "Artifacts.Trash", "Artifacts.Update"
+  ]
+}

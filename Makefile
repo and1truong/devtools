@@ -3,7 +3,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb ccweb-sandbox
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -123,3 +123,32 @@ e2e: vendor web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...
 
 test-all: vet typecheck test-go test-ts e2e
+
+# ccweb (docs/ccweb/04-tests.md section 2).
+
+# W2 has only the placeholder bundle; W3 builds the real one (rm -rf dist,
+# bun ccweb/frontend/build.ts, copy index.html, scan). With the placeholder the
+# binary builds and refuses to start.
+ccweb-web:
+	@test -f ccweb/frontend/dist/README.md || { echo "error: ccweb/frontend/dist/README.md is missing" >&2; exit 1; }
+	@echo "ccweb-web: placeholder bundle only (the frontend adapter comes in slice W3)"
+
+ccweb-build: vendor ccweb-web
+	cd ccweb && CGO_ENABLED=0 go build -trimpath -o build/ccweb .
+
+test-ccweb: vendor
+	cd ccweb && go test ./...
+
+# USER ONLY: it opens the browser. Agents never run it. The server runs on the
+# synthetic sessions with every data location in a fresh temporary directory,
+# on a free port (CCWEB_PORT=0). Ctrl+C ends it; the directory stays.
+ccweb-sandbox: ccweb-build
+	@sandbox="$$(mktemp -d)" || exit 1; \
+	mkdir "$$sandbox/data" "$$sandbox/sessions" "$$sandbox/trash" "$$sandbox/artifacts" || exit 1; \
+	cp -R core/testdata/sessions/. "$$sandbox/sessions" || exit 1; \
+	echo "sandbox: $$sandbox"; \
+	CCV_DATA_DIR="$$sandbox/data" CC_SESSIONS_DIR="$$sandbox/sessions" \
+	CC_TRASH_DIR="$$sandbox/trash" CC_ARTIFACTS_DIR="$$sandbox/artifacts" \
+	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
+	CCWEB_PORT=0 ccweb/build/ccweb; \
+	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
