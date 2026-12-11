@@ -168,7 +168,8 @@ own checklist, but the app itself, not the spike:
 | From the artifact's origin: `fetch` of the app's `/rpc` and `/events` with credentials | rejected (`TypeError`); same-host `/rpc` 405, `/events` 404; `document.cookie` empty (HttpOnly) |
 | "Open in new window" (`tabs.ts`) | opens the artifact on its host (the pane shows it in the same tab) |
 | Move a session to the Trash (confirm dialog, `CC_TRASH_DIR` in a temp dir) | works: the transcript moved to the trash dir, the list went from 3 to 2 sessions, the other transcripts stayed, no console error |
+| Drop a `.tsx` file, create it, use it (C16-C17 in Chromium) | works: "Detected: React component (TSX)", the component renders on its own `h<hex>.localhost` origin, two clicks of its button give `TSX ok: 2` (vendored React runs), no console error |
 
-Not covered here: Firefox, Safari, the click probes of section 1 (S9, S10 dialogs, S13, S14),
-the TSX tool, Insights (needs `claude`), the real macOS Trash (C18, user only), the probe build
+Not covered here: Firefox, Safari, the click probes of section 1 (S9, S10 dialogs, S13, S14; the
+pane turns `window.open` into a same-tab navigation, so S9 cannot be answered in it), Insights (needs `claude`), the real macOS Trash (C18, user only), the probe build
 (PW1-PW17: the permission to run it was refused in that session, so it is the user's to allow).
