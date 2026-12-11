@@ -30,4 +30,11 @@ describe("checkRoute", () => {
     expect(checkRoute(`/${"a".repeat(4095)}`)).toBe(true);
     expect(checkRoute(`/${"a".repeat(4096)}`)).toBe(false);
   });
+
+  test("the limit counts UTF-8 bytes, as Go's len does", () => {
+    expect(checkRoute(`/${"é".repeat(2047)}`)).toBe(true); // 4095 bytes, 2048 units
+    expect(checkRoute(`/${"é".repeat(2048)}`)).toBe(false); // 4097 bytes, 2049 units
+    expect(checkRoute(`/${"😀".repeat(1023)}`)).toBe(true); // 4093 bytes
+    expect(checkRoute(`/${"😀".repeat(1024)}`)).toBe(false); // 4097 bytes, 2049 units
+  });
 });

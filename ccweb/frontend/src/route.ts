@@ -11,7 +11,8 @@ const BAD_ESCAPE = /%(?![0-9A-Fa-f]{2})/;
 
 /** True for a path of the app's own pages, with its query. */
 export function checkRoute(route: string): boolean {
-  if (route.length > MAX_ROUTE || !route.startsWith("/") || route.startsWith("//")) return false;
+  // Go's len counts UTF-8 bytes, not UTF-16 units.
+  if (new TextEncoder().encode(route).length > MAX_ROUTE || !route.startsWith("/") || route.startsWith("//")) return false;
   // Browsers read a backslash as a slash and drop some control characters.
   for (let i = 0; i < route.length; i++) {
     const code = route.charCodeAt(i);
