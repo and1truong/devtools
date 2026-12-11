@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log"
 	"net"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -88,13 +89,20 @@ func serve(ctx context.Context, h host) (err error) {
 		Warn:        func(what string, err error) { logFailure(h, what, err) },
 	})
 	if err != nil {
-		if errors.Is(err, appcore.ErrLocked) {
-			opened, oerr := openLaunchURL(h)
-			if oerr != nil {
-				return oerr
-			}
-			if opened {
-				return nil
+		// Only the data-dir lock means a ccweb of this data dir, and only a
+		// launch URL that something answers on proves it still runs: a lock
+		// file of a crashed run is dropped by the system, but ccweb.url is not.
+		// Any other lock (the database, the artifacts) is named by the error.
+		var locked *appcore.LockedError
+		if errors.As(err, &locked) && filepath.Base(locked.Path) == "ccviewer.lock" {
+			if dir, derr := dataDirOf(h); derr == nil && locked.Path == filepath.Join(dir, "ccviewer.lock") {
+				opened, oerr := openLaunchURL(h, true)
+				if oerr != nil {
+					return oerr
+				}
+				if opened {
+					return nil
+				}
 			}
 		}
 		return err
@@ -274,7 +282,7 @@ func dataDirOf(h host) (string, error) {
 
 // openRunning is `ccweb open`: it opens the launch URL of the running server.
 func openRunning(h host) error {
-	opened, err := openLaunchURL(h)
+	opened, err := openLaunchURL(h, false)
 	if err != nil {
 		return err
 	}
@@ -286,7 +294,10 @@ func openRunning(h host) error {
 
 // openLaunchURL opens the URL in <data>/ccweb.url, if the file exists, and
 // reports whether it did. It never prints the URL.
-func openLaunchURL(h host) (bool, error) {
+//
+// With live, a URL whose port nobody answers on is a leftover of a run that
+// ended without removing it: that is not "running", and nothing is opened.
+func openLaunchURL(h host, live bool) (bool, error) {
 	dir, err := dataDirOf(h)
 	if err != nil {
 		return false, err
@@ -301,6 +312,17 @@ func openLaunchURL(h host) (bool, error) {
 	url := strings.TrimSpace(string(data))
 	if !strings.HasPrefix(url, "http://"+server.Host+":") || !appcore.ExternalURL(url) {
 		return false, fmt.Errorf("%s does not hold a launch URL", urlFile)
+	}
+	if live {
+		u, perr := neturl.Parse(url)
+		if perr != nil {
+			return false, nil
+		}
+		conn, derr := net.DialTimeout("tcp", u.Host, time.Second)
+		if derr != nil {
+			return false, nil
+		}
+		conn.Close()
 	}
 	if err := h.opener.Open(url); err != nil {
 		return false, fmt.Errorf("cannot open the browser: %w", err)

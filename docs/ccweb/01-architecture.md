@@ -118,7 +118,7 @@ no I/O. Same discipline as ccviewer (tests import the packages).
    purpose: a ccweb and a ccviewer on one data dir exclude each other), `config.yaml`
    (strict, same keys), DB + migrations + origin key, `<artifacts>/{items,staging}`, vendor
    check.
-   - `ErrLocked` on the data-dir lock: if `<data>/ccweb.url` exists, run `ccweb open`
+   - `ErrLocked` on the data-dir lock (`LockedError.Path`; another lock is reported as it is): if `<data>/ccweb.url` exists and its port answers, run `ccweb open`
      behaviour (open it in the browser), print `ccweb is already running; opened it in your
      browser.` and exit 0. Otherwise fatal.
 2. `<data>/uploads/`: remove, recreate 0700 (leftovers of a crash).

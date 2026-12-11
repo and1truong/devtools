@@ -21,6 +21,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"devtools/core/appcore"
 	"devtools/core/sessions"
 	"devtools/core/testenv"
 	"devtools/core/tsxvendor"
@@ -544,6 +545,65 @@ func TestSecondRunWithoutURLFileFails(t *testing.T) {
 	}
 	if len(opener2.opened()) != 0 {
 		t.Error("the browser was opened")
+	}
+	r.stop(t)
+}
+
+// A ccweb.url nobody answers on is a leftover: another holder of the lock is
+// not "ccweb is already running".
+func TestStaleLaunchURLIsNotARunningServer(t *testing.T) {
+	dirs := testenv.Isolate(t)
+	h1, _, _, _ := testHost(t, map[string]string{"CCWEB_PORT": "0", "CCWEB_NO_OPEN": "1"})
+	r := start(t, h1, dirs)
+	r.launchURL(t)
+	// Something else holds the lock (here: the first run) and the file names a dead port.
+	dead, err := server.Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadPort := dead.Addr().(*net.TCPAddr).Port
+	dead.Close()
+	launch := "http://127.0.0.1:" + strconv.Itoa(deadPort) + "/auth?t=STALE\n"
+	if err := os.WriteFile(filepath.Join(dirs.Data, urlFile), []byte(launch), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h2, opener2, stdout2, _ := testHost(t, map[string]string{"CCWEB_PORT": "0"})
+	err = serve(context.Background(), h2)
+	if err == nil || !strings.Contains(err.Error(), "locked") || strings.Contains(stdout2.String(), "already running") {
+		t.Errorf("err = %v, stdout %q", err, stdout2.String())
+	}
+	if len(opener2.opened()) != 0 {
+		t.Error("the browser was opened")
+	}
+	r.stop(t)
+}
+
+// A lock other than the data directory's, held by another ccweb, is reported as
+// that lock, even when a live launch URL is at hand.
+func TestOtherLockIsNotARunningServer(t *testing.T) {
+	dirs := testenv.Isolate(t)
+	h1, _, _, _ := testHost(t, map[string]string{"CCWEB_PORT": "0", "CCWEB_NO_OPEN": "1"})
+	r := start(t, h1, dirs)
+	launch := r.launchURL(t)
+
+	// A second data directory over the same database file; its ccweb.url is live.
+	other := filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, urlFile), []byte(launch+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h2, opener2, stdout2, _ := testHost(t, map[string]string{
+		"CCWEB_PORT": "0", "CCV_DATA_DIR": other, "CC_VIEWER_DB": dirs.DB,
+	})
+	err := serve(context.Background(), h2)
+	var locked *appcore.LockedError
+	if !errors.As(err, &locked) || locked.Path == filepath.Join(other, "ccviewer.lock") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(opener2.opened()) != 0 || strings.Contains(stdout2.String(), "already running") {
+		t.Errorf("claimed a running server: %q", stdout2.String())
 	}
 	r.stop(t)
 }

@@ -15,6 +15,15 @@ import (
 // ErrLocked is what a lock reports, wrapped, while someone else holds it.
 var ErrLocked = errors.New("locked")
 
+// LockedError says which lock file someone else holds. It wraps ErrLocked.
+type LockedError struct{ Path string }
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("%s is in use by another CC Viewer; quit it first (%s: %s)", filepath.Dir(e.Path), ErrLocked, e.Path)
+}
+
+func (e *LockedError) Unwrap() error { return ErrLocked }
+
 // fileLocks are the locks held. They last until Close, or as long as the
 // process: the value must stay reachable, as collecting a file closes it.
 type fileLocks struct {
@@ -42,7 +51,7 @@ func (l *fileLocks) lock(path string) (err error) {
 	if err := lockFile(f); err != nil {
 		f.Close()
 		if errors.Is(err, ErrLocked) {
-			return fmt.Errorf("%s is in use by another CC Viewer; quit it first (%w: %s)", filepath.Dir(path), ErrLocked, path)
+			return &LockedError{Path: path}
 		}
 		return err
 	}
