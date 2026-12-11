@@ -36,6 +36,15 @@ func (*Fake) Map() map[string]int                         { return nil }
 func (*Fake) Wait(d time.Duration) time.Duration          { return d }
 func (*Fake) Variadic(id string, rest ...string) []string { return append([]string{id}, rest...) }
 func (*Fake) Panics()                                     { panic("boom Bearer abcdefghijklmnopqrstuvwxyz0123456789ABCD") }
+
+// Bad is a result whose encoding panics.
+type Bad struct{}
+
+func (Bad) MarshalJSON() ([]byte, error) {
+	panic("encode boom Bearer abcdefghijklmnopqrstuvwxyz0123456789ABCD")
+}
+
+func (*Fake) BadResult() Bad { return Bad{} }
 func (*Fake) Leaky() error {
 	return errors.New("token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 leaked")
 }

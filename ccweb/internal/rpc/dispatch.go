@@ -196,7 +196,7 @@ func (d *Dispatcher) Handle(w http.ResponseWriter, r *http.Request, service, nam
 		WriteError(w, http.StatusUnprocessableEntity, redact.Error(err).Error())
 		return
 	}
-	out, err := Marshal(result)
+	out, err := marshalRecovered(result)
 	if err != nil {
 		log.Printf("rpc: %s: cannot encode the result: %s", m.name, redact.String(err.Error()))
 		WriteError(w, http.StatusInternalServerError, "cannot encode the result")
@@ -204,6 +204,18 @@ func (d *Dispatcher) Handle(w http.ResponseWriter, r *http.Request, service, nam
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(out)
+}
+
+// marshalRecovered is Marshal, with a panic of a result's MarshalJSON turned
+// into an error (the caller logs it redacted and answers with a JSON error), as
+// invoke does for the method itself.
+func marshalRecovered(v any) (out []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+		}
+	}()
+	return Marshal(v)
 }
 
 // decode makes the arguments of a call, as MyGo's call does: the context
