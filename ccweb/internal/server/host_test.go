@@ -1,8 +1,13 @@
 package server
 
 import (
+	"bufio"
+	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 )
 
 // WR2: the Host header decides before anything else runs.
@@ -44,16 +49,35 @@ func TestHostClassification(t *testing.T) {
 	}
 }
 
-func TestAbsoluteFormMismatch(t *testing.T) {
-	r, _ := http.NewRequest(http.MethodGet, "http://evil.com:8123/", nil)
-	r.Host = appHost
-	if classifyHost(r, port) != hostUnknown {
-		t.Error("an absolute-form URI with another host was accepted")
-	}
-	r, _ = http.NewRequest(http.MethodGet, "http://127.0.0.1:8123/", nil)
-	r.Host = appHost
-	if classifyHost(r, port) != hostApp {
-		t.Error("a matching absolute-form URI was refused")
+// A real server overwrites r.Host with the host of an absolute-form target, so
+// the check has to work through a real connection (WR2).
+func TestAbsoluteFormOnTheWire(t *testing.T) {
+	l := startLive(t)
+	addr := "127.0.0.1:" + strconv.Itoa(l.port)
+	for _, c := range []struct {
+		line, host string
+		want       string
+	}{
+		{"GET http://" + addr + "/ HTTP/1.1", "evil.com:" + strconv.Itoa(l.port), "421"},
+		{"GET http://evil.com:" + strconv.Itoa(l.port) + "/ HTTP/1.1", addr, "421"},
+		{"GET http://" + addr + "/ HTTP/1.1", addr, "421"},
+		{"GET / HTTP/1.1", addr, "401"}, // reaches the app: no cookie
+	} {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(5 * time.Second))
+		fmt.Fprintf(conn, "%s\r\nHost: %s\r\nConnection: close\r\n\r\n", c.line, c.host)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatalf("%q Host %q: %v", c.line, c.host, err)
+		}
+		resp.Body.Close()
+		conn.Close()
+		if got := strconv.Itoa(resp.StatusCode); got != c.want {
+			t.Errorf("%q Host %q: %s, want %s", c.line, c.host, got, c.want)
+		}
 	}
 }
 

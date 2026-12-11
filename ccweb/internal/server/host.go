@@ -25,8 +25,11 @@ var artifactLabel = regexp.MustCompile(`^h[0-9a-f]{16}\.localhost$`)
 // whole lower-cased string, so that a trailing dot, a missing or other port,
 // brackets or spaces cannot pass.
 func classifyHost(r *http.Request, port int) hostKind {
-	// An absolute-form request names its host twice.
-	if r.URL != nil && r.URL.Host != "" && !strings.EqualFold(r.URL.Host, r.Host) {
+	// An absolute-form request (or "*", or an authority) names its host in the
+	// request line, and net/http then overwrites r.Host with it and drops the
+	// Host header, so a mismatch can no longer be seen. Browsers never send
+	// one to a server: refuse every request whose target is not a path.
+	if r.RequestURI != "" && !strings.HasPrefix(r.RequestURI, "/") {
 		return hostUnknown
 	}
 	host := strings.ToLower(r.Host)
