@@ -310,6 +310,8 @@ export function createDrops(env: DropEnv): Drops {
   async function handle(event: DropLike): Promise<void> {
     const transfer = event.dataTransfer;
     if (!transfer || !Array.from(transfer.types).includes("Files")) return;
+    // Nobody to give the result to (no screen takes drops): upload nothing.
+    if (listeners.size === 0) return;
     // The entries are only available while the event is handled.
     const items = Array.from(transfer.items ?? []).filter((item) => item.kind === "file");
     const entries = items.map((item) => item.webkitGetAsEntry?.() ?? null);

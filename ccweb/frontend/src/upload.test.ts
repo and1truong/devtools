@@ -395,6 +395,15 @@ describe("drops", () => {
     expect(got).toEqual([]);
   });
 
+  test("with no listener a drop uploads nothing and records no failure", async () => {
+    const { drops, got, sent, stop } = setup();
+    stop();
+    await drops.handle(drop({ items: [{ kind: "file", entry: fileEntry("a.md") }] }));
+    await drops.handle(drop({ files: [new File(["a"], "a"), new File(["b"], "b")] }));
+    expect(sent).toEqual([]);
+    expect(got).toEqual([]);
+  });
+
   test("a failed upload delivers a placeholder, and the next Inspect or Create that names it fails with the reason", async () => {
     const { drops, got } = setup(() => Promise.reject(new CallError("Artifacts.PickFiles", TOO_LARGE)));
     await drops.handle(drop({ items: [{ kind: "file", entry: fileEntry("a.md") }] }));
