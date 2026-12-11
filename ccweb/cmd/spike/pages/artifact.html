@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>spike artifact {{.Name}}</title>
+<style>body{font:13px system-ui,sans-serif;margin:8px} #out div{font-family:monospace;font-size:11px;border-bottom:1px solid #ddd}</style>
+</head>
+<body data-label="{{.Label}}" data-app-origin="{{.AppOrigin}}" data-other-base="{{.OtherBase}}" data-other-label="{{.OtherLabel}}">
+<b>Artifact {{.Name}}</b> <code>{{.Label}}.localhost</code>
+<p>
+<button id="pop" type="button">S3 popup to the app</button>
+<button id="alert" type="button">S13 alert()</button>
+<button id="recheck" type="button">S12 recheck cookie</button>
+</p>
+<form id="f" method="post" action="{{.AppOrigin}}/rpc-test" target="sink"><input type="hidden" name="a" value="1"></form>
+<iframe name="sink" hidden></iframe>
+<div id="out"></div>
+<script src="probe.js"></script>
+</body>
+</html>

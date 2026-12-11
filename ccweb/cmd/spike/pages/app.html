@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ccweb W0 spike: app page</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<h1>ccweb W0 spike: app page</h1>
+<p>Browser <b id="ua"></b><br>
+Origin <code id="origin"></code>, secure context <b id="sc"></b>.
+Everything below is recorded in the results table at the bottom (and in the results file the terminal printed). Probes on this page and in the frames start by themselves. Buttons are for the probes that need a click.</p>
+
+<h2>Frames (artifact hosts, sandbox flags of ccviewer R4)</h2>
+<iframe id="frameA" title="artifact A" src="{{.AURL}}" sandbox="{{.Sandbox}}"></iframe>
+<iframe id="frameB" title="artifact B" src="{{.BURL}}" sandbox="{{.Sandbox}}"></iframe>
+<p>Frame A is <code>{{.AURL}}</code>, frame B is <code>{{.BURL}}</code>. Buttons inside the frames: S3 popup, S12 recheck, S13 alert.</p>
+
+<h2>S1 top-level tabs (open each once; run again with <code>-v6</code>)</h2>
+<p>
+<a href="{{.AURL}}" target="_blank" rel="noopener">Open A in a tab</a> |
+<a href="{{.BURL}}" target="_blank" rel="noopener">Open B in a tab</a>
+</p>
+
+<h2>S7 requests of this page</h2>
+<p>
+<a href="/nav-test?p=S7-link">same-origin link click</a>.
+Typed URL: paste <code>http://127.0.0.1:{{.Port}}/nav-test?p=S7-typed-url</code> in the address bar of this tab.
+The POST fetch and the EventSource are sent automatically on load.
+</p>
+
+<h2>S8 clipboard</h2>
+<p><button id="clip" type="button">writeText("ccweb spike")</button></p>
+
+<h2>S9 window.open(path, "_blank", "noopener,noreferrer") from a click</h2>
+<p>
+<button id="s9a" type="button">directly in the click</button>
+<button id="s9b" type="button">after await fetch(...)</button>
+<button id="s9c" type="button">after a 2 s timeout</button>
+(a new tab opens when allowed; the table says opened or blocked after 1.5 s; close the new tabs)
+</p>
+
+<h2>S10 folder input and drop</h2>
+<p><input id="dir" type="file" webkitdirectory> (choose a folder, then once press Cancel in the dialog instead)</p>
+<div id="drop" class="drop">drop a folder here</div>
+
+<h2>S13 alert() from frame A or B: what did the dialog show?</h2>
+<p>
+Click "alert()" inside a frame, read the dialog, then answer:
+<button class="s13" data-answer="names the artifact origin" type="button">names the artifact origin (h...localhost:{{.Port}})</button>
+<button class="s13" data-answer="names 127.0.0.1" type="button">names 127.0.0.1</button>
+<button class="s13" data-answer="names nothing or something else" type="button">names nothing / other</button>
+</p>
+
+<h2>S14 connection limit</h2>
+<p>Open <a href="/s14?i=1" target="_blank" rel="noopener">/s14?i=1</a>; each tab has a button that opens the next one. Open seven. Each tab holds an EventSource and tries one fetch; a tab whose fetch stalls says so on its own page.</p>
+
+<h2>Results</h2>
+<table>
+<thead><tr><th>browser</th><th>host</th><th>probe</th><th>result</th><th>cookie</th><th>origin</th><th>sec-fetch-site</th><th>listener</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<script src="/app.js"></script>
+</body>
+</html>
