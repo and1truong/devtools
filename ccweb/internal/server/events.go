@@ -51,9 +51,17 @@ type Hub struct {
 	closed bool
 }
 
-// NewHub returns an empty hub.
-func NewHub() *Hub {
-	return &Hub{KeepAlive: keepAlive, subs: map[*subscriber]struct{}{}}
+// NewHub returns an empty hub. Its ids start at the time of the start in
+// milliseconds times 1024, so that those of a later run are above those of an
+// earlier one (unless it sent over 1024 events per millisecond of the restart):
+// a tab that reconnects with an id of the previous run is told to reset, not
+// given the new run's events 1..N as if it had heard them. They stay below
+// 2^53 (until the year 2255) and have 16 digits, which events.ts accepts.
+func NewHub() *Hub { return newHubAt(uint64(time.Now().UnixMilli()) << 10) }
+
+// newHubAt is a hub whose first event has the id base+1.
+func newHubAt(base uint64) *Hub {
+	return &Hub{KeepAlive: keepAlive, last: base, subs: map[*subscriber]struct{}{}}
 }
 
 // Publish sends the event to every stream. It never blocks: a stream that

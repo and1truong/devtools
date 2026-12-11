@@ -46,7 +46,7 @@ func newRig(t *testing.T) *rig {
 	if err := d.Register(probe); err != nil {
 		t.Fatal(err)
 	}
-	hub := NewHub()
+	hub := newHubAt(0)
 	dist := fstest.MapFS{
 		"index.html":      {Data: []byte("<!doctype html><title>app</title>")},
 		"main.js":         {Data: []byte("console.log(1)")},

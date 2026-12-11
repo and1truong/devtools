@@ -44,6 +44,24 @@ describe("messages", () => {
     }
   });
 
+  test("accepts the ids of a server that starts them at its start time", () => {
+    const id = 1_797_000_000_000 * 1024; // 16 digits, below 2^53
+    expect(parseStreamEvent("InsightProgress", String(id + 1), "{}")).toEqual(event(id + 1, {}));
+    expect(parseStreamEvent("InsightProgress", "12345678901234567", "{}")).toBeNull();
+  });
+
+  test("a restarted server's events are delivered after its reset", () => {
+    const bus = new EventBus();
+    const seen: unknown[] = [];
+    bus.subscribe("InsightProgress", (p) => seen.push(p));
+    const oldRun = 1_797_000_000_000 * 1024;
+    const newRun = 1_797_000_600_000 * 1024;
+    expect(bus.receive(event(oldRun + 50, "old"))).toBe(true);
+    expect(bus.receive({ kind: "reset" })).toBe(false); // the server's answer to after=oldRun+50
+    expect(bus.receive(event(newRun + 1, "new"))).toBe(true);
+    expect(seen).toEqual(["old", "new"]);
+  });
+
   test("a stream event needs its id and its JSON", () => {
     expect(parseStreamEvent("InsightProgress", "7", '{"a":1}')).toEqual(event(7, { a: 1 }));
     for (const [name, id, data] of [

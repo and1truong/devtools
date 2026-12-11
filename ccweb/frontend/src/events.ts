@@ -42,9 +42,14 @@ export function parseMessage(value: unknown): EventMessage | null {
   return null;
 }
 
-/** An event of the stream as a message; null if its id or its JSON is bad. */
+/**
+ * An event of the stream as a message; null if its id or its JSON is bad. Ids
+ * are unique across server runs (the hub starts them at the time of the start,
+ * about 1.8e15, which Number holds exactly), so a stale id never hides the
+ * events of a restarted server: the server answers it with a reset.
+ */
 export function parseStreamEvent(name: string, lastEventId: string | undefined, data: string | undefined): EventMessage | null {
-  if (!STREAM_EVENTS.includes(name) || !/^[0-9]{1,15}$/.test(lastEventId ?? "")) return null;
+  if (!STREAM_EVENTS.includes(name) || !/^[0-9]{1,16}$/.test(lastEventId ?? "")) return null;
   const id = Number(lastEventId);
   if (!isId(id) || data === undefined) return null;
   try {

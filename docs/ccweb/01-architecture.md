@@ -277,7 +277,7 @@ the app (MyGo's M8 behaviour).
 
 ## 7. Events (SSE)
 
-Server (`internal/server/events.go`): a hub with a monotonically increasing id and a ring of
+Server (`internal/server/events.go`): a hub with a monotonically increasing id (starting at the start time in ms x 1024, so ids of a new run are above those of an old one and a stale `after` gets a `reset`) and a ring of
 the last 256 events. `GET /events` (`text/event-stream`, `Cache-Control: no-store`,
 `X-Accel-Buffering: no`) replays events after `Last-Event-ID` or `?after=` (when the id is
 older than the ring, it sends `event: reset`), then streams `id: N`, `event: InsightProgress`,

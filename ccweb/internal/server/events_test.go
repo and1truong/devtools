@@ -39,7 +39,7 @@ func startLive(t *testing.T) *live {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := NewHub()
+	hub := newHubAt(0)
 	hub.KeepAlive = time.Hour
 	s := New(Config{Port: p, Secrets: secrets, Dist: fstest.MapFS{"index.html": {Data: []byte("x")}}, RPC: rpc.New(), Hub: hub})
 	l := &live{t: t, s: s, hub: hub, secrets: secrets, port: p, done: make(chan error, 1)}
@@ -204,7 +204,7 @@ func TestEventsReplayAfterAnId(t *testing.T) {
 }
 
 func TestEventsResetWhenTheIdIsOutsideTheRing(t *testing.T) {
-	h := NewHub()
+	h := newHubAt(0)
 	for range ringSize + 44 { // ids 1..300; the ring holds 45..300
 		h.Publish("E", 1)
 	}
@@ -228,10 +228,40 @@ func TestEventsResetWhenTheIdIsOutsideTheRing(t *testing.T) {
 	if _, replay, reset, _ := h.subscribe(nil); reset || replay != nil {
 		t.Errorf("no id: reset %v replay %d", reset, len(replay))
 	}
-	empty := NewHub()
+	empty := newHubAt(0)
 	one := uint64(1)
 	if _, _, reset, _ := empty.subscribe(&one); !reset {
 		t.Error("an id from before a restart did not reset")
+	}
+}
+
+// After a restart the ids of the new run are above those of the old one, so a
+// tab that heard N before is told to reset whatever N was, and is never given
+// the new run's first events as if they were after N.
+func TestEventsIdsDoNotRestartWithTheServer(t *testing.T) {
+	old := NewHub()
+	for range 50 {
+		old.Publish("E", 1)
+	}
+	heard := old.last
+	time.Sleep(5 * time.Millisecond)
+	fresh := NewHub()
+	for range 60 { // more than the old run's 50: a restart from 1 would overlap
+		fresh.Publish("E", 1)
+	}
+	if fresh.ring[0].ID <= heard {
+		t.Fatalf("new ids start at %d, not above %d", fresh.ring[0].ID, heard)
+	}
+	sub, replay, reset, err := fresh.subscribe(&heard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.unsubscribe(sub)
+	if !reset || len(replay) != 0 {
+		t.Errorf("reset %v replay %d, want a reset and no replay", reset, len(replay))
+	}
+	if n := len(strconv.FormatUint(fresh.last, 10)); n > 16 || fresh.last >= 1<<53 {
+		t.Errorf("ids have %d digits: events.ts accepts 16 and JS numbers 2^53", n)
 	}
 }
 
@@ -335,7 +365,7 @@ func TestShutdownEndsStreams(t *testing.T) {
 }
 
 func TestSlowStreamIsDroppedNotWaitedFor(t *testing.T) {
-	h := NewHub()
+	h := newHubAt(0)
 	sub, _, _, err := h.subscribe(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -364,7 +394,7 @@ func TestSlowStreamIsDroppedNotWaitedFor(t *testing.T) {
 }
 
 func TestPublishAfterCloseAndSubscribeAfterClose(t *testing.T) {
-	h := NewHub()
+	h := newHubAt(0)
 	h.Close()
 	if err := h.Publish("E", 1); err != nil {
 		t.Fatal(err)
