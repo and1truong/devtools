@@ -6,6 +6,7 @@ import { createEvents } from "./events.ts";
 import { bind, createRuntime, event, installDropGuard, onFileDrop, type RuntimeDeps } from "./runtime.ts";
 import { CallError, rpcCall, type FetchFn } from "./rpc.ts";
 import { STREAM_EVENTS } from "./events.ts";
+import { createDrops } from "./upload.ts";
 
 // The module the bundle replaces has the types of mygo-runtime: this does not
 // compile (make typecheck) when one of them drifts.
@@ -21,13 +22,14 @@ function runtimeWith(fetchFn: FetchFn, overrides: Partial<RuntimeDeps> = {}) {
   const opened: string[] = [];
   const deps: RuntimeDeps = {
     call: (method, args, options) => rpcCall(method, args, options, fetchFn),
-    client: createClient({ openTab: (path) => void opened.push(path), writeText: async () => {} }),
+    client: createClient({ openTab: (path) => void opened.push(path), writeText: async () => {}, pickFiles: async () => [] }),
     events: createEvents({
       locks: null,
       openChannel: () => null,
       openStream: () => ({ listen() {}, close() {}, closed: false }),
       later() {},
     }),
+    onFileDrop: () => () => {},
     ...overrides,
   };
   return { runtime: createRuntime(deps), opened };
@@ -157,12 +159,19 @@ describe("event", () => {
 });
 
 describe("onFileDrop", () => {
-  test("registers and unregisters, and delivers nothing before the upload slice", () => {
-    const { runtime } = runtimeWith(async () => new Response("null"));
-    const stop = runtime.onFileDrop(() => {
-      throw new Error("must not run");
-    });
-    stop();
+  test("registers with the drops of the page, and unregisters", () => {
+    const drops = createDrops({ upload: async () => "/data/uploads/ab/x" });
+    const { runtime } = runtimeWith(async () => new Response("null"), { onFileDrop: drops.subscribe });
+    const got: string[][] = [];
+    const stop = runtime.onFileDrop(({ paths }) => got.push(paths));
+    return drops
+      .handle({ clientX: 1, clientY: 2, dataTransfer: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => ({ isFile: true, isDirectory: false, name: "a.md", file: (ok) => ok(new File(["# a"], "a.md")) }) }] } })
+      .then(async () => {
+        expect(got).toEqual([["/data/uploads/ab/x"]]);
+        stop();
+        await drops.handle({ clientX: 1, clientY: 2, dataTransfer: { types: ["Files"], files: [new File(["x"], "b.md")] } });
+        expect(got).toHaveLength(1);
+      });
   });
 
   test("a drag or drop of files is cancelled on the document, other drags are not", () => {

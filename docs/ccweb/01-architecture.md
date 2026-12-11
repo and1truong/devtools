@@ -29,6 +29,7 @@ Defaults follow `00-overview.md` §2 (D1-D9). Security rules (WR…) are in `02-
   internal/rpc/            reflection dispatcher, JSON options, errors, method registry
   internal/server/         http.Server, host routing, auth, guards, headers, static, SSE hub,
                            upload endpoint, artifact host adapter, /open/artifact redirect
+  internal/artifacthost/   the one place that spells an artifact's host and origin (W6; swap point if W0 changes the scheme)
   internal/services/       ccweb's AppInfo and Artifacts (server halves), web origins
   internal/macos/          Opener (/usr/bin/open) and Trash mover (/usr/bin/trash)
   internal/probe/          build tag `probe` only (W8): hostile-artifact probe recorder
@@ -172,7 +173,9 @@ Unauthenticated app requests: `/rpc`, `/events`, `/upload` → `401` JSON
 signed in. Run `ccweb open` in a terminal." (the frontend shows the same text when an RPC
 returns 401).
 
-Artifact host adapter (`internal/server/artifacts.go`): lower-case the host, strip `:P`, match
+Artifact host adapter (`internal/server/artifacts.go`; the host form itself is
+`internal/artifacthost`, the only Go file that spells it, and `frontend/src/frames.ts` its only TS
+twin): lower-case the host, strip `:P`, match
 `^h[0-9a-f]{16}\.localhost$`, set `r.URL.Host` to the `h…` label (the core handler compares
 `r.URL.Host` with `Key.Host(id)`), add the WR7 headers, refuse `Service-Worker: script`, then
 call the core handler unchanged. Artifact URL: `http://<Key.Host(id)>.localhost:P/a/<id>/`

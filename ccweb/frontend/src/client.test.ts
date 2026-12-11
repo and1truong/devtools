@@ -2,14 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { createClient, type ClientDeps } from "./client.ts";
 import { CallError } from "./rpc.ts";
 
-function setup() {
+function setup(pick: ClientDeps["pickFiles"] = async () => []) {
   const opened: string[] = [];
   const copied: string[] = [];
+  const picked: string[] = [];
   const deps: ClientDeps = {
     openTab: (path) => void opened.push(path),
     writeText: async (text) => void copied.push(text),
+    pickFiles: (mode) => {
+      picked.push(mode);
+      return pick(mode);
+    },
   };
-  return { opened, copied, client: createClient(deps) };
+  return { opened, copied, picked, client: createClient(deps) };
 }
 
 describe("client methods", () => {
@@ -59,12 +64,34 @@ describe("client methods", () => {
     const client = createClient({
       openTab: () => {},
       writeText: () => Promise.reject(new Error("denied")),
+      pickFiles: async () => [],
     });
     await expect(client["AppInfo.CopyText"]!(["x"])).rejects.toThrow("denied");
   });
 
-  test("Artifacts.PickFiles is not available yet", async () => {
-    const { client } = setup();
-    await expect(client["Artifacts.PickFiles"]!(["file"])).rejects.toThrow("Not available yet");
+  test("Artifacts.PickFiles opens the dialog before it returns and gives the paths", async () => {
+    const { client, picked } = setup(async (mode) => [`/data/uploads/ab/${mode}`]);
+    const pending = client["Artifacts.PickFiles"]!(["folder"]);
+    expect(picked).toEqual(["folder"]); // nothing awaited first
+    expect(await pending).toEqual(["/data/uploads/ab/folder"]);
+    expect(await client["Artifacts.PickFiles"]!(["file"])).toEqual(["/data/uploads/ab/file"]);
+  });
+
+  test("Artifacts.PickFiles gives [] when the user cancels, and the error when the upload fails", async () => {
+    expect(await setup().client["Artifacts.PickFiles"]!(["file"])).toEqual([]);
+    const { client } = setup(() => Promise.reject(new CallError("Artifacts.PickFiles", "upload too large (limit 200 MB)")));
+    const error = (await client["Artifacts.PickFiles"]!(["folder"]).catch((e: unknown) => e)) as CallError;
+    expect(error).toBeInstanceOf(CallError);
+    expect(error.message).toBe("upload too large (limit 200 MB)");
+  });
+
+  test("Artifacts.PickFiles refuses a mode that is not file or folder", async () => {
+    const { client, picked } = setup();
+    for (const mode of ["", "files", "FILE", undefined, 3]) {
+      const error = (await client["Artifacts.PickFiles"]!([mode]).catch((e: unknown) => e)) as CallError;
+      expect(error).toBeInstanceOf(CallError);
+      expect(error.message).toBe("bad mode");
+    }
+    expect(picked).toEqual([]);
   });
 });

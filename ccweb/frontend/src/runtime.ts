@@ -6,7 +6,8 @@
 import type { CallOptions, Cancellable, FileDrop, GoEvent } from "mygo-runtime";
 import { createClient, type ClientTable } from "./client.ts";
 import { browserEnv, createEvents, STREAM_EVENTS, type Events } from "./events.ts";
-import { rpcCall } from "./rpc.ts";
+import { CallError, rpcCall } from "./rpc.ts";
+import { createDrops, sendUpload } from "./upload.ts";
 
 export interface RuntimeDeps {
   /** A call that runs on the server. */
@@ -14,6 +15,8 @@ export interface RuntimeDeps {
   /** The methods that run in the browser. */
   client: ClientTable;
   events: Events;
+  /** Listens for files dropped on the page; each is uploaded first. */
+  onFileDrop(listener: (drop: FileDrop) => void): () => void;
 }
 
 export interface Runtime {
@@ -28,8 +31,6 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
     const local = Object.hasOwn(deps.client, method) ? deps.client[method] : undefined;
     return local ? local(args, options) : deps.call(method, args, options);
   };
-
-  const dropListeners = new Set<(drop: FileDrop) => void>();
 
   return {
     bind<A extends unknown[], R>(method: string, args: (...a: A) => unknown[]): Cancellable<A, R> {
@@ -57,13 +58,7 @@ export function createRuntime(deps: RuntimeDeps): Runtime {
       };
     },
 
-    // Nothing is delivered until the upload (slice W6).
-    onFileDrop(listener) {
-      dropListeners.add(listener);
-      return () => {
-        dropListeners.delete(listener);
-      };
-    },
+    onFileDrop: (listener) => deps.onFileDrop(listener),
   };
 }
 
@@ -80,9 +75,16 @@ export function installDropGuard(target: EventTarget): void {
   target.addEventListener("drop", guard);
 }
 
+const drops = createDrops({ upload: (prepared) => sendUpload(prepared) });
+
 const real = createRuntime({
-  call: (method, args, options) => rpcCall(method, args, options),
+  // A call that names a drop whose upload failed fails with the reason.
+  call: (method, args, options) => {
+    const failed = drops.failure(method, args);
+    return failed === null ? rpcCall(method, args, options) : Promise.reject(new CallError(method, failed));
+  },
   client: createClient(),
+  onFileDrop: drops.subscribe,
   // Looked up at the first listener, not when the module loads.
   events: {
     get bus() {
@@ -97,7 +99,10 @@ function lazyEvents(): Events {
   return (events ??= createEvents(browserEnv()));
 }
 
-if (typeof document !== "undefined") installDropGuard(document);
+if (typeof document !== "undefined") {
+  installDropGuard(document);
+  drops.install(document);
+}
 
 export function bind<A extends unknown[], R>(method: string, args: (...a: A) => unknown[]): Cancellable<A, R> {
   return real.bind<A, R>(method, args);

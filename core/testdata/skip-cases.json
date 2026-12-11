@@ -1,0 +1,47 @@
+{
+  "comment": "What the import leaves out for its NAME alone (core/artifacts skippedPart), as the browser's upload.ts applies it: a hidden name, except .well-known, anywhere in the path, and node_modules as a directory. Case does not count. Names of sensitive files (sensitive.json) are not here: the browser does not know them, the import drops them. part is what skippedPart returns: the path up to the first skipped name, ending in / when that is a directory; empty when nothing is skipped. dir says whether the path itself is a directory.",
+  "cases": [
+    { "path": "index.html", "dir": false, "part": "" },
+    { "path": "css/main.css", "dir": false, "part": "" },
+    { "path": "a/b/c/d.txt", "dir": false, "part": "" },
+    { "path": "a.b/c.d", "dir": false, "part": "" },
+    { "path": "docs", "dir": true, "part": "" },
+    { "path": "docs/img", "dir": true, "part": "" },
+    { "path": "my.node_modules", "dir": true, "part": "" },
+    { "path": "node_modules2/x.js", "dir": false, "part": "" },
+    { "path": "xnode_modules", "dir": true, "part": "" },
+    { "path": ".well-known", "dir": true, "part": "" },
+    { "path": ".well-known/ok.txt", "dir": false, "part": "" },
+    { "path": ".WELL-KNOWN/ok.txt", "dir": false, "part": "" },
+    { "path": "a/.well-known/security.txt", "dir": false, "part": "" },
+    { "path": "ünï/日本語.md", "dir": false, "part": "" },
+
+    { "path": ".env", "dir": false, "part": ".env" },
+    { "path": ".gitignore", "dir": false, "part": ".gitignore" },
+    { "path": ".DS_Store", "dir": false, "part": ".DS_Store" },
+    { "path": "a/.hidden", "dir": false, "part": "a/.hidden" },
+    { "path": ".git", "dir": true, "part": ".git/" },
+    { "path": ".git/config", "dir": false, "part": ".git/" },
+    { "path": ".git/objects/ab/cdef", "dir": false, "part": ".git/" },
+    { "path": "a/.cache", "dir": true, "part": "a/.cache/" },
+    { "path": "a/.cache/x/y.bin", "dir": false, "part": "a/.cache/" },
+    { "path": ".GIT/config", "dir": false, "part": ".GIT/" },
+    { "path": ".well-known/.hidden", "dir": false, "part": ".well-known/.hidden" },
+    { "path": ".well-known/.private/x", "dir": false, "part": ".well-known/.private/" },
+    { "path": "..hidden", "dir": false, "part": "..hidden" },
+    { "path": ".a/.b/c", "dir": false, "part": ".a/" },
+    { "path": "a/.b/.c/d", "dir": false, "part": "a/.b/" },
+
+    { "path": "node_modules", "dir": true, "part": "node_modules/" },
+    { "path": "node_modules/x/y.js", "dir": false, "part": "node_modules/" },
+    { "path": "a/node_modules", "dir": true, "part": "a/node_modules/" },
+    { "path": "a/node_modules/b/c.js", "dir": false, "part": "a/node_modules/" },
+    { "path": "Node_Modules/x.js", "dir": false, "part": "Node_Modules/" },
+    { "path": "NODE_MODULES", "dir": true, "part": "NODE_MODULES/" },
+    { "path": "a/node_modules/.bin/x", "dir": false, "part": "a/node_modules/" },
+    { "path": ".hidden/node_modules/x", "dir": false, "part": ".hidden/" },
+    { "path": "node_modules/.hidden", "dir": false, "part": "node_modules/" },
+
+    { "path": "node_modules", "dir": false, "part": "" }
+  ]
+}

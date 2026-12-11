@@ -5,10 +5,13 @@
 import { CallError, type CallOptions } from "./rpc.ts";
 import { checkRoute } from "./route.ts";
 import { openTab } from "./tabs.ts";
+import { browserPickerEnv, pickFiles, type PickMode } from "./upload.ts";
 
 export interface ClientDeps {
   openTab(path: string): void;
   writeText(text: string): Promise<void>;
+  /** The browser's file or folder dialog and the upload of its choice: the paths, [] if cancelled. */
+  pickFiles(mode: PickMode): Promise<string[]>;
 }
 
 export type ClientMethod = (args: unknown[], options?: CallOptions) => Promise<unknown>;
@@ -19,6 +22,7 @@ const ARTIFACT_ID = /^[a-z0-9-]+$/;
 const realDeps: ClientDeps = {
   openTab,
   writeText: (text) => navigator.clipboard.writeText(text),
+  pickFiles: (mode) => pickFiles(mode, browserPickerEnv()),
 };
 
 // A call that fails, or throws before it returns, rejects.
@@ -52,7 +56,12 @@ export function createClient(deps: ClientDeps = realDeps): ClientTable {
         deps.openTab(`/open/artifact/${id}${file}`);
       }),
 
-    // Until the upload (slice W6).
-    "Artifacts.PickFiles": () => Promise.reject(new CallError("Artifacts.PickFiles", "Not available yet")),
+    // The dialog is opened before this returns (a click after an await opens
+    // nothing); the upload follows the choice.
+    "Artifacts.PickFiles": ([mode]) =>
+      guarded("Artifacts.PickFiles", () => {
+        if (mode !== "file" && mode !== "folder") throw new Error("bad mode");
+        return deps.pickFiles(mode);
+      }),
   };
 }

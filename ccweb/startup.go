@@ -167,12 +167,23 @@ func serve(ctx context.Context, h host) (err error) {
 
 	// 6. Serve.
 	holder.Publish(deps)
+	grants := &appcore.PathGrants{}
+	uploadStore := server.NewUploads(uploads, grants, h.now)
 	dispatcher := rpc.New()
-	if err := dispatcher.Register(services.Served(holder, port, h.opener)...); err != nil {
+	if err := dispatcher.Register(services.Served(holder, port, h.opener, grants, uploadStore.Release)...); err != nil {
 		ln.Close()
 		return err
 	}
-	srv := server.New(server.Config{Port: port, Secrets: secrets, Dist: h.dist, RPC: dispatcher, Hub: hub})
+	srv := server.New(server.Config{
+		Port: port, Secrets: secrets, Dist: h.dist, RPC: dispatcher, Hub: hub,
+		ArtifactSource: holder.ArtifactSource,
+		Uploads:        uploadStore,
+		OpenArtifact:   services.NewArtifactTabs(holder, port).URL,
+	})
+	// Uploads nothing imported go after an hour.
+	sweepCtx, stopSweeping := context.WithCancel(ctx)
+	defer stopSweeping()
+	go uploadStore.SweepEvery(sweepCtx, uploadSweepEvery)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	// Never the token.
@@ -200,6 +211,9 @@ func serve(ctx context.Context, h host) (err error) {
 	}
 	return nil
 }
+
+// uploadSweepEvery is how often uploads that nothing imported are looked for.
+const uploadSweepEvery = 10 * time.Minute
 
 // defaultHTTPPort is the port browsers omit from an http host name.
 const defaultHTTPPort = 80

@@ -1,7 +1,9 @@
 // ccweb's override of ccviewer's src/lib/frames.ts (build.ts replaces the import
 // of it from ccviewer's sources). The R13 part is ccviewer's own; what may go
 // into a frame is not: an artifact's origin is http://h<16 hex>.localhost:<port>
-// with the app's own port (docs/ccweb/02-security.md WR9).
+// with the app's own port (docs/ccweb/02-security.md WR9). pagePattern below is
+// the only place of the frontend that spells the host; its Go twin is
+// ccweb/internal/artifacthost.
 
 export { refusedLink } from "../../../ccviewer/frontend/src/lib/frames.ts";
 export type { RefusedLink, Violation } from "../../../ccviewer/frontend/src/lib/frames.ts";

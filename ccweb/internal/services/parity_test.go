@@ -16,7 +16,7 @@ import (
 )
 
 // The generated client of ccviewer is the one client of both apps (D5): every
-// bound method is served here, runs in the browser, or waits for a slice.
+// bound method is served here or runs in the browser.
 
 const (
 	clientTS = "../../../ccviewer/frontend/src/mygo.ts"
@@ -24,9 +24,8 @@ const (
 )
 
 type split struct {
-	Client  []string          `json:"client"`
-	Events  map[string]string `json:"events"`
-	Pending []string          `json:"pending"`
+	Client []string          `json:"client"`
+	Events map[string]string `json:"events"`
 }
 
 // tsMethod is a bind call of mygo.ts.
@@ -111,7 +110,7 @@ func TestMapperArity(t *testing.T) {
 func registry(t *testing.T) *rpc.Dispatcher {
 	t.Helper()
 	d := rpc.New()
-	if err := d.Register(Served(&appcore.Holder{}, 1, nil)...); err != nil {
+	if err := d.Register(Served(&appcore.Holder{}, 1, nil, &appcore.PathGrants{}, nil)...); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -133,8 +132,7 @@ func TestParity(t *testing.T) {
 		served[m.Name] = m.Params
 	}
 	client := set(s.Client)
-	pending := set(s.Pending)
-	if len(s.Client) != len(client) || len(s.Pending) != len(pending) {
+	if len(s.Client) != len(client) {
 		t.Error("rpc-split.json lists a method twice")
 	}
 
@@ -142,27 +140,19 @@ func TestParity(t *testing.T) {
 		if client[name] {
 			t.Errorf("%s is served and also runs in the browser", name)
 		}
-		if pending[name] {
-			t.Errorf("%s is served and also pending", name)
-		}
 		if _, ok := all[name]; !ok {
 			t.Errorf("%s is served but the generated client has no such method", name)
 		}
 	}
-	for name := range client {
-		if pending[name] {
-			t.Errorf("%s is a client method and also pending", name)
-		}
-	}
-	// served + client + pending = everything the client binds.
+	// served + client = everything the client binds.
 	union := map[string]bool{}
-	for _, group := range []map[string]bool{client, pending, keys(served)} {
+	for _, group := range []map[string]bool{client, keys(served)} {
 		for name := range group {
 			union[name] = true
 		}
 	}
 	if !reflect.DeepEqual(union, keys(all)) {
-		t.Errorf("served, client and pending together differ from the 46 bound methods:\n only in client.ts: %v\n only in the plan: %v",
+		t.Errorf("served and client together differ from the 46 bound methods:\n only in client.ts: %v\n only in the plan: %v",
 			diff(keys(all), union), diff(union, keys(all)))
 	}
 
@@ -182,48 +172,6 @@ func TestParity(t *testing.T) {
 	sort.Strings(events)
 	if !slices.Equal(split, events) {
 		t.Errorf("events: rpc-split.json %v, mygo.ts %v", split, events)
-	}
-}
-
-// The methods that wait for a slice must exist where they will come from, with
-// the arity the client sends, so that registering them later changes nothing.
-func TestPendingCoreMethodsMatchTheirFacades(t *testing.T) {
-	s := readSplit(t)
-	methods, _ := readClient(t)
-	arity := map[string]int{}
-	for _, m := range methods {
-		arity[m.name] = m.arity
-	}
-	holder := &appcore.Holder{}
-	d := rpc.New()
-	if err := d.Register(appcore.NewSessions(holder), appcore.NewProjects(holder), appcore.NewTags(holder), appcore.NewInsights(holder)); err != nil {
-		t.Fatal(err)
-	}
-	facade := map[string]int{}
-	for _, m := range d.Methods() {
-		facade[m.Name] = m.Params
-	}
-	for _, name := range s.Pending {
-		if strings.HasPrefix(name, "Artifacts.") {
-			continue // ccweb's own, from W6
-		}
-		params, ok := facade[name]
-		if !ok {
-			t.Errorf("%s is pending but no core facade has it", name)
-		} else if params != arity[name] {
-			t.Errorf("%s: facade takes %d parameters, the mapper sends %d", name, params, arity[name])
-		}
-	}
-	// And every method of the facades is served or pending: none is forgotten.
-	pending := set(s.Pending)
-	served := map[string]bool{}
-	for _, m := range registry(t).Methods() {
-		served[m.Name] = true
-	}
-	for name := range facade {
-		if !pending[name] && !served[name] {
-			t.Errorf("%s is in a core facade, neither served nor pending", name)
-		}
 	}
 }
 

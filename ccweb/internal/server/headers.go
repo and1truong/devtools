@@ -3,17 +3,19 @@ package server
 import (
 	"fmt"
 	"net/http"
+
+	"ccweb/internal/artifacthost"
 )
 
 // cspFormat is the Content-Security-Policy of every app-host response (WR6).
-// Its one verb is the port.
+// Its one verb is the source that matches the artifact origins of the app.
 const cspFormat = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: http://*.localhost:%[1]d; " +
-	"frame-src http://*.localhost:%[1]d blob: data:; " +
+	"img-src 'self' data: %[1]s; " +
+	"frame-src %[1]s blob: data:; " +
 	"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // CSP returns the policy for the port.
-func CSP(port int) string { return fmt.Sprintf(cspFormat, port) }
+func CSP(port int) string { return fmt.Sprintf(cspFormat, artifacthost.FrameSource(port)) }
 
 // setAppHeaders sets what every app-host response carries (WR6). No
 // Access-Control-* header is ever set (WR5).

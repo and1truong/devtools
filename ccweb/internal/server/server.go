@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"devtools/core/artifactfs"
+
 	"ccweb/internal/rpc"
 )
 
@@ -22,6 +24,14 @@ type Config struct {
 	Dist fs.FS
 	RPC  *rpc.Dispatcher
 	Hub  *Hub
+	// ArtifactSource is what the artifact hosts serve from; it reports false
+	// until startup is done. Nil: the artifact hosts have nothing.
+	ArtifactSource func() (artifactfs.Source, bool)
+	// Uploads takes POST /upload. Nil: there is no upload.
+	Uploads *Uploads
+	// OpenArtifact finds where /open/artifact/{id}?file= goes (see
+	// openartifact.go). Nil: there is no such route.
+	OpenArtifact OpenArtifactFunc
 }
 
 // Server is the HTTP surface of the app (docs/ccweb/01-architecture.md
@@ -29,11 +39,16 @@ type Config struct {
 type Server struct {
 	cfg  Config
 	http *http.Server
+	// artifacts is core's handler of the artifact hosts.
+	artifacts http.Handler
 }
 
 // New returns a server that is not listening yet.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg}
+	if cfg.ArtifactSource != nil {
+		s.artifacts = artifactfs.Handler(cfg.ArtifactSource)
+	}
 	s.http = &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -90,16 +105,6 @@ func serviceWorkerScript(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Service-Worker")), "script")
 }
 
-// serveArtifactHost is the host of an artifact's own origin. Artifacts are
-// served from W6; until then nothing is there.
-func (s *Server) serveArtifactHost(w http.ResponseWriter, r *http.Request) {
-	if serviceWorkerScript(r) {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	http.NotFound(w, r)
-}
-
 // serveApp routes a request for 127.0.0.1:P.
 func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 	setAppHeaders(w.Header(), s.cfg.Port)
@@ -130,16 +135,9 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 			s.cfg.Hub.serve(w, r)
 		}
 	case p == "/upload":
-		// W6.
-		if s.check(w, r, route{method: http.MethodPost, api: true, site: siteSameOrigin, contentType: "multipart/form-data"}) {
-			rpc.WriteError(w, http.StatusNotFound, "not available yet")
-		}
+		s.handleUpload(w, r)
 	case p == "/open" || strings.HasPrefix(p, "/open/"):
-		// /open/artifact/{id}: W6.
-		if s.check(w, r, route{method: http.MethodGet, site: siteSameOrNone}) {
-			noStore(w.Header())
-			http.NotFound(w, r)
-		}
+		s.handleOpen(w, r)
 	default:
 		if s.check(w, r, route{method: http.MethodGet, site: siteAny}) {
 			s.handleStatic(w, r)

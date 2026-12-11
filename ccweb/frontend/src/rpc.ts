@@ -22,7 +22,7 @@ export interface CallOptions {
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
 
 // The text of an error reply: {"error": "..."}, else what the status says.
-async function failureText(res: Response): Promise<string> {
+export async function failureText(res: Response): Promise<string> {
   if (res.status === 401) return NOT_SIGNED_IN;
   try {
     const body: unknown = JSON.parse(await res.text());

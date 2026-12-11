@@ -201,7 +201,9 @@ func (c cookieTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.AddCookie(c.cookie)
 	if r.Method == http.MethodPost {
 		r.Header.Set("Origin", c.origin)
-		r.Header.Set("Content-Type", "application/json")
+		if r.Header.Get("Content-Type") == "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
 	}
 	return http.DefaultTransport.RoundTrip(r)
 }
@@ -257,9 +259,13 @@ func TestServeEndToEndInProcess(t *testing.T) {
 	if got.ItemsDir != filepath.Join(dirs.Artifacts, "items") || got.Platform == "" || got.Version == "" {
 		t.Errorf("AppInfo.Get = %s", body)
 	}
-	// The services of later slices are not there yet.
-	if code, _ := rpcCall(t, client, base, "Artifacts/List", "[]"); code != 404 {
-		t.Errorf("Artifacts.List: %d", code)
+	// What is not a service is not there.
+	if code, _ := rpcCall(t, client, base, "Nothing/List", "[]"); code != 404 {
+		t.Errorf("Nothing.List: %d", code)
+	}
+	// Artifacts is: its list is empty, and [] is not null.
+	if code, body := rpcCall(t, client, base, "Artifacts/List", "[]"); code != 200 || !strings.Contains(body, `"artifacts":[]`) {
+		t.Errorf("Artifacts.List: %d %s", code, body)
 	}
 	// OpenExternal checks the link before the opener sees it.
 	if code, _ := rpcCall(t, client, base, "AppInfo/OpenExternal", `["file:///etc/passwd"]`); code != 422 {

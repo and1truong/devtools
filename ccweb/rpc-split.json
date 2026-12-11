@@ -1,8 +1,4 @@
 {
   "client": ["AppInfo.CopyText", "AppInfo.OpenWindow", "Artifacts.OpenWindow", "Artifacts.PickFiles"],
-  "events": { "InsightProgress": "sse", "HistoryStep": "never" },
-  "pending": [
-    "Artifacts.Create", "Artifacts.Delete", "Artifacts.Get", "Artifacts.Inspect", "Artifacts.List",
-    "Artifacts.ListTrash", "Artifacts.Restore", "Artifacts.Source", "Artifacts.Trash", "Artifacts.Update"
-  ]
+  "events": { "InsightProgress": "sse", "HistoryStep": "never" }
 }

@@ -224,33 +224,6 @@ func TestUnauthenticatedEndpointsAnswerJSON(t *testing.T) {
 	}
 }
 
-func TestStubsUntilW6(t *testing.T) {
-	g := newRig(t)
-	w := g.do(req{method: http.MethodPost, target: "/upload", signIn: true, body: "x",
-		header: map[string]string{"Origin": "http://" + appHost, "Content-Type": "multipart/form-data; boundary=x"}})
-	if w.Code != 404 {
-		t.Errorf("/upload: %d", w.Code)
-	}
-	for _, target := range []string{"/open/artifact/abc", "/open/artifact/abc?file=a.html"} {
-		if w := g.do(req{target: target, signIn: true}); w.Code != 404 {
-			t.Errorf("%s: %d", target, w.Code)
-		}
-	}
-	// The artifact host answers nothing yet, whatever it is asked.
-	for _, target := range []string{"/a/abc/", "/_vendor/x/y.js", "/rpc/Probe/Count", "/events", "/auth?t=x", "/"} {
-		w := g.do(req{host: "h0123456789abcdef.localhost:8123", target: target, signIn: true})
-		if w.Code != 404 {
-			t.Errorf("artifact host %s: %d", target, w.Code)
-		}
-		if w.Header().Get("Set-Cookie") != "" {
-			t.Errorf("artifact host %s sets a cookie", target)
-		}
-	}
-	if g.probe.calls.Load() != 0 {
-		t.Error("a handler ran")
-	}
-}
-
 func TestServiceWorkerScriptRefused(t *testing.T) {
 	g := newRig(t)
 	for _, host := range []string{appHost, "h0123456789abcdef.localhost:8123"} {
@@ -262,3 +235,5 @@ func TestServiceWorkerScriptRefused(t *testing.T) {
 		}
 	}
 }
+
+func contains(s, sub string) bool { return strings.Contains(s, sub) }
