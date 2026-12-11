@@ -501,7 +501,7 @@ func TestUploadKeepsFourAndDropsTheOldest(t *testing.T) {
 			t.Fatalf("upload %d: %d %v", i, code, reply)
 		}
 		paths = append(paths, reply["path"])
-		u.advance(time.Second)
+		u.advance(uploadGrace)
 		if n := len(u.entries(t)); n > maxKeptUploads {
 			t.Fatalf("after %d uploads there are %d directories", i+1, n)
 		}
@@ -516,6 +516,156 @@ func TestUploadKeepsFourAndDropsTheOldest(t *testing.T) {
 		if (err == nil) != kept || (statErr == nil) != kept {
 			t.Errorf("upload %d: granted=%v exists=%v, want both %v", i, err == nil, statErr == nil, kept)
 		}
+	}
+}
+
+// stalled starts an upload whose body stops after the manifest and returns what
+// ends it: finish completes it (one file of one byte), abort cuts it off.
+func (u *uploadRig) stalled(t *testing.T) (finish func(), abort func()) {
+	t.Helper()
+	before := u.up.Count()
+	pr, pw := io.Pipe()
+	w := multipart.NewWriter(pw)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u.postRaw(t, w.FormDataContentType(), pr)
+	}()
+	// The manifest ends where the next part begins, so that part's header is sent
+	// too; its one byte is not, until finish.
+	filePart := make(chan io.Writer, 1)
+	go func() {
+		mp, _ := w.CreateFormField("manifest")
+		io.WriteString(mp, manifestJSON(t, m{"root": "r", "kind": "folder", "files": []m{fileEntry("a", 1)}}))
+		hdr := textproto.MIMEHeader{}
+		hdr.Set("Content-Disposition", `form-data; name="f"; filename="f"`)
+		fp, _ := w.CreatePart(hdr)
+		filePart <- fp
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for u.up.Count() == before {
+		if time.Now().After(deadline) {
+			t.Fatal("the upload never began")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return func() {
+			io.WriteString(<-filePart, "x")
+			w.Close()
+			pw.Close()
+			<-done
+		}, func() {
+			pw.CloseWithError(io.ErrUnexpectedEOF)
+			<-done
+		}
+}
+
+func (u *uploadRig) putOne(t *testing.T) (int, map[string]string) {
+	t.Helper()
+	return u.post(t, body{manifest: manifestJSON(t, m{"root": "r", "kind": "folder", "files": []m{}})})
+}
+
+// An upload still being written is never dropped to make room, and a whole one
+// the browser has only just received is not either: the new upload is refused
+// instead.
+func TestUploadNeverEvictsRunningOrRecentOnes(t *testing.T) {
+	u := newUploadRig(t)
+	finish, abort := u.stalled(t)
+	defer abort()
+	var paths []string
+	for i := range maxKeptUploads - 1 {
+		code, reply := u.putOne(t)
+		if code != 200 {
+			t.Fatalf("upload %d: %d %v", i, code, reply)
+		}
+		paths = append(paths, reply["path"])
+	}
+	// Full: one running, three received a moment ago.
+	code, reply := u.putOne(t)
+	if code != http.StatusTooManyRequests || !strings.Contains(reply["error"], "Too many uploads") {
+		t.Fatalf("a fifth at once: %d %v", code, reply)
+	}
+	for _, p := range paths {
+		if _, err := u.grants.Check([]string{p}); err != nil {
+			t.Errorf("a recent upload lost its grant: %v", err)
+		}
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("a recent upload was removed: %v", err)
+		}
+	}
+	if got := u.up.Count(); got != maxKeptUploads {
+		t.Errorf("Count = %d", got)
+	}
+	// Once they have waited, the oldest of them gives way, never the running one.
+	u.advance(uploadGrace)
+	code, reply = u.putOne(t)
+	if code != 200 {
+		t.Fatalf("after the grace: %d %v", code, reply)
+	}
+	if _, err := os.Stat(paths[0]); err == nil {
+		t.Error("the oldest whole upload was kept")
+	}
+	if _, err := u.grants.Check([]string{paths[0]}); err == nil {
+		t.Error("the oldest whole upload is still granted")
+	}
+	finish()
+	if got := u.up.Count(); got != maxKeptUploads {
+		t.Errorf("the running upload was dropped: Count = %d", got)
+	}
+}
+
+// Four running uploads leave no place: a fifth is refused and none is hurt.
+func TestUploadRefusedWhenAllPlacesAreRunning(t *testing.T) {
+	u := newUploadRig(t)
+	var aborts []func()
+	for range maxKeptUploads {
+		_, abort := u.stalled(t)
+		aborts = append(aborts, abort)
+	}
+	u.advance(uploadGrace)
+	if code, reply := u.putOne(t); code != http.StatusTooManyRequests {
+		t.Fatalf("%d %v", code, reply)
+	}
+	if got := len(u.entries(t)); got != maxKeptUploads {
+		t.Errorf("%d directories", got)
+	}
+	for _, abort := range aborts {
+		abort()
+	}
+	if got := len(u.entries(t)); got != 0 || u.up.Count() != 0 {
+		t.Errorf("after the aborts: %d directories, Count %d", got, u.up.Count())
+	}
+	if code, reply := u.putOne(t); code != 200 {
+		t.Errorf("after the aborts: %d %v", code, reply)
+	}
+}
+
+// Uploads, releases, sweeps and evictions at once (go test -race).
+func TestUploadConcurrentUseIsRaceFree(t *testing.T) {
+	u := newUploadRig(t)
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				code, reply := u.putOne(t)
+				if code == 200 {
+					if i%2 == 0 {
+						u.up.Release([]string{reply["path"]})
+					}
+				} else if code != http.StatusTooManyRequests {
+					t.Errorf("%d %v", code, reply)
+				}
+				u.advance(time.Minute)
+				u.up.Sweep()
+				u.up.Count()
+			}
+		}()
+	}
+	wg.Wait()
+	if got := u.up.Count(); got > maxKeptUploads || len(u.entries(t)) != got {
+		t.Errorf("Count %d, directories %d", got, len(u.entries(t)))
 	}
 }
 

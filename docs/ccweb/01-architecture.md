@@ -324,7 +324,7 @@ and is sent with size 0 (so the import still notes it). Same case table `core/te
 test.
 
 Clean-up: after `Artifacts.Create` succeeds, its upload dir is removed and its grant
-revoked. At most 4 upload dirs at a time (the oldest is removed and revoked first); a sweep at
+revoked. At most 4 upload dirs at a time (when full, the oldest whole one that has waited at least 5 minutes is removed and revoked first; a running upload is never dropped, and with no such one the new upload is refused with `429`); a sweep at
 each upload removes dirs older than 1 h; startup and shutdown empty `uploads/`.
 
 ## 9. Native replacements

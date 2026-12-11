@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +55,9 @@ const (
 	maxKeptUploads = 4
 	// uploadTTL is how long one is kept when nothing imports it.
 	uploadTTL = time.Hour
+	// uploadGrace is how long a whole upload is safe from being dropped to make
+	// room for a new one: time for the Inspect and the Create that follow it.
+	uploadGrace = 5 * time.Minute
 )
 
 // maxUploadBody is the whole request: 200 MiB of files and the manifest. A
@@ -220,12 +224,15 @@ type kept struct {
 	dir string
 	// granted is the path the browser was handed, "" until the upload is whole.
 	granted string
-	at      time.Time
+	// at is when it began; doneAt, when it was granted. Both are under Uploads.mu.
+	at     time.Time
+	doneAt time.Time
 }
 
 // Uploads is where uploaded files wait for the import, and the paths granted to
 // it. At most four directories exist at a time; one that nothing imports goes
-// after an hour.
+// after an hour, or earlier (after five minutes) when a new upload needs its
+// place.
 type Uploads struct {
 	dir    string
 	grants *appcore.PathGrants
@@ -241,29 +248,47 @@ func NewUploads(dir string, grants *appcore.PathGrants, now func() time.Time) *U
 	return &Uploads{dir: dir, grants: grants, now: now}
 }
 
-// begin makes the directory of a new upload, first making room for it.
-func (u *Uploads) begin() (*kept, error) {
-	var gone []*kept
-	u.mu.Lock()
-	gone = append(gone, u.expiredLocked()...)
-	for len(u.list)+1 > maxKeptUploads {
-		gone = append(gone, u.list[0])
-		u.list = u.list[1:]
-	}
-	u.mu.Unlock()
-	u.remove(gone)
+// errBusy is what an upload is told when all four places are taken by uploads
+// that are running or that the browser has only just received.
+var errBusy = &uploadError{http.StatusTooManyRequests, "Too many uploads at once; wait a moment and try again"}
 
+// begin makes the directory of a new upload, first making room for it. Room is
+// made by dropping an upload that is whole and that has been waiting for at
+// least uploadGrace, oldest first: never one that is still being written, and
+// never one the browser may be about to Inspect or Create (it would turn a
+// working import into "bad path"). When all four places are held by such
+// uploads the new one is refused. The place is reserved before the directory
+// is made, so that concurrent uploads cannot exceed the cap.
+func (u *Uploads) begin() (*kept, error) {
 	var name [8]byte
 	if _, err := rand.Read(name[:]); err != nil {
 		return nil, err
 	}
-	k := &kept{dir: filepath.Join(u.dir, hex.EncodeToString(name[:])), at: u.now()}
-	if err := os.Mkdir(k.dir, 0o700); err != nil {
-		return nil, err
-	}
+	now := u.now()
+	k := &kept{dir: filepath.Join(u.dir, hex.EncodeToString(name[:])), at: now}
+	var gone []*kept
 	u.mu.Lock()
+	gone = append(gone, u.expiredLocked()...)
+	for len(u.list) >= maxKeptUploads {
+		i := slices.IndexFunc(u.list, func(x *kept) bool { return x.granted != "" && now.Sub(x.doneAt) >= uploadGrace })
+		if i < 0 {
+			u.mu.Unlock()
+			u.remove(gone)
+			return nil, errBusy
+		}
+		gone = append(gone, u.list[i])
+		u.list = slices.Delete(u.list, i, i+1)
+	}
 	u.list = append(u.list, k)
 	u.mu.Unlock()
+	u.remove(gone)
+
+	if err := os.Mkdir(k.dir, 0o700); err != nil {
+		u.mu.Lock()
+		u.list = removeKept(u.list, k)
+		u.mu.Unlock()
+		return nil, err
+	}
 	return k, nil
 }
 
@@ -285,8 +310,12 @@ func (u *Uploads) expiredLocked() []*kept {
 // remove deletes the directories and takes their paths back.
 func (u *Uploads) remove(gone []*kept) {
 	for _, k := range gone {
-		if k.granted != "" {
-			u.grants.Revoke([]string{k.granted})
+		// finish sets granted under the lock.
+		u.mu.Lock()
+		granted := k.granted
+		u.mu.Unlock()
+		if granted != "" {
+			u.grants.Revoke([]string{granted})
 		}
 		if err := os.RemoveAll(k.dir); err != nil {
 			log.Printf("upload: removing a directory: %s", redact.String(err.Error()))
@@ -317,6 +346,7 @@ func (u *Uploads) finish(k *kept, granted string) {
 	u.grants.Add([]string{granted})
 	u.mu.Lock()
 	k.granted = granted
+	k.doneAt = u.now()
 	u.mu.Unlock()
 }
 
