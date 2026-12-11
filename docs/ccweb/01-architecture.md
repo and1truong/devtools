@@ -234,11 +234,11 @@ methods of the table below). `ccweb/rpc-split.json`:
 
 `TestParity` (Go, `internal/services`): reads `../ccviewer/frontend/src/mygo.ts`, extracts
 every `bind<…>("X.Y"` and `event<…>("Name")`; asserts registry ∩ client = ∅, registry ∪
-client = all 46, events equal the JSON keys, and for each server method the Go parameter
+client = all 47, events equal the JSON keys, and for each server method the Go parameter
 count (without `context.Context`) equals the arity of the TS mapper. `runtime.test.ts`
 asserts the shim's client-side table equals `"client"`.
 
-## 6. The 46 bound methods and 2 events
+## 6. The 47 bound methods and 2 events
 
 Server = `POST /rpc/{Service}/{Method}`. "core facade" = the `appcore` type ccviewer binds,
 registered unchanged.
@@ -267,6 +267,7 @@ registered unchanged.
 | 44 | `Artifacts.Source(id)` | server | core | none |
 | 45 | `Artifacts.Trash(id)` | server | core | none |
 | 46 | `Artifacts.Update(id, patch)` | server | core | none |
+| 47 | `Artifacts.Release(paths)` | server | `uploads.Release` (nothing on the desktop) | none; answers `null` for every path, known or not |
 | E1 | event `InsightProgress` | SSE | hub publishes what `insights.Options.Progress` reports | via the leader tab (§7) |
 | E2 | event `HistoryStep` | never | the browser's own Back/Forward (Cmd+[ / Cmd+]) | no menu items |
 
@@ -326,7 +327,11 @@ directory is listed in `dirs` and not walked; a skipped file (hidden or sensitiv
 and is sent with size 0 (so the import still notes it). Same case table `core/testdata/skip-cases.json` in a Go test and a TS
 test.
 
-Clean-up: after `Artifacts.Create` succeeds, its upload dir is removed and its grant
+Clean-up: when the create form replaces or clears its choice, or is left with no Create under
+way, it calls `Artifacts.Release(paths)` (a normal `/rpc` call: WR3, WR4, WR15) and the upload dir
+goes at once with its grant, so that replacing a choice never fills the four places. A path that
+is not a whole upload's (unknown, already released, still being written, not an upload) is
+ignored and the answer is the same. After `Artifacts.Create` succeeds, its upload dir is removed and its grant
 revoked. At most 4 upload dirs at a time (when full, the oldest whole one that has waited at least 5 minutes is removed and revoked first; a running upload is never dropped, and with no such one the new upload is refused with `429`); a sweep at
 each upload removes dirs older than 1 h; startup and shutdown empty `uploads/`.
 

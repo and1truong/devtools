@@ -11,7 +11,7 @@ import (
 	"devtools/core/artifacts"
 )
 
-// Artifacts is ccweb's Artifacts service: the ten methods that run on the
+// Artifacts is ccweb's Artifacts service: the eleven methods that run on the
 // server (docs/ccweb/01-architecture.md section 6, rows 35-46). PickFiles and
 // OpenWindow run in the browser. A path to import is one an upload handed out
 // (grants), never one the page names.
@@ -70,6 +70,18 @@ func (a *Artifacts) Create(ctx context.Context, req artifacts.ArtifactCreate) (a
 		a.release(req.Paths)
 	}
 	return created, err
+}
+
+// Release tells that the page no longer wants what it chose at the paths (it
+// chose something else, cleared the choice or left the form): the upload is
+// removed and its path granted no more, at once, instead of after the grace
+// time. It answers the same for every path: one that is not an upload's, or
+// was released already, is ignored, and nothing says which it was.
+func (a *Artifacts) Release(ctx context.Context, paths []string) error {
+	if a.release != nil {
+		a.release(paths)
+	}
+	return nil
 }
 
 // List returns the artifacts in use, their tags and how many are in Trash.

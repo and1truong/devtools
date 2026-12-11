@@ -119,6 +119,14 @@ func (a *Artifacts) Create(ctx context.Context, req artifacts.ArtifactCreate) (a
 	return d.Artifacts.Create(ctx, req)
 }
 
+// Release tells that the page no longer wants what it chose at the paths (it
+// chose something else, cleared the choice or left the form). The app holds
+// nothing of a choice but the grant of a path that is the user's own file or
+// folder: there is nothing to give back.
+func (a *Artifacts) Release(ctx context.Context, paths []string) error {
+	return nil
+}
+
 // List returns the artifacts in use, their tags and how many are in Trash.
 func (a *Artifacts) List(ctx context.Context) (artifacts.ArtifactList, error) {
 	d, err := a.deps.Get()

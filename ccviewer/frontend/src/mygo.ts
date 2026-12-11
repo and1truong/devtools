@@ -590,6 +590,13 @@ export const Artifacts = {
    * or nothing when the user cancels.
    */
   pickFiles: bind<[string], string[]>("Artifacts.PickFiles", (mode: string) => [mode]),
+  /**
+   * Release tells that the page no longer wants what it chose at the paths (it
+   * chose something else, cleared the choice or left the form). The app holds
+   * nothing of a choice but the grant of a path that is the user's own file or
+   * folder: there is nothing to give back.
+   */
+  release: bind<[string[]], void>("Artifacts.Release", (paths: string[]) => [paths]),
   /** Restore brings an artifact back from Trash and returns it. */
   restore: bind<[string], Artifact>("Artifacts.Restore", (id: string) => [id]),
   /** Source returns the text of a Markdown artifact, cut when very long. */

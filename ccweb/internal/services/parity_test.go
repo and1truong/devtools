@@ -120,8 +120,8 @@ func registry(t *testing.T) *rpc.Dispatcher {
 func TestParity(t *testing.T) {
 	methods, events := readClient(t)
 	s := readSplit(t)
-	if len(methods) != 46 {
-		t.Fatalf("mygo.ts has %d bound methods, the plan counts 46", len(methods))
+	if len(methods) != 47 {
+		t.Fatalf("mygo.ts has %d bound methods, the plan counts 47", len(methods))
 	}
 	all := map[string]int{}
 	for _, m := range methods {
@@ -153,7 +153,7 @@ func TestParity(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(union, keys(all)) {
-		t.Errorf("served and client together differ from the 46 bound methods:\n only in client.ts: %v\n only in the plan: %v",
+		t.Errorf("served and client together differ from the 47 bound methods:\n only in client.ts: %v\n only in the plan: %v",
 			diff(keys(all), union), diff(union, keys(all)))
 	}
 

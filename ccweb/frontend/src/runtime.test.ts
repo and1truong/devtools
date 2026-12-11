@@ -109,6 +109,18 @@ describe("bind", () => {
     expect(opened).toEqual(["/artifacts/spike", "/open/artifact/spike?file=index.html"]);
   });
 
+  test("Artifacts.Release is a server call: it sends the paths of the choice that is given up", async () => {
+    expect(split.client).not.toContain("Artifacts.Release");
+    const calls: { url: string; body: unknown }[] = [];
+    const { runtime, opened } = runtimeWith(async (url, init) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response("null");
+    });
+    await runtime.bind<[string[]], void>("Artifacts.Release", (paths) => [paths])(["/data/uploads/ab/site"]);
+    expect(calls).toEqual([{ url: "/rpc/Artifacts/Release", body: [["/data/uploads/ab/site"]] }]);
+    expect(opened).toEqual([]);
+  });
+
   test("a method named like an Object property goes to the server", async () => {
     const urls: string[] = [];
     const { runtime } = runtimeWith(async (url) => {

@@ -13,6 +13,7 @@ import {
   importWarnings,
   inspectFailure,
 } from "../../lib/createForm.ts";
+import { createHeldChoice } from "../../lib/heldChoice.ts";
 import { createLatest } from "../../lib/latest.ts";
 import { artifactPath, artifactsPath } from "../../lib/router.ts";
 import { formSlug } from "../../lib/slugForm.ts";
@@ -27,6 +28,9 @@ import { PreviewPane } from "./PreviewPane.tsx";
 
 /** How long after "Artifact created" the app's notes follow. */
 const NOTES_AFTER_MS = 2400;
+
+// Told that a choice is gone; called by the form's handlers, never while it mounts.
+const releaseUpload = (paths: string[]) => Artifacts.release(paths);
 
 interface Chosen {
   paths: string[];
@@ -48,6 +52,9 @@ export function CreatePage() {
   // The upload under way, which also tells a drop that it comes too late.
   const upload = useRef<AbortController | null>(null);
   const [latest] = useState(createLatest);
+  // The upload behind the choice, which the app is told of when it goes.
+  const [held] = useState(() => createHeldChoice(releaseUpload));
+  const mounted = useRef(true);
   const titleError = useId();
   const { data } = useArtifactData(Artifacts.list);
 
@@ -61,6 +68,7 @@ export function CreatePage() {
   const choose = (paths: string[]) => {
     if (upload.current) return;
     const isLatest = latest.take();
+    held.hold(paths);
     forget();
     setReading(true);
     Artifacts.inspect(paths).then(
@@ -79,6 +87,19 @@ export function CreatePage() {
   };
 
   const dragging = useFileDrop(choose);
+
+  // Leaving the form gives the choice up, unless a Create is under way (it
+  // releases the upload itself once the artifact exists). Looked at after the
+  // cleanup, as StrictMode unmounts and mounts a form at once.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      setTimeout(() => {
+        if (!mounted.current && !upload.current) held.drop();
+      }, 0);
+    };
+  }, [held]);
 
   // What was dropped on the empty list.
   useEffect(() => {
@@ -109,6 +130,7 @@ export function CreatePage() {
 
   const clear = () => {
     latest.take();
+    held.drop();
     forget();
   };
 
@@ -141,6 +163,8 @@ export function CreatePage() {
       upload.current = null;
       // The user cancelled: nothing to tell.
       if (abort.signal.aborted) return;
+      // The form is gone: nobody will try again.
+      if (!mounted.current) held.drop();
       // The form keeps what is chosen, to try again.
       setUploading(false);
       setFailure(createFailure(errorText(error)));
@@ -148,6 +172,7 @@ export function CreatePage() {
       return;
     }
     upload.current = null;
+    held.settle();
     artifactsChanged();
     const path = artifactPath(created.artifact.id);
     // The user has gone elsewhere, and stays there.

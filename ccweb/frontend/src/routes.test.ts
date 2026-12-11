@@ -45,7 +45,7 @@ const MUTATING = [
   "Projects.Delete", "Projects.Merge", "Projects.Rename", "Projects.SetSessionProject",
   "Tags.Rename", "Tags.SetSessionTags",
   "Insights.ApplySuggestion", "Insights.Cancel", "Insights.Create", "Insights.Delete", "Insights.DismissSuggestion",
-  "Artifacts.Create", "Artifacts.Delete", "Artifacts.Restore", "Artifacts.Trash", "Artifacts.Update",
+  "Artifacts.Create", "Artifacts.Delete", "Artifacts.Release", "Artifacts.Restore", "Artifacts.Trash", "Artifacts.Update",
 ];
 
 const camel = (name: string) => name.replace(/\.([A-Z])/, (_, c: string) => "." + c.toLowerCase());

@@ -783,6 +783,79 @@ func TestUploadReleaseIgnoresOtherPaths(t *testing.T) {
 	}
 }
 
+// A choice that is released goes at once (directory and grant), with no wait
+// for the grace time, so that replacing a choice again and again never fills
+// the four places; releasing it again, or an id that was never one, changes
+// nothing.
+func TestUploadReleaseFreesThePlaceAtOnce(t *testing.T) {
+	u := newUploadRig(t)
+	one := func() string {
+		code, reply := u.post(t, body{
+			manifest: manifestJSON(t, m{"root": "r", "kind": "folder", "files": []m{fileEntry("a", 1)}}),
+			files:    [][]byte{[]byte("x")},
+		})
+		if code != 200 {
+			t.Fatalf("upload: %d %v", code, reply)
+		}
+		return reply["path"]
+	}
+	// Ten replacements, no time passing at all: each releases the previous one.
+	var held string
+	for i := range 10 {
+		next := one()
+		if held != "" {
+			u.up.Release([]string{held})
+			if _, err := os.Stat(held); !os.IsNotExist(err) {
+				t.Fatalf("replacement %d: the released directory is still there: %v", i, err)
+			}
+			if _, err := u.grants.Check([]string{held}); err == nil {
+				t.Fatalf("replacement %d: the released path is still granted", i)
+			}
+		}
+		held = next
+	}
+	if got := u.up.Count(); got != 1 {
+		t.Errorf("Count = %d, want 1", got)
+	}
+	// Twice, and what was never an upload: nothing happens, to the one that is kept.
+	u.up.Release([]string{held})
+	u.up.Release([]string{held})
+	u.up.Release([]string{filepath.Join(u.dir, "0123456789abcdef", "r"), "not-a-path"})
+	if got := u.up.Count(); got != 0 {
+		t.Errorf("Count = %d after the release, want 0", got)
+	}
+	if got := u.entries(t); len(got) != 0 {
+		t.Errorf("left %v", got)
+	}
+	// Without the release the fifth upload within the grace time is refused.
+	for range maxKeptUploads {
+		one()
+	}
+	code, _ := u.putOne(t)
+	if code != http.StatusTooManyRequests {
+		t.Errorf("fifth held upload: %d, want 429", code)
+	}
+}
+
+// Release never touches an upload that is still being written, and never
+// grants anything: a path that is not granted yet is ignored.
+func TestUploadReleaseLeavesARunningUploadAlone(t *testing.T) {
+	u := newUploadRig(t)
+	finish, _ := u.stalled(t)
+	before := u.entries(t)
+	if len(before) != 1 {
+		t.Fatalf("entries %v", before)
+	}
+	u.up.Release([]string{filepath.Join(u.dir, before[0]), filepath.Join(u.dir, before[0], "r")})
+	if got := u.up.Count(); got != 1 {
+		t.Errorf("Count = %d, a running upload was dropped", got)
+	}
+	finish()
+	if got := u.up.Count(); got != 1 {
+		t.Errorf("Count = %d after it finished", got)
+	}
+}
+
 // The upload endpoint obeys WR3 and WR4 before it reads a byte.
 func TestUploadGuards(t *testing.T) {
 	u := newUploadRig(t)

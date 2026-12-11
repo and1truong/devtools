@@ -340,6 +340,36 @@ func TestInspectAndCreateRefuseWhatWasNotGranted(t *testing.T) {
 	}
 }
 
+// Artifacts.Release over the wire: the upload goes at once, and a repeat or a
+// path that was never an upload's is answered the same and changes nothing.
+func TestArtifactsReleaseFreesAnUploadAtOnce(t *testing.T) {
+	a := startApp(t, nil, nil)
+	uploads := filepath.Join(a.dirs.Data, "uploads")
+	first := a.uploadFile("a.md", []byte("# A\n"))
+	second := a.uploadFile("b.md", []byte("# B\n"))
+	if code, _ := a.call("Artifacts.Release", []string{first}); code != 200 {
+		t.Fatalf("Release: %d", code)
+	}
+	if got := a.fails("Artifacts.Inspect", []string{first}); got != "bad path" {
+		t.Errorf("Inspect of a released upload: %q", got)
+	}
+	if list, _ := os.ReadDir(uploads); len(list) != 1 {
+		t.Errorf("uploads holds %d directories, want the one not released", len(list))
+	}
+	outside := tree(t, filepath.Join(t.TempDir(), "mine"), map[string]string{"index.html": "<p>x</p>"})
+	for _, paths := range [][]string{{first}, {outside}, {"/etc/passwd"}, {"several:1"}, {}, {"", "x"}} {
+		if code, _ := a.call("Artifacts.Release", paths); code != 200 {
+			t.Errorf("Release(%v): %d, want 200 as for any path", paths, code)
+		}
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Error("a folder that is not an upload was removed")
+	}
+	if got := a.inspect(second); got["title"] == nil {
+		t.Errorf("the other upload was hurt: %v", got)
+	}
+}
+
 // The upload endpoint refuses what the manifest rules refuse, over the wire.
 func TestUploadOverTheWireRefusesTraversal(t *testing.T) {
 	a := startApp(t, nil, nil)
