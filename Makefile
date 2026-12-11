@@ -33,6 +33,8 @@ vet:
 	  echo "vet $$m"; \
 	  ( cd $$m && test -z "$$(gofmt -l .)" && go vet ./... ) || exit 1; \
 	done
+	@echo "vet ccweb (probe tag)"
+	@cd ccweb && go vet -tags probe ./...
 
 typecheck:
 	bunx --no-install tsc --noEmit -p tsconfig.json
@@ -139,8 +141,12 @@ ccweb-web:
 ccweb-build: vendor ccweb-web
 	cd ccweb && CGO_ENABLED=0 go build -trimpath -o build/ccweb .
 
+# The second and third commands are the probe build's cheap tests
+# (04-tests.md W8): the tag keeps them out of ./...
 test-ccweb: vendor
 	cd ccweb && go test ./...
+	cd ccweb && go test -tags probe ./internal/probe/ ./cmd/probereport/
+	cd ccweb && go test -tags probe -run Probe .
 
 test-ccweb-ts:
 	bun test ccweb/frontend

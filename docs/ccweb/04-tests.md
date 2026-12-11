@@ -33,14 +33,14 @@ Existing targets keep their meaning (ccviewer's `07-tests.md` §2), with the W1 
 
 | Target | From | Command |
 |---|---|---|
-| `make vet` | W1 | for `core ccviewer ccweb`: `cd $m && test -z "$(gofmt -l .)" && go vet ./...` |
+| `make vet` | W1 | for `core ccviewer ccweb`: `cd $m && test -z "$(gofmt -l .)" && go vet ./...`; then (final review) `cd ccweb && go vet -tags probe ./...` |
 | `make typecheck` | — | unchanged; `tsconfig.json` includes `ccweb/frontend` from W3 |
 | `make vendor` | — | unchanged command; output `core/tsxvendor/dist` from W1 |
 | `make test-core` | W1 | `vendor` then `cd core && go test ./...` |
 | `make test-go` | W1 | `vendor` then `cd core && go test ./...` and `cd ccviewer && go test ./...` |
 | `make ccweb-web` | W3 | `rm -rf ccweb/frontend/dist && bun ccweb/frontend/build.ts && cp ccweb/frontend/index.html ccweb/frontend/dist/ && bun ccviewer/frontend/scan.ts ccweb/frontend/dist` (W2: placeholder only) |
 | `make ccweb-build` | W2 | `vendor ccweb-web` (W3 on) then `cd ccweb && CGO_ENABLED=0 go build -trimpath -o build/ccweb .` |
-| `make test-ccweb` | W2 | `vendor` then `cd ccweb && go test ./...` |
+| `make test-ccweb` | W2 | `vendor` then `cd ccweb && go test ./...`; then (final review) the probe build's cheap tests: `go test -tags probe ./internal/probe/ ./cmd/probereport/` and `go test -tags probe -run Probe .` |
 | `make test-ccweb-ts` | W3 | `bun test ccweb/frontend` |
 | `make ccweb-sandbox` | W2 | **user only.** `ccweb-build`, `mktemp -d`, copy `core/testdata/sessions`, run `ccweb/build/ccweb` with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG` in it and `CCWEB_PORT=0`; it opens the browser; Ctrl+C ends; the dir stays |
 | `make ccweb-probe-build` | W8 | `vendor ccweb-web` then `cd ccweb && go build -tags probe -trimpath -o build/ccweb-probe .` |
