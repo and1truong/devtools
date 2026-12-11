@@ -59,8 +59,10 @@ task names before writing code.
   listed as client-side in `ccweb/rpc-split.json`; `TestParity` fails otherwise. A new bound
   method in ccviewer therefore needs its ccweb counterpart in the same change. A change under
   `ccviewer/frontend/` also runs `make ccweb-web` and `bun test ccweb/frontend`.
-- ccweb isolation files: `ccweb/internal/server/{host,auth,guard,headers,artifacts,upload,openartifact}.go`,
-  `ccweb/frontend/src/{frames,tabs,runtime}.ts`, `ccweb/frontend/index.html`,
+- ccweb isolation files: `ccweb/internal/server/{host,auth,guard,headers,artifacts,upload,openartifact,server}.go`,
+  `ccweb/internal/artifacthost/**`, `ccweb/frontend/src/{frames,tabs,runtime}.ts`,
+  `ccweb/frontend/index.html`, the iframe files shared with ccviewer
+  (`ccviewer/frontend/src/app/artifacts/ArtifactFrame.tsx`, `ccviewer/frontend/src/lib/frames.ts`),
   `core/artifactfs/**`, `ccweb/testdata/hostile/**`. A change needs the user's probe run;
   the commit body says "probes pending" until the user reports PASS.
 - The release build has no probe code (`TestReleaseBuildHasNoProbe`, `make ccweb`). The

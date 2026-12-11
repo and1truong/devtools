@@ -16,8 +16,10 @@
 - ccviewer's e2e (`make e2e-spike`) runs only where named: W1 (it moves isolation files), and
   any later change to `core/artifactfs/**` or to a ccviewer isolation file (ccviewer's
   `07-tests.md` isolation rule, whose list W1 updates to `core/artifactfs/**`).
-- Isolation rule for ccweb: a change to `ccweb/internal/server/{host,auth,guard,headers,artifacts,upload,openartifact}.go`,
-  `ccweb/frontend/src/{frames,tabs,runtime}.ts`, `ccweb/frontend/index.html`,
+- Isolation rule for ccweb: a change to `ccweb/internal/server/{host,auth,guard,headers,artifacts,upload,openartifact,server}.go`,
+  `ccweb/internal/artifacthost/**`, `ccweb/frontend/src/{frames,tabs,runtime}.ts`,
+  `ccweb/frontend/index.html`, the iframe files shared with ccviewer
+  (`ccviewer/frontend/src/app/artifacts/ArtifactFrame.tsx`, `ccviewer/frontend/src/lib/frames.ts`),
   `core/artifactfs/**` or `ccweb/testdata/hostile/**` after W8 needs the user's probe run
   (`make ccweb-probe` + `make ccweb-probe-report`) before the next review; the commit body
   says "probes pending" until the user reports PASS.
