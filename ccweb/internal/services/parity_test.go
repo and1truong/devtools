@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -200,4 +201,181 @@ func diff(a, b map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Shapes: the JSON names, the optionality and the type of every field of what
+// ccweb answers with (Info) and of what Artifacts takes and returns, against
+// the interfaces of the generated client. TestParity above sees only method
+// names and argument counts; a renamed or retyped field would pass it and the
+// page would read undefined.
+
+// tsField is one line of an exported interface of mygo.ts.
+type tsField struct {
+	typ      string
+	optional bool
+}
+
+var (
+	tsInterface = regexp.MustCompile(`(?m)^export interface ([A-Za-z0-9_]+) \{\n((?:.*\n)*?)\}$`)
+	tsFieldLine = regexp.MustCompile(`^  ([A-Za-z0-9_]+)(\?)?: (.+);$`)
+)
+
+// readInterfaces parses the interfaces of the generated file: one field per
+// line, comments skipped. It is a reader of this one generated format, not of
+// TypeScript.
+func readInterfaces(t *testing.T) map[string]map[string]tsField {
+	t.Helper()
+	data, err := os.ReadFile(clientTS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]tsField{}
+	for _, m := range tsInterface.FindAllStringSubmatch(string(data), -1) {
+		fields := map[string]tsField{}
+		for _, line := range strings.Split(m[2], "\n") {
+			if f := tsFieldLine.FindStringSubmatch(line); f != nil {
+				fields[f[1]] = tsField{typ: f[3], optional: f[2] == "?"}
+			}
+		}
+		out[m[1]] = fields
+	}
+	return out
+}
+
+// goField is a field as the JSON of Go has it.
+type goField struct {
+	typ      reflect.Type
+	optional bool
+}
+
+// goFields lists the JSON fields of a struct: tag name, omitempty/omitzero as
+// optional, embedded structs without a name flattened, "-" and unexported
+// skipped. The server never sends a field omitted here, and always sends one
+// that is not omitempty.
+func goFields(t reflect.Type) map[string]goField {
+	out := map[string]goField{}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		tag, hasTag := f.Tag.Lookup("json")
+		name, opts, _ := strings.Cut(tag, ",")
+		if tag == "-" || (!f.IsExported() && !f.Anonymous) {
+			continue
+		}
+		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
+			for k, v := range goFields(f.Type) {
+				out[k] = v
+			}
+			continue
+		}
+		if !hasTag || name == "" {
+			name = f.Name
+		}
+		out[name] = goField{typ: f.Type, optional: strings.Contains(","+opts+",", ",omitempty,") || strings.Contains(","+opts+",", ",omitzero,")}
+	}
+	return out
+}
+
+// tsTypeOf is the TypeScript spelling of a Go type in the generated file.
+func tsTypeOf(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Pointer:
+		return tsTypeOf(t.Elem())
+	case reflect.String:
+		return "string"
+	case reflect.Bool:
+		return "boolean"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return "number"
+	case reflect.Slice, reflect.Array:
+		return tsTypeOf(t.Elem()) + "[]"
+	case reflect.Map:
+		return "Record<" + tsTypeOf(t.Key()) + ", " + tsTypeOf(t.Elem()) + ">"
+	case reflect.Struct:
+		return t.Name()
+	}
+	return "unknown"
+}
+
+// structsIn adds the struct types a type is made of (through pointers, slices
+// and maps) to the set.
+func structsIn(t reflect.Type, seen map[string]reflect.Type) {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		structsIn(t.Elem(), seen)
+	case reflect.Map:
+		structsIn(t.Elem(), seen)
+	case reflect.Struct:
+		if _, ok := seen[t.Name()]; ok {
+			return
+		}
+		seen[t.Name()] = t
+		for _, f := range goFields(t) {
+			structsIn(f.typ, seen)
+		}
+	}
+}
+
+// wireTypes returns the structs of Info and of every parameter and result of
+// the methods of Artifacts, by name.
+func wireTypes() map[string]reflect.Type {
+	seen := map[string]reflect.Type{}
+	structsIn(reflect.TypeOf(Info{}), seen)
+	ctx := reflect.TypeOf((*context.Context)(nil)).Elem()
+	errType := reflect.TypeOf((*error)(nil)).Elem()
+	svc := reflect.TypeOf(&Artifacts{})
+	for i := 0; i < svc.NumMethod(); i++ {
+		m := svc.Method(i).Type
+		for j := 1; j < m.NumIn(); j++ { // 0 is the receiver
+			if m.In(j) != ctx {
+				structsIn(m.In(j), seen)
+			}
+		}
+		for j := 0; j < m.NumOut(); j++ {
+			if m.Out(j) != errType {
+				structsIn(m.Out(j), seen)
+			}
+		}
+	}
+	return seen
+}
+
+func TestWireShapesMatchTheClient(t *testing.T) {
+	ts := readInterfaces(t)
+	if len(ts) < 30 {
+		t.Fatalf("read %d interfaces of mygo.ts, expected dozens: the reader no longer matches the generated format", len(ts))
+	}
+	types := wireTypes()
+	// The roots must have been found, or the loop below would check nothing.
+	for _, name := range []string{"Info", "Artifact", "ArtifactCreate", "ArtifactCreated", "ArtifactInspection",
+		"ArtifactList", "ArtifactPatch", "ArtifactSource", "ArtifactView", "ArtifactTag", "MDPreview", "ArtifactSourceFile"} {
+		if _, ok := types[name]; !ok {
+			t.Errorf("%s was not reached from Info and the Artifacts methods", name)
+		}
+	}
+	for name, typ := range types {
+		want, ok := ts[name]
+		if !ok {
+			t.Errorf("%s: Go sends it, mygo.ts has no such interface", name)
+			continue
+		}
+		got := goFields(typ)
+		for field, g := range got {
+			w, ok := want[field]
+			switch {
+			case !ok:
+				t.Errorf("%s.%s: sent by Go, not in the interface", name, field)
+			case w.optional != g.optional:
+				t.Errorf("%s.%s: Go optional=%v (omitempty), interface optional=%v", name, field, g.optional, w.optional)
+			case w.typ != tsTypeOf(g.typ):
+				t.Errorf("%s.%s: Go type is %s, interface says %s", name, field, tsTypeOf(g.typ), w.typ)
+			}
+		}
+		for field := range want {
+			if _, ok := got[field]; !ok {
+				t.Errorf("%s.%s: in the interface, never sent by Go", name, field)
+			}
+		}
+	}
 }
