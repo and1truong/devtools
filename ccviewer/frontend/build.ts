@@ -24,7 +24,9 @@ export function withoutDeadEval(source: string): string {
   return parts.join('""');
 }
 
-export async function buildWeb(entry: string, outdir: string): Promise<void> {
+// plugins: more plugins for a build of the same pages by another app
+// (ccweb/frontend/build.ts); ccviewer's own build gives none.
+export async function buildWeb(entry: string, outdir: string, plugins: BunPlugin[] = []): Promise<void> {
   let emptied = 0;
   const plugin: BunPlugin = {
     name: "sucrase-dead-eval",
@@ -44,7 +46,7 @@ export async function buildWeb(entry: string, outdir: string): Promise<void> {
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
     jsx: { runtime: "automatic", development: false },
-    plugins: [plugin],
+    plugins: [plugin, ...plugins],
   });
   if (emptied !== 1) {
     throw new Error(`sucrase's RootTransformer.js was bundled ${emptied} times, not once: see ccviewer/frontend/build.ts`);

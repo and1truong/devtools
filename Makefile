@@ -3,7 +3,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb ccweb-sandbox
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb test-ccweb-ts ccweb-sandbox
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -126,18 +126,24 @@ test-all: vet typecheck test-go test-ts e2e
 
 # ccweb (docs/ccweb/04-tests.md section 2).
 
-# W2 has only the placeholder bundle; W3 builds the real one (rm -rf dist,
-# bun ccweb/frontend/build.ts, copy index.html, scan). With the placeholder the
-# binary builds and refuses to start.
+# The bundle of ccviewer's frontend for ccweb: built, then scanned for code made
+# out of strings (R7). dist/README.md is the placeholder that keeps go:embed
+# compiling on a fresh checkout: everything else in dist is replaced.
 ccweb-web:
 	@test -f ccweb/frontend/dist/README.md || { echo "error: ccweb/frontend/dist/README.md is missing" >&2; exit 1; }
-	@echo "ccweb-web: placeholder bundle only (the frontend adapter comes in slice W3)"
+	find ccweb/frontend/dist -mindepth 1 ! -name README.md -delete
+	bun ccweb/frontend/build.ts
+	cp ccweb/frontend/index.html ccweb/frontend/dist/index.html
+	bun ccviewer/frontend/scan.ts ccweb/frontend/dist
 
 ccweb-build: vendor ccweb-web
 	cd ccweb && CGO_ENABLED=0 go build -trimpath -o build/ccweb .
 
 test-ccweb: vendor
 	cd ccweb && go test ./...
+
+test-ccweb-ts:
+	bun test ccweb/frontend
 
 # USER ONLY: it opens the browser. Agents never run it. The server runs on the
 # synthetic sessions with every data location in a fresh temporary directory,
