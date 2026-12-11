@@ -52,8 +52,15 @@ func New(cfg Config) *Server {
 	s.http = &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 10 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          log.Default(),
+		// A kept-alive connection that sends nothing is closed after a minute (it
+		// only counts between requests: an event stream or a running upload is
+		// not idle). There is no ReadTimeout: it bounds the whole request, body
+		// included, so it would cut off a 200 MiB upload from a slow browser, and
+		// one value fits neither /rpc nor /upload. A stalled upload only holds
+		// one of the four upload places, until uploadTTL removes its directory.
+		IdleTimeout:    time.Minute,
+		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       log.Default(),
 	}
 	if cfg.Hub != nil {
 		// Streams never end by themselves, and Shutdown waits for them.

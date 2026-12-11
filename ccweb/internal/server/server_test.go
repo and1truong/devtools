@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"ccweb/internal/rpc"
 )
@@ -111,6 +112,18 @@ func (g *rig) rpcCall(mod func(*req)) *httptest.ResponseRecorder {
 func bodyOf(w *httptest.ResponseRecorder) string {
 	b, _ := io.ReadAll(w.Result().Body)
 	return string(b)
+}
+
+// WR15: idle connections go; no ReadTimeout, which would cut off a long upload
+// or an event stream.
+func TestHTTPServerTimeouts(t *testing.T) {
+	h := newRig(t).s.http
+	if h.ReadHeaderTimeout != 10*time.Second || h.IdleTimeout != time.Minute {
+		t.Errorf("ReadHeaderTimeout %v, IdleTimeout %v", h.ReadHeaderTimeout, h.IdleTimeout)
+	}
+	if h.ReadTimeout != 0 || h.WriteTimeout != 0 {
+		t.Errorf("ReadTimeout %v, WriteTimeout %v: both would cut off uploads or streams", h.ReadTimeout, h.WriteTimeout)
+	}
 }
 
 func TestRPCRoundTrip(t *testing.T) {
