@@ -32,6 +32,11 @@ type Config struct {
 	// OpenArtifact finds where /open/artifact/{id}?file= goes (see
 	// openartifact.go). Nil: there is no such route.
 	OpenArtifact OpenArtifactFunc
+	// Wrap, when set, puts a handler around the whole server: it sees every
+	// request before the host is classified. Only the probe build sets it (the
+	// recorder of W8); the release build never does, and the nolisten-style test
+	// keeps the recorder's package out of it.
+	Wrap func(http.Handler) http.Handler
 }
 
 // Server is the HTTP surface of the app (docs/ccweb/01-architecture.md
@@ -49,8 +54,12 @@ func New(cfg Config) *Server {
 	if cfg.ArtifactSource != nil {
 		s.artifacts = artifactfs.Handler(cfg.ArtifactSource)
 	}
+	var handler http.Handler = s
+	if cfg.Wrap != nil {
+		handler = cfg.Wrap(s)
+	}
 	s.http = &http.Server{
-		Handler:           s,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		// A kept-alive connection that sends nothing is closed after a minute (it
 		// only counts between requests: an event stream or a running upload is

@@ -72,13 +72,13 @@ Each rule has tests (§4). Names: app host `A = 127.0.0.1:P`, app origin
 | WR4 | `guard_test.go`: POST with no Origin, wrong Origin (`http://h….localhost:P`, `http://localhost:P`, `null`), `Sec-Fetch-Site: cross-site`/`same-site`, wrong content types (`text/plain`, `application/json; x` accepted only as `application/json` media type) |
 | WR5, WR6 | `headers_test.go`: every app endpoint and status has the exact header set and no `Access-Control-*`; CSP string exact with the port; `OPTIONS` 405 |
 | WR7, WR17 | `artifacthost_test.go`: methods, wrong host for id (404), vendor on any artifact host, `..`/`%2e%2e`/`%2f` forms, headers incl. `frame-ancestors`, `Service-Worker: script` 403, no `Set-Cookie`, the core handler's own tests still pass in `core/artifactfs` |
-| WR8 | `barriers_test.go`: (a)-(c) each with the other barriers disabled in the test server, (d) no CORS headers |
+| WR8 | `barriers_test.go`: (a)-(c) each with a request that only that barrier stops (the server has no switch to turn a barrier off), (d) no CORS headers |
 | WR9, WR10 | `ccweb/frontend/src/frames.test.ts`, `security.test.ts` (scan of `ccweb/frontend/src`, `tabs.ts` exception exact), `make ccweb-web` (scan of the bundle) |
 | WR11 | `upload_test.go`: every manifest rule, size mismatch, truncated body, over-limit body, duplicate/prefix conflicts, `..` and absolute paths, NUL, grant only after success, cleanup on failure, 4-dir cap, TTL, startup empties; `upload.test.ts` (manifest, skip rule vs `skip-cases.json`) |
-| WR12 | `macos/*_test.go` with fake commands: argv exact, no shell, refused URLs never reach the command |
+| WR12 | `macos/*_test.go` with fake commands: argv exact, no shell, refused URLs never reach the command; `services/appinfo_test.go`: `OpenExternal` hands the opener only links that passed `ExternalURL` |
 | WR13 | `rpc/redact_test.go`: an error with a token-like string comes back masked; panic recovered and masked |
 | WR14, WR15 | `events_test.go` (auth, replay, reset, 17th stream 503), `rpc/limits_test.go` (body size, Create semaphore) |
-| WR16 | `ccweb/frontend/src/routes.test.ts` |
+| WR16 | `ccweb/frontend/src/routes.test.ts`. The project has no DOM and no dependency may be added, so no screen is mounted: the test reads the client with a fake runtime (importing it calls nothing; every bound method is classified as reading or mutating), parses every route of `routes.json` without the runtime, and scans the shared source textually for a mutating call at the top level of a module, in a mount hook (`useEffect` and the like) or in a helper such as a hook calls. Two handlers installed by hooks are listed by name. A call reached through a prop or a chain of helpers is beyond a textual scan; the screens that mount are read by the reviewer. |
 | WR18 | `startup_test.go` `TestServeSmoke`: builds the binary into `t.TempDir()`, runs it with temp `HOME` and data env, `CCWEB_PORT=0`, `CCWEB_NO_OPEN=1`, fake `PATH`; reads `ccweb.url`, authenticates, calls `AppInfo.Get` and `Sessions.List`, sends `SIGTERM`; asserts exit 0, `ccweb.url` removed, stdout/stderr contain no token, nothing created outside the temp dirs |
 
 ### 4.2 Browser probes (the user runs them; `make ccweb-probe`)
@@ -86,10 +86,25 @@ Each rule has tests (§4). Names: app host `A = 127.0.0.1:P`, app origin
 The probe build (`-tags probe`) seeds two hostile artifacts (`ccweb/testdata/hostile/html`,
 `…/tsx`, plus a Markdown artifact B whose id they know) into a sandbox, records each probe
 result requested as `/a/<id>/__probe/<name>/<result>` to `<data>/probes.log` and every refused
-app-host request with its reason to `<data>/denials.log`, and opens the viewer of each hostile
-artifact. The user opens the printed sandbox in Safari, Chrome and Firefox (one at a time),
-waits for "done", then runs `make ccweb-probe-report SANDBOX=<dir>`, which compares the logs
-with the expectations and prints PASS/FAIL per probe and browser.
+app-host request with its reason to `<data>/denials.log`. It prints the app routes of the
+hostile artifacts (no token). The user signs each browser in (`ccweb open`, or `open -a
+<browser> "$(cat <sandbox>/data/ccweb.url)"`), opens the two viewers (one browser at a time),
+clicks the page's button once (PW12 needs a gesture, PW16 shows a dialog), waits for "done",
+uses "Open in new window" of each (PW15), then runs `make ccweb-probe-report SANDBOX=<dir>`,
+which compares the logs with the expectations and prints PASS/FAIL per probe and browser
+(INFO for what only a person can judge: PW16's dialog, and the by-eye parts of PW6 and PW11).
+
+How the recorder works (`ccweb/internal/probe`, only in the probe build; the release build
+does not link it, `TestReleaseBuildHasNoProbe`): `server.Config.Wrap` puts it around the whole
+handler. On an artifact host it answers `GET /a/<id>/__probe/config` (the app origin and the
+address of artifact B, which a page cannot know) and `GET /a/<id>/__probe/<name>/<result>`
+(204). On every request it logs status, `Origin`, `Sec-Fetch-Site`/`-Dest`, whether the app's
+cookie was present (never its value), the path (never the query) and the `pw` query
+parameter that a probe adds to the requests it wants to find again (`?pw=PW7`). A request
+answered as a call (an RPC that ran, `/events`, `/upload`, `/open/…`) goes to `probes.log`;
+one that was refused goes to `denials.log`. Each probe is judged from what the page saw and
+from what the server saw (`expect.go`): for example PW1 needs the page's rejection **and** no
+call recorded from another origin.
 
 | Probe | Expected |
 |---|---|

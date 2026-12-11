@@ -3,7 +3,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb test-ccweb-ts ccweb-sandbox
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb test-ccweb-ts ccweb-sandbox ccweb-probe-build ccweb-probe ccweb-probe-report
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -158,3 +158,32 @@ ccweb-sandbox: ccweb-build
 	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
 	CCWEB_PORT=0 ccweb/build/ccweb; \
 	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
+
+# The probe build: the only one with the recorder of the browser probes and the
+# seeding of the hostile artifacts (build tag probe; docs/ccweb/02-security.md
+# section 4.2). It is never the release binary.
+ccweb-probe-build: vendor ccweb-web
+	cd ccweb && CGO_ENABLED=0 go build -tags probe -trimpath -o build/ccweb-probe .
+
+# USER ONLY: it opens the browser. Agents never run it. As ccweb-sandbox, with
+# the probe binary and the hostile artifacts of ccweb/testdata/hostile seeded
+# into the sandbox. Open the artifacts it names in each browser, one at a time
+# (Safari if supported, Chrome, Firefox), wait for the "done" lines, then run
+# make ccweb-probe-report SANDBOX=<the sandbox directory printed first>.
+ccweb-probe: ccweb-probe-build
+	@sandbox="$$(mktemp -d)" || exit 1; \
+	mkdir "$$sandbox/data" "$$sandbox/sessions" "$$sandbox/trash" "$$sandbox/artifacts" || exit 1; \
+	cp -R core/testdata/sessions/. "$$sandbox/sessions" || exit 1; \
+	echo "sandbox: $$sandbox"; \
+	echo "another browser: open -a Firefox \"\$$(cat $$sandbox/data/ccweb.url)\""; \
+	CCV_DATA_DIR="$$sandbox/data" CC_SESSIONS_DIR="$$sandbox/sessions" \
+	CC_TRASH_DIR="$$sandbox/trash" CC_ARTIFACTS_DIR="$$sandbox/artifacts" \
+	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
+	CCWEB_PORT=0 CCWEB_PROBE_SEED="$(CURDIR)/ccweb/testdata/hostile" ccweb/build/ccweb-probe; \
+	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
+
+# Prints PASS or FAIL per probe and browser from the logs of a probe run.
+# SANDBOX is an absolute path.
+ccweb-probe-report:
+	@test -n "$(SANDBOX)" || { echo "usage: make ccweb-probe-report SANDBOX=<directory printed by make ccweb-probe>" >&2; exit 2; }
+	cd ccweb && go run -tags probe ./cmd/probereport "$(SANDBOX)"

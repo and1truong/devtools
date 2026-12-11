@@ -1,0 +1,2 @@
+/* PW8: the stylesheet of artifact B, which must not apply in a hostile artifact. */
+:root { --ccweb-other: applied; }

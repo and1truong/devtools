@@ -172,6 +172,13 @@ func serve(ctx context.Context, h host) (err error) {
 
 	// 6. Serve.
 	holder.Publish(deps)
+	// The release build has no probe (probe_off.go): wrap is nil.
+	wrap, closeProbe, err := setupProbe(ctx, h, deps, dataDir, port)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	defer closeProbe()
 	grants := &appcore.PathGrants{}
 	uploadStore := server.NewUploads(uploads, grants, h.now)
 	dispatcher := rpc.New()
@@ -184,6 +191,7 @@ func serve(ctx context.Context, h host) (err error) {
 		ArtifactSource: holder.ArtifactSource,
 		Uploads:        uploadStore,
 		OpenArtifact:   services.NewArtifactTabs(holder, port).URL,
+		Wrap:           wrap,
 	})
 	// Uploads nothing imported go after an hour.
 	sweepCtx, stopSweeping := context.WithCancel(ctx)

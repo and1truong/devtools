@@ -32,7 +32,10 @@ Defaults follow `00-overview.md` §2 (D1-D9). Security rules (WR…) are in `02-
   internal/artifacthost/   the one place that spells an artifact's host and origin (W6; swap point if W0 changes the scheme)
   internal/services/       ccweb's AppInfo and Artifacts (server halves), web origins
   internal/macos/          Opener (/usr/bin/open) and Trash mover (/usr/bin/trash)
-  internal/probe/          build tag `probe` only (W8): hostile-artifact probe recorder
+  internal/probe/          build tag `probe` only (W8): recorder (`server.Config.Wrap`), seeding of
+                           the hostile artifacts, expectations; wired by probe_on.go (probe_off.go
+                           is the release build's no-op)
+  cmd/probereport/         build tag `probe` only: PASS/FAIL per probe and browser from the logs
   frontend/
     index.html             no inline script, no CSP meta (CSP is a header, WR6)
     build.ts               bundles ../../ccviewer/frontend/src/main.tsx with the overrides
