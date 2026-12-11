@@ -44,8 +44,14 @@ const (
 	maxUploadBytes = 200 << 20
 	maxUploadFiles = 2000
 	maxUploadDirs  = 2000
-	// maxManifest is far more than a manifest at the limits is.
-	maxManifest = 8 << 20
+	// maxManifest is the manifest at its worst: every file and every directory
+	// with a path of maxPathBytes, plus 64 bytes of JSON around each (quotes,
+	// comma, "path", "size" and the size). About 16.3 MiB. A browser writes
+	// ASCII and UTF-8 as they are; a manifest that escapes them is refused.
+	maxManifest = (maxUploadFiles + maxUploadDirs) * (maxPathBytes + 64)
+	// maxPartOverhead is what a part costs besides its content: boundary and
+	// headers (about 200 bytes), with room to spare.
+	maxPartOverhead = 1 << 10
 
 	maxSegmentBytes = 255
 	maxSegments     = 64
@@ -60,9 +66,11 @@ const (
 	uploadGrace = 5 * time.Minute
 )
 
-// maxUploadBody is the whole request: 200 MiB of files and the manifest. A
-// variable only so that a test can lower it.
-var maxUploadBody int64 = 201 << 20
+// maxUploadBody is the whole request at its worst: the files at their limit,
+// the manifest at its limit and the framing of every part, so that no upload
+// that is valid by the manifest's rules is cut off by the body's. A variable
+// only so that a test can lower it.
+var maxUploadBody int64 = maxUploadBytes + maxManifest + (maxUploadFiles+1)*maxPartOverhead
 
 // manifest is the first part of an upload.
 type manifest struct {
@@ -89,11 +97,11 @@ func refused(format string, args ...any) error {
 	return &uploadError{http.StatusBadRequest, redact.String(fmt.Sprintf(format, args...))}
 }
 
-// shown is a name as an error shows it: no control characters, 120 characters
-// at most.
+// shown is a name as an error shows it: no control or format characters, 120
+// characters at most.
 func shown(p string) string {
 	p = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
@@ -104,13 +112,17 @@ func shown(p string) string {
 	return p
 }
 
-// validSegment reports whether s may be one name of an uploaded path.
+// validSegment reports whether s may be one name of an uploaded path: no
+// control character, and no format character (Unicode category Cf: the
+// bidirectional overrides and isolates, zero-width space, joiner and non-joiner,
+// the byte order mark, the soft hyphen), which make a name read as another one
+// or not be seen at all.
 func validSegment(s string) bool {
 	if s == "" || s == "." || s == ".." || len(s) > maxSegmentBytes || !utf8.ValidString(s) {
 		return false
 	}
 	for _, r := range s {
-		if r == '/' || r == '\\' || unicode.IsControl(r) {
+		if r == '/' || r == '\\' || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}

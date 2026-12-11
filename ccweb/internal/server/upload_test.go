@@ -284,6 +284,14 @@ func TestUploadManifestRules(t *testing.T) {
 		{"path NUL", folder([]m{fileEntry("a\x00", 0)}, nil), "", 400, "unsafe path"},
 		{"path control", folder([]m{fileEntry("a\tb", 0)}, nil), "", 400, "unsafe path"},
 		{"path C1 control", folder([]m{fileEntry("a\u0085b", 0)}, nil), "", 400, "unsafe path"},
+		{"path bidi override", folder([]m{fileEntry("evil\u202Efdp.exe", 0)}, nil), "", 400, "unsafe path"},
+		{"path bidi isolate", folder([]m{fileEntry("a\u2066b", 0)}, nil), "", 400, "unsafe path"},
+		{"path zero-width space", folder([]m{fileEntry("a\u200Bb", 0)}, nil), "", 400, "unsafe path"},
+		{"path zero-width joiner", folder([]m{fileEntry("a\u200Db", 0)}, nil), "", 400, "unsafe path"},
+		{"path BOM", folder([]m{fileEntry("\uFEFFa", 0)}, nil), "", 400, "unsafe path"},
+		{"path soft hyphen", folder([]m{fileEntry("a\u00ADb", 0)}, nil), "", 400, "unsafe path"},
+		{"dir format char", folder(nil, []string{"a\u202Eb"}), "", 400, "unsafe path"},
+		{"root format char", m{"root": "a\u200Bb", "kind": "folder", "files": []m{}}, "", 400, "unsafe path"},
 		{"segment too long", folder([]m{fileEntry(long(256), 0)}, nil), "", 400, "unsafe path"},
 		{"too many segments", folder([]m{fileEntry(segments(65), 0)}, nil), "", 400, "unsafe path"},
 		{"path too long", folder([]m{fileEntry(strings.Repeat(long(200)+"/", 21)+"x", 0)}, nil), "", 400, "unsafe path"},
@@ -443,6 +451,55 @@ func TestUploadBodyLimit(t *testing.T) {
 	})
 	if code != 413 || !strings.Contains(reply["error"], "too large") {
 		t.Errorf("over the limit: %d %v", code, reply)
+	}
+}
+
+// A manifest of 2000 files and 2000 directories, each path of 4096 bytes, is the
+// largest a valid one can be: the manifest cap holds it, and the body cap holds
+// it with 200 MiB of files.
+func TestUploadManifestAtItsLargestFits(t *testing.T) {
+	u := u0(t)
+	prefix := strings.TrimSuffix(strings.Repeat(strings.Repeat("x", 255)+"/", 15), "/") + "/"
+	// The last segment is 255 bytes: paths of 4095 bytes.
+	pad := strings.Repeat("y", maxSegmentBytes)
+	name := func(kind string, i int) string {
+		id := kind + itoa(i)
+		return prefix + pad[:len(pad)-len(id)] + id
+	}
+	files := make([]m, maxUploadFiles)
+	parts := make([][]byte, maxUploadFiles)
+	for i := range files {
+		files[i] = fileEntry(name("f", i), 0)
+	}
+	dirs := make([]string, maxUploadDirs)
+	for i := range dirs {
+		dirs[i] = name("d", i)
+	}
+	raw := manifestJSON(t, m{"root": "r", "kind": "folder", "files": files, "dirs": dirs})
+	if len(raw) > maxManifest {
+		t.Fatalf("the largest valid manifest is %d bytes, maxManifest is %d", len(raw), maxManifest)
+	}
+	if len(raw) < maxManifest*9/10 {
+		t.Fatalf("the manifest is %d bytes: the test no longer reaches the limit %d", len(raw), maxManifest)
+	}
+	code, reply := u.post(t, body{manifest: raw, files: parts})
+	if code != 200 {
+		t.Fatalf("%d %v", code, reply)
+	}
+	u.up.Release([]string{reply["path"]})
+}
+
+// The body cap leaves room for the files at their limit, the manifest at its
+// limit and the framing of the parts, and nothing else.
+func TestUploadLimitsAreConsistent(t *testing.T) {
+	if maxUploadBody < maxUploadBytes+maxManifest+maxUploadFiles*maxPartOverhead {
+		t.Errorf("maxUploadBody %d is below the sum of the parts' limits", maxUploadBody)
+	}
+	if maxUploadBody > maxUploadBytes+maxManifest+(maxUploadFiles+1)*maxPartOverhead {
+		t.Errorf("maxUploadBody %d is above the sum of the parts' limits", maxUploadBody)
+	}
+	if maxManifest < (maxUploadFiles+maxUploadDirs)*maxPathBytes {
+		t.Errorf("maxManifest %d cannot hold the longest paths", maxManifest)
 	}
 }
 
