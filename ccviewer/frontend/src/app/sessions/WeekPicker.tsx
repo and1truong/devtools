@@ -58,7 +58,10 @@ function Calendar({
   const today = dayKey(new Date(now));
   useOverlay(onClose);
 
-  useEffect(() => calendar.current?.scrollIntoView({ block: "nearest" }), []);
+  // A body, not an expression: an effect's return value is its cleanup.
+  useEffect(() => {
+    calendar.current?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   const close = useRef(onClose);
   close.current = onClose;

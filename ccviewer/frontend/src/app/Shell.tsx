@@ -53,7 +53,11 @@ export function Shell({ router }: { router: Router }) {
       }),
     [router],
   );
-  useLayoutEffect(() => window.scrollTo(0, 0), [screen]);
+  // A body, not an expression: an effect's return value is its cleanup, and some
+  // webviews make scrollTo return a Promise.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen]);
   useLinks(router);
   useKeys(setPalette);
   useHistoryMenu();
