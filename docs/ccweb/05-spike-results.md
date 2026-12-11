@@ -149,3 +149,24 @@ Chrome is not the user's normal window, so the user's own run still stands (sect
 So U1, U2 (Chrome), U3, U5, U7, U11 (event exists only), U-S4 and U14 hold in Chrome. Still
 open: Firefox, Safari, the click probes (S9 `window.open`, S10 folder, S13, S14), and the
 user's own run. The design does not need to change for Chrome.
+
+## 6. The real app in the Claude desktop app's built-in browser
+
+Run by an agent at the user's request: ccweb built with `make ccweb`, started on invented
+sessions in a temp dir (`CCWEB_NO_OPEN=1`, `CCWEB_PORT=0`), driven in the built-in browser pane
+(Chromium 156 inside Claude desktop; not Safari, not Firefox). Not a replacement for the user's
+own checklist, but the app itself, not the spike:
+
+| What | Result |
+|---|---|
+| Sign-in by `/auth?t=…`, session list, project and week filters | works |
+| Open a session from the list (client-side navigation) | **found a bug, fixed**: the pane's `window.scrollTo`/`scrollIntoView` return a Promise, and two effects returned it as a cleanup (`7db6472`); after the fix no console error |
+| Session detail by direct load | works (entries, sub-agents, insights panel) |
+| Drop of `index.html` on the page, upload, Inspect, form | works ("Detected: HTML document", preview shown) |
+| Create the artifact, open it | works; its script ran on its own origin `h<16 hex>.localhost:PORT` (U1, U3) |
+| Frame: `contentWindow.document` | `SecurityError`; sandbox flags and `no-referrer` as R4 |
+| From the artifact's origin: `fetch` of the app's `/rpc` and `/events` with credentials | rejected (`TypeError`); same-host `/rpc` 405, `/events` 404; `document.cookie` empty (HttpOnly) |
+| "Open in new window" (`tabs.ts`) | opens the artifact on its host (the pane shows it in the same tab) |
+
+Not covered here: Firefox, Safari, the click probes of section 1 (S9, S10 dialogs, S13, S14),
+the TSX tool, Insights (needs `claude`), Trash, the probe build (PW1-PW17).

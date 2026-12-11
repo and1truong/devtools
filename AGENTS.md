@@ -49,8 +49,10 @@ task names before writing code.
   `127.0.0.1` and nothing else (WR1), plus `ccweb/cmd/spike` (the W0 test tool, not part of the
   program); `ccweb/nolisten_test.go` enforces both. `ccviewer/` and
   `core/` still never listen. No other dependency than `devtools/core` in `ccweb/go.mod`.
-- Agents never run `make ccweb-sandbox`, `make ccweb-probe`, `ccweb/build/ccweb` or
-  `ccweb/build/ccweb-probe`: they open the user's browser and read the user's data. Servers run
+- Agents never run `make ccweb-sandbox`, `make ccweb-probe` or `ccweb/build/ccweb-probe`: they
+  open the user's browser. `ccweb/build/ccweb` may be run by an agent only when the user asked
+  for a test in the built-in browser: temp dirs for every data location, `CCWEB_NO_OPEN=1`,
+  `CCWEB_PORT=0`, never the real `~/.claude`; stop the process when done. Servers run
   only inside Go tests (`httptest`, `TestServeSmoke`) with temp dirs, `CCWEB_PORT=0`,
   `CCWEB_NO_OPEN=1` and fake `/usr/bin/open`, `/usr/bin/trash`, `claude`. Browser behaviour is
   checked by the **user** (`docs/ccweb/manual-checklist.md`, `make ccweb-probe`). The only
