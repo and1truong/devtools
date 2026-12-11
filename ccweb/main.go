@@ -53,7 +53,7 @@ func nativeHost() host {
 		},
 		vendor:          tsxvendor.Dist,
 		dist:            embeddedDist(),
-		trash:           macos.Trash{},
+		trash:           macos.Trash{Path: macos.TrashPath},
 		opener:          macos.Opener{},
 		listen:          server.Listen,
 		now:             time.Now,

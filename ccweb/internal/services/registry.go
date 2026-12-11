@@ -11,5 +11,7 @@ import (
 func Served(deps *appcore.Holder, port int, opener URLOpener) []any {
 	return []any{
 		NewAppInfo(deps, port, opener),
+		appcore.NewSessions(deps),
+		appcore.NewInsights(deps),
 	}
 }
