@@ -404,6 +404,19 @@ func TestPortInUseIsFatalAndNamesTheSource(t *testing.T) {
 	}
 }
 
+// Port 80 is what a browser leaves out of Host and location.port, so the app
+// could not be served there: refused, not started half working.
+func TestPort80IsRefused(t *testing.T) {
+	testenv.Isolate(t)
+	h, _, _, _ := testHost(t, map[string]string{"CCWEB_PORT": "80"})
+	listened := false
+	h.listen = func(int) (net.Listener, error) { listened = true; return nil, errors.New("must not listen") }
+	err := serve(context.Background(), h)
+	if err == nil || !strings.Contains(err.Error(), "must not be 80") || listened {
+		t.Fatalf("err %v, listened %v", err, listened)
+	}
+}
+
 func TestBadPortSettings(t *testing.T) {
 	for _, v := range []string{"abc", "-1", "65536", "70000", "08080", " 80", "1.5"} {
 		testenv.Isolate(t)

@@ -193,6 +193,9 @@ func serve(ctx context.Context, h host) (err error) {
 	return nil
 }
 
+// defaultHTTPPort is the port browsers omit from an http host name.
+const defaultHTTPPort = 80
+
 // listenOnPort picks the port (docs/ccweb/00-overview.md D1) and listens on it.
 // CCWEB_PORT wins; else the port saved by the first run; else a free one, which
 // is saved. A port in use is fatal: moving to another would lose the app's
@@ -204,11 +207,16 @@ func listenOnPort(h host, dataDir string) (net.Listener, error) {
 		if err != nil || n < 0 || n > 65535 || v != strconv.Itoa(n) {
 			return nil, userError("CCWEB_PORT must be a number from 0 to 65535")
 		}
+		if n == defaultHTTPPort {
+			// Browsers leave the port out of Host, Origin and location for it, so
+			// no origin of the app (WR2, WR9) could name it.
+			return nil, userError("CCWEB_PORT must not be 80: browsers leave the default port out of the host name")
+		}
 		port, source = n, "CCWEB_PORT"
 	} else {
 		saved := filepath.Join(dataDir, portFile)
 		if data, err := os.ReadFile(saved); err == nil {
-			if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n > 0 && n <= 65535 {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n > 0 && n <= 65535 && n != defaultHTTPPort {
 				port, source = n, portFile
 			} else {
 				log.Printf("%s does not hold a port; choosing another", portFile)

@@ -124,7 +124,7 @@ no I/O. Same discipline as ccviewer (tests import the packages).
 2. `<data>/uploads/`: remove, recreate 0700 (leftovers of a crash).
 3. Frontend check: the embedded `frontend/dist` has `index.html`, `main.js`, `main.css`, else
    fatal `frontend not built: run make ccweb-web`.
-4. Port (D1): `CCWEB_PORT` if set (`0..65535`; `0` = ephemeral, not saved); else
+4. Port (D1): `CCWEB_PORT` if set (`0..65535` except `80`, which browsers leave out of Host and origins; `0` = ephemeral, not saved); else
    `<data>/ccweb.port` if present; else listen on `127.0.0.1:0` and save the port (0600).
    A saved or given port in use: fatal `port N is in use (from <source>); stop what uses it or
    set CCWEB_PORT`. IPv6: see W0 result (`05-spike-results.md`); if browsers try `::1` first
