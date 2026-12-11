@@ -7,7 +7,7 @@ Desktop viewer for Claude Code sessions and artifacts, built with
 no TCP listener. Plan: `docs/plan/00-overview.md`. The packages that do not depend on the desktop
 framework (transcripts, sessions, projects, insights, artifacts, the artifact handler, the
 store) live in the Go module `core/`, which `ccviewer/` imports; `ccweb/` (plan:
-`docs/ccweb/`) is to use it too.
+`docs/ccweb/`, see "ccweb" below) uses it too.
 
 - **Sessions:** the list and conversations of the Claude Code transcripts on this machine, with
   cost, tools, models and sub-agents; names, projects and tags; moving a session to the Trash.
@@ -164,3 +164,99 @@ can check on the release build is in `docs/manual-checklist.md` (in Vietnamese).
   (G17), so the same holds for what it writes: look at the folder before packaging it.
 - **Windows and Linux are untested.** The app has only been run on macOS (Apple silicon).
 - Not built: budget, prompt library, tracker and Jira.
+
+## ccweb
+
+CC Viewer as a local web app: the same screens (sessions, insights, projects and tags,
+artifacts, TSX artifacts), served by a Go program on `127.0.0.1` of this Mac and used in a
+browser. It reads `~/.claude/projects` like the desktop app. Single user, macOS only (it uses
+`/usr/bin/open` and `/usr/bin/trash`), not meant to be hosted. It shares `core/` and the
+frontend source with CC Viewer. Plan: `docs/ccweb/00-overview.md`.
+
+**Status.** Built and tested without a browser. The browser spike (W0, `docs/ccweb/05-spike-results.md`)
+and the security probes (`make ccweb-probe`) have **not** been run, so the results are not
+collected: whether Safari works, and whether artifacts are isolated from each other in each
+browser, are unverified. Until they are in, use Chrome or Firefox and treat artifacts as
+unproven (see "Security notes").
+
+### Build and run
+
+```sh
+make deps    # once: npm packages and Go modules (same as for CC Viewer)
+make ccweb   # TSX vendor bundle, frontend bundle, ccweb/build/ccweb; fails if it is a probe build
+ccweb/build/ccweb          # start the server and open your default browser, signed in
+ccweb/build/ccweb open     # open the running server in the browser again
+```
+
+`ccweb` runs in the terminal until Ctrl+C. It prints `ccweb: serving http://127.0.0.1:<port>/
+(data: <dir>).` and never prints the sign-in token: the launch URL is in `<data>/ccweb.url`
+(mode 0600, removed at exit) and `ccweb open` uses it. A second `ccweb` on the same data
+directory says `ccweb is already running` and opens the first. This uses your real data: the
+transcripts under `~/.claude/projects` and ccweb's own data directory. To try it on invented
+data instead:
+
+```sh
+make ccweb-sandbox   # builds, then runs on copies of the synthetic sessions in a temporary directory
+```
+
+### Data locations and environment
+
+ccweb has its own data directory, apart from CC Viewer's (own database, tags, projects,
+insights and artifacts). The variables and `config.yaml` keys of the table under "Data
+locations" apply, with ccweb's defaults:
+
+| What | Default (macOS) | Variable |
+|---|---|---|
+| Data directory | `~/Library/Application Support/ccweb` | `CCV_DATA_DIR` (absolute) |
+| Config file | `<data>/config.yaml` | `CCV_CONFIG` |
+| Database | `<data>/ccviewer.sqlite` | `CC_VIEWER_DB` |
+| Artifacts | `<data>/artifacts` | `CC_ARTIFACTS_DIR` |
+| Logs | `<data>/logs/ccweb.log` | |
+| Port | chosen at the first run and kept in `<data>/ccweb.port` | `CCWEB_PORT` |
+
+Others as for CC Viewer: `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CCV_CLAUDE_PATH`,
+`CC_INSIGHT_MODEL`. `CCWEB_PORT=0` takes a free port that is not saved; `80` is refused.
+`CCWEB_NO_OPEN=1` starts without opening the browser. The port is kept because a browser keys
+its stored data (and each artifact's) by the address including the port. If the saved port is
+in use, ccweb stops with a message instead of moving. A session moved to the Trash goes to
+the macOS Trash (`/usr/bin/trash`), or to `CC_TRASH_DIR` when set. A running ccweb and a
+running CC Viewer cannot share a data directory (one lock).
+
+### Test
+
+```sh
+make vet             # gofmt and go vet, in core, ccviewer and ccweb
+make typecheck       # tsc --noEmit
+make test-ccweb      # Go tests of ccweb (servers only in httptest, temp dirs, fake commands)
+make test-ccweb-ts   # bun test ccweb/frontend
+make test-all        # everything above plus CC Viewer's suites, e2e included: run once, at the end
+```
+
+Browser checks are done by you: `docs/ccweb/manual-checklist.md` (items C1-C18) and
+`make ccweb-probe` with `make ccweb-probe-report SANDBOX=<dir>` per browser (run only by you:
+they open the browser). Which command runs when: `docs/ccweb/04-tests.md`.
+
+### Security notes
+
+ccweb has no desktop bridge: its boundary is the HTTP request. It listens only on
+`127.0.0.1`; it answers only the exact host names it expects (against DNS rebinding); the
+sign-in is a random token per start, exchanged for a `SameSite=Strict` cookie; a request that
+changes anything must come from the app's own page. Each artifact is served from its own
+address, `http://h<16 hex>.localhost:<port>/`, which is a different origin from the app and
+from every other artifact. Rules WR1-WR18: `docs/ccweb/02-security.md`. What to know:
+
+- **The browser isolation is unverified.** The design relies on the browser treating
+  `*.localhost` names as loopback and as separate origins. That is the W0 spike, not yet run in
+  Safari, Chrome and Firefox.
+- **Artifacts have network access** and can open pop-up tabs after a click, as a web page can;
+  they cannot call ccweb's API, read the app page or other artifacts' data, or see your
+  transcripts. Import only what you would open in a browser.
+- **Other programs of your user** on this Mac, and browser extensions, are trusted: they can
+  read `~/.claude` anyway. The ccweb cookie is also sent to other servers on `127.0.0.1`
+  (cookies ignore ports), which cannot read it.
+- **The launch URL with the token can stay in the browser's history;** it stops working when
+  ccweb exits. An artifact opened in its own tab leaves its address in the history.
+- **Differences from the desktop app:** tabs instead of windows (use the browser's Back and
+  Forward), links open in the default browser, an artifact's own tab keeps different storage
+  than its frame, and downloads use the browser's own flow. List: `docs/ccweb/01-architecture.md`
+  section 11.

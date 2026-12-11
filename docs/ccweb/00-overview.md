@@ -12,6 +12,7 @@ Not hosted, single user, macOS only (it uses `/usr/bin/open` and `/usr/bin/trash
 | `02-security.md` | threat model, rules WR1-WR18, what happens to ccviewer's R1-R14, tests per rule, browser probes, residuals |
 | `03-slices.md` | slices W0-W9 and the reviews: goal, files, steps, acceptance, commit subject |
 | `04-tests.md` | **Tests**: rules, Makefile targets, exact command per slice and why, the user's browser checklist |
+| `manual-checklist.md` | the user's browser checklist (C1-C18) and the probe runs, with a result column (W9) |
 
 ccviewer's own plan (`docs/plan/`) stays valid for ccviewer. Read it for everything this plan
 reuses unchanged: `02-architecture.md` §3-§6 (storage, bound services, size bounds, frontend,

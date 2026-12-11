@@ -3,7 +3,7 @@
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb test-ccweb-ts ccweb-sandbox ccweb-probe-build ccweb-probe ccweb-probe-report
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all ccweb-web ccweb-build test-ccweb test-ccweb-ts ccweb ccweb-sandbox ccweb-probe-build ccweb-probe ccweb-probe-report
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -122,7 +122,7 @@ e2e-spike: vendor web
 e2e: vendor web
 	cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 20m ./e2e/...
 
-test-all: vet typecheck test-go test-ts e2e
+test-all: vet typecheck test-go test-ts e2e test-ccweb test-ccweb-ts
 
 # ccweb (docs/ccweb/04-tests.md section 2).
 
@@ -144,6 +144,15 @@ test-ccweb: vendor
 
 test-ccweb-ts:
 	bun test ccweb/frontend
+
+# The ccweb to use (docs/ccweb/04-tests.md section 2): the normal build, and a
+# check that it is not the probe build. go version -m lists the build settings,
+# among them -tags=probe if that tag was set.
+ccweb: ccweb-build
+	@if go version -m ccweb/build/ccweb | grep -Eq '^[[:space:]]+build[[:space:]]+-tags=.*probe'; then \
+	  echo "error: ccweb/build/ccweb was built with the probe tag" >&2; exit 1; \
+	fi; \
+	echo "ccweb/build/ccweb: no probe tag"
 
 # USER ONLY: it opens the browser. Agents never run it. The server runs on the
 # synthetic sessions with every data location in a fresh temporary directory,

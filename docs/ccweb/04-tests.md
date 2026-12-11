@@ -79,6 +79,8 @@ Existing targets keep their meaning (ccviewer's `07-tests.md` §2), with the W1 
 
 ## 5. The user's browser checklist (sandbox: `make ccweb-sandbox`)
 
+The copy with a result column and the preparation steps is `docs/ccweb/manual-checklist.md`.
+
 Run in each supported browser (W0 decides whether Safari is). Synthetic sessions only.
 
 | # | Check |

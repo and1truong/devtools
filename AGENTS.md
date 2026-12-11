@@ -42,3 +42,33 @@ task names before writing code.
   TS: strict mode, React function components, pure logic in `src/lib/` with `*.test.ts`.
 - UI text is English and matches the spec strings exactly unless the plan says otherwise.
 - Private repo: GitHub Actions has no quota; do not check CI.
+
+## ccweb (`ccweb/`, plan in `docs/ccweb/`)
+
+- The listener (`net.Listen`, `http.Server`) exists only in `ccweb/internal/server`, on
+  `127.0.0.1` and nothing else (WR1); `ccweb/nolisten_test.go` enforces it. `ccviewer/` and
+  `core/` still never listen. No other dependency than `devtools/core` in `ccweb/go.mod`.
+- Agents never run `make ccweb-sandbox`, `make ccweb-probe`, `ccweb/build/ccweb` or
+  `ccweb/build/ccweb-probe`: they open the user's browser and read the user's data. Servers run
+  only inside Go tests (`httptest`, `TestServeSmoke`) with temp dirs, `CCWEB_PORT=0`,
+  `CCWEB_NO_OPEN=1` and fake `/usr/bin/open`, `/usr/bin/trash`, `claude`. Browser behaviour is
+  checked by the **user** (`docs/ccweb/manual-checklist.md`, `make ccweb-probe`). The only
+  script that touches the real Trash is `ccweb/testdata/manual/start-real-trash.sh` (checklist
+  C18); the **user** runs it, agents only with `--dry-run`.
+- Parity rule: every method of `ccviewer/frontend/src/mygo.ts` is either served over RPC or
+  listed as client-side in `ccweb/rpc-split.json`; `TestParity` fails otherwise. A new bound
+  method in ccviewer therefore needs its ccweb counterpart in the same change. A change under
+  `ccviewer/frontend/` also runs `make ccweb-web` and `bun test ccweb/frontend`.
+- ccweb isolation files: `ccweb/internal/server/{host,auth,guard,headers,artifacts,upload,openartifact}.go`,
+  `ccweb/frontend/src/{frames,tabs,runtime}.ts`, `ccweb/frontend/index.html`,
+  `core/artifactfs/**`, `ccweb/testdata/hostile/**`. A change needs the user's probe run;
+  the commit body says "probes pending" until the user reports PASS.
+- The release build has no probe code (`TestReleaseBuildHasNoProbe`, `make ccweb`). The
+  one frontend exception to the `window.open` ban is `ccweb/frontend/src/tabs.ts` (WR10).
+- Status of W0: the browser spike has **not** been run; its results are not collected
+  (`docs/ccweb/05-spike-results.md`). The artifact origins `h<hex>.localhost:P` are built on
+  unverified assumptions (`docs/ccweb/review-log.md`, U1-U15). A browser FAIL is a design
+  question for the user, not a bug to patch around.
+- Tests: only vet/typecheck and the tests of the files you changed
+  (`docs/ccweb/04-tests.md` section 3 lists the commands per slice). `make test-all` runs the
+  full suite once, at the end. Never the real `~/.claude`, Trash or data dirs.
