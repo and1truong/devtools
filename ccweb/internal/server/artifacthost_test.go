@@ -55,7 +55,14 @@ func newArtifactRig(t *testing.T) *artifactRig {
 	write("alpha/pic.png", string(pngBytes))
 	write("alpha/sub/page.html", "<p>sub</p>")
 	write("bravo/index.html", "<p>bravo</p>")
-	records := map[string]artifactfs.Record{"alpha": {Title: "Alpha", Entry: "index.html"}, "bravo": {Title: "Bravo", Entry: "index.html"}}
+	// A TSX artifact (W7): its page is the wrapper, its entry is source text.
+	write("tsx/index.tsx", "export default function App() { return <p>tsx</p>; }")
+	write("tsx/lib/util.ts", "export const n = 1;")
+	records := map[string]artifactfs.Record{
+		"alpha": {Title: "Alpha", Entry: "index.html"},
+		"bravo": {Title: "Bravo", Entry: "index.html"},
+		"tsx":   {Title: tsxTitle, Entry: "index.tsx", TSX: true},
+	}
 	source := artifactfs.Source{
 		Items: items, Vendor: bundle, Key: key,
 		Find: func(_ context.Context, id string) (artifactfs.Record, bool, error) {
