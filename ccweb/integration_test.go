@@ -36,6 +36,7 @@ const (
 	sessionTwo   = "-Users-demo-work-garden/22222222-2222-4222-8222-222222222222.jsonl"
 	sessionThree = "-Users-demo-work-garden/33333333-3333-4333-8333-333333333333.jsonl"
 	idOne        = "11111111-1111-4111-8111-111111111111"
+	idThree      = "33333333-3333-4333-8333-333333333333"
 )
 
 // goEnv is the environment before a test replaces HOME: the Go caches are found

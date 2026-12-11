@@ -258,8 +258,8 @@ func TestServeEndToEndInProcess(t *testing.T) {
 		t.Errorf("AppInfo.Get = %s", body)
 	}
 	// The services of later slices are not there yet.
-	if code, _ := rpcCall(t, client, base, "Projects/List", "[]"); code != 404 {
-		t.Errorf("Projects.List: %d", code)
+	if code, _ := rpcCall(t, client, base, "Artifacts/List", "[]"); code != 404 {
+		t.Errorf("Artifacts.List: %d", code)
 	}
 	// OpenExternal checks the link before the opener sees it.
 	if code, _ := rpcCall(t, client, base, "AppInfo/OpenExternal", `["file:///etc/passwd"]`); code != 422 {

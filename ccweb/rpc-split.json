@@ -2,8 +2,6 @@
   "client": ["AppInfo.CopyText", "AppInfo.OpenWindow", "Artifacts.OpenWindow", "Artifacts.PickFiles"],
   "events": { "InsightProgress": "sse", "HistoryStep": "never" },
   "pending": [
-    "Projects.Delete", "Projects.List", "Projects.Merge", "Projects.Rename", "Projects.SetSessionProject",
-    "Tags.List", "Tags.Rename", "Tags.SetSessionTags",
     "Artifacts.Create", "Artifacts.Delete", "Artifacts.Get", "Artifacts.Inspect", "Artifacts.List",
     "Artifacts.ListTrash", "Artifacts.Restore", "Artifacts.Source", "Artifacts.Trash", "Artifacts.Update"
   ]

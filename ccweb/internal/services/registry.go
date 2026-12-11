@@ -12,6 +12,8 @@ func Served(deps *appcore.Holder, port int, opener URLOpener) []any {
 	return []any{
 		NewAppInfo(deps, port, opener),
 		appcore.NewSessions(deps),
+		appcore.NewProjects(deps),
+		appcore.NewTags(deps),
 		appcore.NewInsights(deps),
 	}
 }
