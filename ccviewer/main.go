@@ -16,16 +16,18 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/app"
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/config"
-	"ccviewer/internal/redact"
-	"ccviewer/internal/tsxvendor"
+	"devtools/core/appcore"
+	"devtools/core/artifactfs"
+	"devtools/core/config"
+	"devtools/core/redact"
+	"devtools/core/sessions"
+	"devtools/core/tsxvendor"
 )
 
 func main() {
 	// Phase A: registration only.
 	log.SetOutput(redact.Writer(os.Stderr))
-	holder := &app.Holder{}
+	holder := &appcore.Holder{}
 	// Here and not in startup: App.Run opens crash.log in PathLogs before the
 	// app is ready.
 	isolatePaths(os.Getenv, mygo.App.SetPath)
@@ -35,8 +37,8 @@ func main() {
 	windows := app.NewWindows(overridden)
 
 	mygo.Intercept(app.RedactErrors)
-	mygo.Bind(app.NewAppInfo(holder, windows), app.NewSessions(holder), app.NewProjects(holder), app.NewTags(holder),
-		app.NewInsights(holder), app.NewArtifacts(holder, windows))
+	mygo.Bind(app.NewAppInfo(holder, windows), appcore.NewSessions(holder), appcore.NewProjects(holder), appcore.NewTags(holder),
+		appcore.NewInsights(holder), app.NewArtifacts(holder, windows))
 	// Nothing, except in e2e builds.
 	if services := app.E2EServices(os.Getenv("MYGO_GENERATE") != ""); len(services) > 0 {
 		mygo.Bind(services...)
@@ -64,7 +66,7 @@ func main() {
 // registerArtifactScheme serves the files of artifacts. It must stay the only
 // mygo.Protocol.Handle call: MyGo trusts a top-level page of every handled
 // scheme (docs/plan/04-security.md R1). It does no I/O.
-func registerArtifactScheme(holder *app.Holder) error {
+func registerArtifactScheme(holder *appcore.Holder) error {
 	return mygo.Protocol.Handle(artifactfs.Scheme, artifactfs.Handler(holder.ArtifactSource))
 }
 
@@ -88,6 +90,7 @@ func nativeHost(windows *app.Windows) host {
 		getenv:         os.Getenv,
 		home:           os.UserHomeDir,
 		vendor:         tsxvendor.Dist,
+		systemTrash:    sessions.MoverFunc(mygo.Shell.TrashItem),
 		userData:       func() (string, error) { return mygo.App.Path(mygo.PathUserData) },
 		logDir:         func() (string, error) { return mygo.App.Path(mygo.PathLogs) },
 		singleInstance: mygo.App.RequestSingleInstanceLock,
@@ -109,7 +112,7 @@ func (nativeDialog) ShowError(title, detail string) {
 
 // shutdown stops the insight runs, whose processes would outlive the app, and
 // closes the database.
-func shutdown(holder *app.Holder) {
+func shutdown(holder *appcore.Holder) {
 	deps, err := holder.Get()
 	if err != nil {
 		return // quit before startup finished

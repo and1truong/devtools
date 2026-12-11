@@ -1,6 +1,6 @@
 // The title of a TSX artifact (spec 10 section 5). The rules for what a file
-// says about itself are those of ccviewer/internal/artifacts/titles.go: both
-// pass ccviewer/testdata/tsx-titles.json.
+// says about itself are those of core/artifacts/titles.go: both
+// pass core/testdata/tsx-titles.json.
 
 const maxTitleRunes = 200;
 const maxEntryBytes = 1 << 20;

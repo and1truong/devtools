@@ -1,5 +1,5 @@
 // `make vendor`: bundles what a TSX artifact needs in the browser into
-// ../internal/tsxvendor/dist, which the app embeds, with a manifest of the files
+// core/tsxvendor/dist, which the apps embed, with a manifest of the files
 // and a hash of their content (docs/plan/02-architecture.md section 6). Nothing
 // is fetched: everything comes from node_modules.
 
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { isReactModule, vendorFile, VENDOR_MODULES } from "../../tools/tsx-artifact/analyze";
 
 const here = import.meta.dir;
-const out = join(here, "../internal/tsxvendor/dist");
+const out = join(here, "../../core/tsxvendor/dist");
 const modules = join(here, "../../node_modules");
 
 const reactNames = VENDOR_MODULES.filter(isReactModule);
@@ -87,7 +87,7 @@ const files = [...contents]
     return { file, size: data.length, sha256: sha256(data) };
   });
 
-// The same in internal/tsxvendor/manifest.go.
+// The same in core/tsxvendor/manifest.go.
 const hash = sha256(new TextEncoder().encode(files.map((f) => `${f.file}\n${f.sha256}\n`).join(""))).slice(0, 12);
 
 const versions = Object.fromEntries(

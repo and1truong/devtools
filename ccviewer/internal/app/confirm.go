@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"devtools/core/appcore"
 )
 
 // prompter asks the user and does what was agreed. Release builds use the
@@ -125,7 +127,7 @@ func printable(s string) string {
 // user chooses so. Everything else is dropped.
 func openHandler(parent *mygo.Window, p prompter, g *gate) func(mygo.WindowOpenRequest) *mygo.WindowOptions {
 	return func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		observePolicy("open", req.URL, ExternalURL(req.URL))
+		observePolicy("open", req.URL, appcore.ExternalURL(req.URL))
 		askLink(parent, p, g, req.URL)
 		return nil
 	}
@@ -135,7 +137,7 @@ func openHandler(parent *mygo.Window, p prompter, g *gate) func(mygo.WindowOpenR
 // the system, which it does only on that answer. A link that ExternalURL does
 // not allow is dropped. It returns at once.
 func askLink(parent *mygo.Window, p prompter, g *gate, link string) {
-	if !ExternalURL(link) {
+	if !appcore.ExternalURL(link) {
 		return
 	}
 	// The URL is not logged, as it may carry anything.

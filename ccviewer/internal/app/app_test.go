@@ -16,22 +16,23 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/config"
-	"ccviewer/internal/projects"
-	"ccviewer/internal/testenv"
+	"devtools/core/appcore"
+	"devtools/core/config"
+	"devtools/core/projects"
+	"devtools/core/testenv"
 )
 
 var fakeKey = "sk-ant-" + "api03-notARealKey"
 
 func TestAppInfoWaitsForStartup(t *testing.T) {
 	d := testenv.Isolate(t)
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	service := NewAppInfo(holder, NewWindows(false))
 
 	if _, err := service.Get(); err == nil || err.Error() != "starting" {
 		t.Fatalf("before publishing: %v", err)
 	}
-	holder.Publish(&Deps{Config: config.Config{ArtifactsDir: d.Artifacts}})
+	holder.Publish(&appcore.Deps{Config: config.Config{ArtifactsDir: d.Artifacts}})
 	info, err := service.Get()
 	if err != nil {
 		t.Fatal(err)
@@ -42,13 +43,13 @@ func TestAppInfoWaitsForStartup(t *testing.T) {
 }
 
 func TestAppInfoArtifactURLs(t *testing.T) {
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	service := NewAppInfo(holder, NewWindows(false))
 	// The addresses are made with the key that startup brings.
 	if got, err := service.ArtifactURL("one"); err == nil || err.Error() != "starting" || got != "" {
 		t.Errorf("before publishing: %q, %v", got, err)
 	}
-	holder.Publish(&Deps{OriginKey: testKey})
+	holder.Publish(&appcore.Deps{OriginKey: testKey})
 	one := ArtifactURL(runtime.GOOS, testKey, "one")
 	if got, err := service.ArtifactURL("one"); err != nil || got != one {
 		t.Errorf("%q, %v", got, err)
@@ -75,7 +76,7 @@ func TestAppInfoOpensExternal(t *testing.T) {
 	windows := NewWindows(false)
 	p := &fakePrompter{}
 	windows.prompts = p // never the real browser
-	service := NewAppInfo(&Holder{}, windows)
+	service := NewAppInfo(&appcore.Holder{}, windows)
 	for _, u := range []string{"https://example.invalid/a", "mailto:a@example.invalid"} {
 		if err := service.OpenExternal(u); err != nil {
 			t.Error(err)
@@ -88,7 +89,7 @@ func TestAppInfoOpensExternal(t *testing.T) {
 
 // Neither call reaches the application, which this test does not have.
 func TestAppInfoRefuses(t *testing.T) {
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	windows := NewWindows(false)
 	p := &fakePrompter{}
 	windows.prompts = p // never the real browser
@@ -96,7 +97,7 @@ func TestAppInfoRefuses(t *testing.T) {
 	if err := service.OpenWindow("/"); err == nil || err.Error() != "starting" {
 		t.Errorf("a window before publishing: %v", err)
 	}
-	holder.Publish(&Deps{})
+	holder.Publish(&appcore.Deps{})
 	if err := service.OpenWindow("https://example.com/"); err == nil {
 		t.Error("a window was opened on a web page")
 	}

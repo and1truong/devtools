@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ccviewer/internal/artifactfs"
+	"devtools/core/artifactfs"
 )
 
 // testKey is the origin key of the tests: the bytes 0 to 31.

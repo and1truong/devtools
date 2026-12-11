@@ -17,9 +17,11 @@ import (
 	"github.com/egoist/mygo"
 
 	"ccviewer/internal/app"
-	"ccviewer/internal/store"
-	"ccviewer/internal/testenv"
-	"ccviewer/internal/tsxvendor/tsxvendortest"
+	"devtools/core/appcore"
+	"devtools/core/sessions"
+	"devtools/core/store"
+	"devtools/core/testenv"
+	"devtools/core/tsxvendor/tsxvendortest"
 )
 
 // fakeHost records what the startup sequence does instead of doing it. The
@@ -38,7 +40,7 @@ func (f *fakeHost) ShowError(title, detail string) {
 	f.title, f.detail = title, detail
 }
 
-func (f *fakeHost) host(t *testing.T, d testenv.Dirs, holder *app.Holder) host {
+func (f *fakeHost) host(t *testing.T, d testenv.Dirs, holder *appcore.Holder) host {
 	t.Helper()
 	return host{
 		getenv: os.Getenv,
@@ -49,6 +51,11 @@ func (f *fakeHost) host(t *testing.T, d testenv.Dirs, holder *app.Holder) host {
 			}
 			return tsxvendortest.Bundle()
 		},
+		// Nothing in a test may reach the system's trash.
+		systemTrash: sessions.MoverFunc(func(path string) error {
+			t.Errorf("%s was moved to the system's trash", path)
+			return nil
+		}),
 		userData: func() (string, error) { return filepath.Join(d.Root, "system-data"), nil },
 		logDir:   func() (string, error) { return filepath.Join(d.Root, "logs"), nil },
 		singleInstance: func() bool {
@@ -72,11 +79,11 @@ func (f *fakeHost) host(t *testing.T, d testenv.Dirs, holder *app.Holder) host {
 	}
 }
 
-func run(t *testing.T, d testenv.Dirs, f *fakeHost) *app.Holder {
+func run(t *testing.T, d testenv.Dirs, f *fakeHost) *appcore.Holder {
 	t.Helper()
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	holder := &app.Holder{}
+	holder := &appcore.Holder{}
 	startup(context.Background(), f.host(t, d, holder), holder)
 	t.Cleanup(func() { shutdown(holder) })
 	return holder
@@ -175,7 +182,7 @@ func TestStartupKeepsOriginKey(t *testing.T) {
 	var hosts []string
 	for range 2 {
 		f := &fakeHost{}
-		holder := &app.Holder{}
+		holder := &appcore.Holder{}
 		startup(context.Background(), f.host(t, d, holder), holder)
 		source, ready := holder.ArtifactSource()
 		if !ready {
@@ -421,7 +428,7 @@ func TestFatalLogUnderOverriddenDataDir(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	f := &fakeHost{}
-	holder := &app.Holder{}
+	holder := &appcore.Holder{}
 	h := f.host(t, d, holder)
 	h.logDir = nativeHost(app.NewWindows(true)).logDir
 	startup(context.Background(), h, holder)
@@ -437,91 +444,5 @@ func TestIsolatePathsKeepsDefaults(t *testing.T) {
 		isolatePaths(func(string) string { return value }, func(name mygo.PathName, path string) {
 			t.Errorf("CCV_DATA_DIR=%q moved %s to %q", value, name, path)
 		})
-	}
-}
-
-// dataDirHost is a host whose data directory is dir, with the database and the
-// artifacts inside it.
-func dataDirHost(t *testing.T, d testenv.Dirs, dir string, env map[string]string) host {
-	t.Helper()
-	h := (&fakeHost{}).host(t, d, &app.Holder{})
-	h.getenv = func(name string) string {
-		if value, ok := env[name]; ok {
-			return value
-		}
-		switch name {
-		case "CCV_DATA_DIR":
-			return dir
-		case "CC_VIEWER_DB", "CC_ARTIFACTS_DIR":
-			return ""
-		}
-		return os.Getenv(name)
-	}
-	return h
-}
-
-func mustPrepare(t *testing.T, h host) *app.Deps {
-	t.Helper()
-	deps, err := prepare(context.Background(), h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	holder := &app.Holder{}
-	holder.Publish(deps)
-	t.Cleanup(func() { shutdown(holder) })
-	return deps
-}
-
-func wantInUse(t *testing.T, h host, what string) {
-	t.Helper()
-	deps, err := prepare(context.Background(), h)
-	if err == nil {
-		deps.Store.Close()
-		deps.Locks.Close()
-		t.Fatalf("a shared %s was accepted", what)
-	}
-	if !strings.Contains(err.Error(), what) || !strings.Contains(err.Error(), "in use by another CC Viewer") {
-		t.Errorf("error = %v", err)
-	}
-}
-
-func TestPrepareLocksTheDataDir(t *testing.T) {
-	d := testenv.Isolate(t)
-	h := dataDirHost(t, d, d.Data, nil)
-	first := mustPrepare(t, h)
-
-	// Staging of a running instance must survive a second one.
-	importing := filepath.Join(first.Config.ArtifactsDir, "staging", "half", "index.html")
-	write(t, importing, "x")
-	wantInUse(t, h, "data directory")
-	if _, err := os.Stat(importing); err != nil {
-		t.Error(err)
-	}
-
-	// Released on shutdown; the lock file stays and means nothing.
-	holder := &app.Holder{}
-	holder.Publish(first)
-	shutdown(holder)
-	mustPrepare(t, h)
-}
-
-func TestPrepareTwoDataDirs(t *testing.T) {
-	d := testenv.Isolate(t)
-	mustPrepare(t, dataDirHost(t, d, d.Data, nil))
-	mustPrepare(t, dataDirHost(t, d, filepath.Join(d.Root, "other"), nil))
-}
-
-// Two data directories must not share a database or artifacts either.
-func TestPrepareLocksSharedLocations(t *testing.T) {
-	d := testenv.Isolate(t)
-	first := mustPrepare(t, dataDirHost(t, d, d.Data, nil))
-	for _, c := range []struct{ name, value, what string }{
-		{"CC_VIEWER_DB", first.Config.DBPath, "database"},
-		{"CC_ARTIFACTS_DIR", first.Config.ArtifactsDir, "artifact directory"},
-	} {
-		other := filepath.Join(d.Root, c.name)
-		wantInUse(t, dataDirHost(t, d, other, map[string]string{c.name: c.value}), c.what)
-		// The failed attempt holds nothing.
-		mustPrepare(t, dataDirHost(t, d, other, nil))
 	}
 }

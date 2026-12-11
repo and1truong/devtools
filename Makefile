@@ -1,8 +1,9 @@
-# Every build and test entry point (docs/plan/07-tests.md section 2).
+# Every build and test entry point (docs/plan/07-tests.md section 2; the core
+# module and ccweb: docs/ccweb/04-tests.md section 2).
 
 export CGO_ENABLED := 0
 
-.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-go test-ts smoke-claude e2e-spike e2e test-all
+.PHONY: dev deps vet typecheck generate vendor web build release run-sandbox sandbox-app test-core test-go test-ts smoke-claude e2e-spike e2e test-all
 
 # `mygo generate` and `mygo build` execute main() in generate mode. main() does
 # no I/O there. In case that regresses, $(call guarded,COMMAND) runs COMMAND in
@@ -24,10 +25,14 @@ define guarded
 endef
 
 deps:
-	bun install --frozen-lockfile && cd ccviewer && go mod download
+	bun install --frozen-lockfile && (cd ccviewer && go mod download) && (cd core && go mod download)
 
+# The three Go modules: core (the shared packages), ccviewer and ccweb.
 vet:
-	cd ccviewer && test -z "$$(gofmt -l .)" && go vet ./...
+	@for m in core ccviewer ccweb; do \
+	  echo "vet $$m"; \
+	  ( cd $$m && test -z "$$(gofmt -l .)" && go vet ./... ) || exit 1; \
+	done
 
 typecheck:
 	bunx --no-install tsc --noEmit -p tsconfig.json
@@ -36,7 +41,7 @@ generate:
 	$(call guarded,go tool mygo generate)
 
 # The TSX vendor bundle the app embeds, from node_modules into
-# ccviewer/internal/tsxvendor/dist (not committed). The app refuses to start
+# core/tsxvendor/dist (not committed). The app refuses to start
 # without it, so every target that builds an app to run depends on it.
 vendor:
 	bun ccviewer/tsxvendor/build.ts
@@ -74,7 +79,7 @@ run-sandbox:
 	@sandbox="$$(mktemp -d)" || exit 1; \
 	$(MAKE) --no-print-directory sandbox-app SANDBOX="$$sandbox" || exit 1; \
 	mkdir "$$sandbox/data" "$$sandbox/sessions" "$$sandbox/trash" "$$sandbox/artifacts" || exit 1; \
-	cp -R ccviewer/testdata/sessions/. "$$sandbox/sessions" || exit 1; \
+	cp -R core/testdata/sessions/. "$$sandbox/sessions" || exit 1; \
 	app="$$(find "$$sandbox/build" -path '*.app/Contents/MacOS/*' -type f)"; \
 	test -x "$$app" || { echo "error: no app was built" >&2; exit 1; }; \
 	echo "sandbox: $$sandbox"; \
@@ -93,7 +98,11 @@ sandbox-app: vendor
 	$(call guarded,env -u MYGO_AUTOMATION GOFLAGS=-tags=e2e MYGO_INSPECTOR=1 go tool mygo build -skip-dmg -o '$(SANDBOX)/build')
 
 # vendor: one test checks the bundle that is built into the app.
+test-core: vendor
+	cd core && go test ./...
+
 test-go: vendor
+	cd core && go test ./...
 	cd ccviewer && go test ./...
 
 # vendor: the TSX tool's hostile test runs the real tool, which copies the bundle.

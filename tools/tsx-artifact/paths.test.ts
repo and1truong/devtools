@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import sensitive from "../../ccviewer/internal/artifacts/sensitive.json";
+import sensitive from "../../core/artifacts/sensitive.json";
 import { checkDuplicates, checkPath, checkReserved, isLeftOut, isSensitiveName, pathProblem } from "./paths";
 
 const deep = (segments: number) => Array.from({ length: segments }, () => "a").join("/");
@@ -79,7 +79,7 @@ describe("reserved names", () => {
   });
 });
 
-// The list of ccviewer/internal/artifacts/sensitive.json, which the app's Go code
+// The list of core/artifacts/sensitive.json, which the app's Go code
 // matches with path.Match (TestSensitiveList there holds it to the same shape).
 describe("sensitive names", () => {
   test("every pattern is lowercase, with no special character but *", () => {

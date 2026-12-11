@@ -1,10 +1,10 @@
 // The rules for the paths of an artifact (spec 10 sections 3.4 and 3.5), kept in
 // step with those of the server (spec 09 line 35,
-// ccviewer/internal/artifacts/pathrules.go), so that what the tool writes can be
+// core/artifacts/pathrules.go), so that what the tool writes can be
 // uploaded. Paths are relative and use "/".
 
 // The list of the app's import, not a copy of it.
-import sensitive from "../../ccviewer/internal/artifacts/sensitive.json";
+import sensitive from "../../core/artifacts/sensitive.json";
 import { Refusal } from "./errors";
 
 export const maxPathBytes = 240;

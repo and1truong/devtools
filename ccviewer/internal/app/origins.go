@@ -1,6 +1,6 @@
 package app
 
-import "ccviewer/internal/artifactfs"
+import "devtools/core/artifactfs"
 
 // The origins of the app's two schemes, as pages name them. WebView2 serves a
 // custom scheme over http under a .localhost name, so they differ on Windows.

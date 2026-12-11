@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/app"
+	"devtools/core/appcore"
 )
 
 // The app handles one custom scheme, artifact (docs/plan/04-security.md R1):
@@ -76,7 +76,7 @@ func TestSchemeRegistrationDetected(t *testing.T) {
 }
 
 func TestSchemeIsArtifact(t *testing.T) {
-	if err := registerArtifactScheme(&app.Holder{}); err != nil {
+	if err := registerArtifactScheme(&appcore.Holder{}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mygo.Protocol.Unhandle("artifact") })

@@ -10,11 +10,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/config"
-	"ccviewer/internal/store"
-	"ccviewer/internal/testenv"
+	"devtools/core/appcore"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
+	"devtools/core/config"
+	"devtools/core/store"
+	"devtools/core/testenv"
 )
 
 // R12: what the bindings tell a page about the app and its artifacts holds the
@@ -40,8 +41,8 @@ func TestOriginKeyInNoBindingResult(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	holder := &Holder{}
-	holder.Publish(&Deps{
+	holder := &appcore.Holder{}
+	holder.Publish(&appcore.Deps{
 		Config:    config.Config{DataDir: d.Data, DBPath: d.DB, ArtifactsDir: d.Artifacts},
 		Store:     db,
 		Artifacts: artifacts.New(db.DB(), d.Artifacts, nil),
@@ -62,7 +63,7 @@ func TestOriginKeyInNoBindingResult(t *testing.T) {
 		}
 		results = append(results, result)
 	}
-	service.grants.add([]string{page}) // as if the user had picked it
+	service.grants.Add([]string{page}) // as if the user had picked it
 	add(info.Get())
 	add(info.ArtifactURL("notes"))
 	add(info.ArtifactURLs([]string{"notes", "other"}))

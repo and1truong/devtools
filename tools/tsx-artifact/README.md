@@ -100,7 +100,7 @@ send them away):
   folders in any case, and `__MACOSX`;
 - files whose name says they hold keys, credentials or other secrets, such as `*.pem`, `*.key`,
   `*.env`, `id_rsa*`, `credentials*.json` or `*.sqlite`. The whole list is
-  [`ccviewer/internal/artifacts/sensitive.json`](../../ccviewer/internal/artifacts/sensitive.json),
+  [`core/artifacts/sensitive.json`](../../core/artifacts/sensitive.json),
   the same file the app's import uses. Case does not count; a folder of such a name is not
   left out.
 
@@ -157,5 +157,5 @@ make vendor && bun test tools/tsx-artifact/
 cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -run TSX ./e2e/   # opens windows
 ```
 
-The titles of TSX sources are checked against `ccviewer/testdata/tsx-titles.json`, which the
+The titles of TSX sources are checked against `core/testdata/tsx-titles.json`, which the
 app's Go code passes too.

@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"ccviewer/internal/insights"
-	"ccviewer/internal/projects"
-	"ccviewer/internal/sessions"
-	"ccviewer/internal/store"
+	"devtools/core/insights"
+	"devtools/core/projects"
+	"devtools/core/sessions"
+	"devtools/core/store"
 )
 
 // finderEnvironment leaves the process, and so claude, with what an app opened

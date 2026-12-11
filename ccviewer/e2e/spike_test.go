@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/store"
-	"ccviewer/internal/tsxvendor"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
+	"devtools/core/store"
+	"devtools/core/tsxvendor"
 )
 
 // The early isolation proof (docs/plan/06-slices.md S7b, S7c and S15): a hostile

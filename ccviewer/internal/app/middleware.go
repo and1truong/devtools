@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/redact"
+	"devtools/core/redact"
 )
 
 // RedactErrors is the middleware that redacts every error a bound method

@@ -9,15 +9,16 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/store"
-	"ccviewer/internal/testenv"
+	"devtools/core/appcore"
+	"devtools/core/artifacts"
+	"devtools/core/store"
+	"devtools/core/testenv"
 )
 
 func TestArtifactsServiceImports(t *testing.T) {
 	ctx := context.Background()
 	d := testenv.Isolate(t)
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	service := NewArtifacts(holder, NewWindows(false))
 
 	if _, err := service.Inspect(ctx, []string{"/x"}); err == nil || err.Error() != "starting" {
@@ -37,7 +38,7 @@ func TestArtifactsServiceImports(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	holder.Publish(&Deps{Artifacts: artifacts.New(db.DB(), d.Artifacts, nil)})
+	holder.Publish(&appcore.Deps{Artifacts: artifacts.New(db.DB(), d.Artifacts, nil)})
 
 	page := filepath.Join(d.Root, "page.html")
 	if err := os.WriteFile(page, []byte("<title>Page</title>"), 0o600); err != nil {
@@ -61,7 +62,7 @@ func TestArtifactsServiceImports(t *testing.T) {
 }
 
 func TestArtifactsPickFiles(t *testing.T) {
-	service := NewArtifacts(&Holder{}, NewWindows(false))
+	service := NewArtifacts(&appcore.Holder{}, NewWindows(false))
 	var asked []mygo.OpenDialogOptions
 	var answer []string
 	service.open = func(o mygo.OpenDialogOptions) ([]string, error) { // never the real dialog

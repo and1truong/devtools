@@ -1,0 +1,26 @@
+{
+  "accept": [
+    "/",
+    "/?week=all&tag=a+b",
+    "/s/-Users-a-my.app%2Fid",
+    "/s/x/m/1b2c",
+    "/artifacts/spike"
+  ],
+  "reject": [
+    "",
+    "s/x",
+    "//example.com/",
+    "///example.com/",
+    "/\\example.com",
+    "\\\\example.com",
+    "/\t/example.com",
+    "/a b",
+    "/\n",
+    "https://example.com/",
+    "artifact://files/a/x/",
+    "mygo://localhost/",
+    "file:///etc/hosts",
+    "javascript:alert(1)",
+    "/%zz"
+  ]
+}

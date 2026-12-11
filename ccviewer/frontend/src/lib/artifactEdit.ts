@@ -20,7 +20,7 @@ export function clipChars(text: string, max: number): string {
 
 /**
  * The tag as the app will store it, so that the drawer shows what is saved. The
- * rules are those of normalizeTag in internal/artifacts/validate.go.
+ * rules are those of normalizeTag in core/artifacts/validate.go.
  */
 export function normalizeTag(tag: string): string {
   let out = "";

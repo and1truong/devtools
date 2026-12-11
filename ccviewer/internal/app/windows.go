@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+
+	"devtools/core/appcore"
 )
 
 // Windows opens the app's own windows, the trusted ones that call the bound
@@ -18,7 +20,7 @@ type Windows struct {
 	// prompts asks the user before a link opens or a download is saved.
 	prompts prompter
 	// grants are the paths the pages may import from.
-	grants *pathGrants
+	grants *appcore.PathGrants
 
 	mu   sync.Mutex
 	open []*mygo.Window // oldest first; may hold closed ones
@@ -31,7 +33,7 @@ type Windows struct {
 // the app, which SetPath does not move, so a run with its own data directory
 // would otherwise read and write that of the user's app.
 func NewWindows(isolateStorage bool) *Windows {
-	w := &Windows{prompts: newPrompter(), grants: &pathGrants{}}
+	w := &Windows{prompts: newPrompter(), grants: &appcore.PathGrants{}}
 	if isolateStorage {
 		w.session = mygo.NewEphemeralSession()
 	}
@@ -53,7 +55,7 @@ func (ws *Windows) options() mygo.WindowOptions {
 
 // Open opens an app window at the route.
 func (ws *Windows) Open(route string) error {
-	if err := CheckRoute(route); err != nil {
+	if err := appcore.CheckRoute(route); err != nil {
 		return err
 	}
 	w := mygo.NewWindow(ws.options())
@@ -73,7 +75,7 @@ func (ws *Windows) Open(route string) error {
 }
 
 // fileDropped records what was dropped on an app window.
-func (ws *Windows) fileDropped(e *mygo.FileDropEvent) { ws.grants.add(e.Paths) }
+func (ws *Windows) fileDropped(e *mygo.FileDropEvent) { ws.grants.Add(e.Paths) }
 
 // OpenMain opens the window the app starts with.
 func (ws *Windows) OpenMain() {

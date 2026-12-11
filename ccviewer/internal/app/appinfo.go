@@ -8,13 +8,14 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 
-	"ccviewer/internal/artifactfs"
+	"devtools/core/appcore"
+	"devtools/core/artifactfs"
 )
 
 // AppInfo describes the running app to its pages and does for them what only
 // the app can: windows, links, the clipboard.
 type AppInfo struct {
-	deps    *Holder
+	deps    *appcore.Holder
 	windows *Windows
 }
 
@@ -31,7 +32,7 @@ type Info struct {
 }
 
 // NewAppInfo returns the service.
-func NewAppInfo(deps *Holder, windows *Windows) *AppInfo {
+func NewAppInfo(deps *appcore.Holder, windows *Windows) *AppInfo {
 	return &AppInfo{deps: deps, windows: windows}
 }
 
@@ -86,7 +87,7 @@ func (a *AppInfo) OpenWindow(route string) error {
 // own pages call it for a link the user follows: only their main frame can
 // reach it, so it asks nothing.
 func (a *AppInfo) OpenExternal(url string) error {
-	if !ExternalURL(url) {
+	if !appcore.ExternalURL(url) {
 		return errors.New("only http, https and mailto links can be opened")
 	}
 	return a.windows.prompts.openExternal(url)

@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/store"
-	"ccviewer/internal/tsxvendor"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
+	"devtools/core/store"
+	"devtools/core/tsxvendor"
 )
 
 type tsxCase struct {

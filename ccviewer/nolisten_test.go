@@ -77,33 +77,36 @@ func listenerUses(t *testing.T, filename string, src any) []string {
 	return uses
 }
 
-// Every file of the module, whatever its build tags, tests included.
+// Every file of the module and of core, which is linked into it, whatever
+// their build tags, tests included.
 func TestNoListenInSource(t *testing.T) {
-	checked := 0
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if path != "." && (strings.HasPrefix(d.Name(), ".") || path == "build" || path == "frontend") {
-				return filepath.SkipDir
+	for root, atLeast := range map[string]int{".": 20, "../core": 50} {
+		checked := 0
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if path != root && (strings.HasPrefix(d.Name(), ".") || path == filepath.Join(root, "build") || path == filepath.Join(root, "frontend")) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			checked++
+			for _, use := range listenerUses(t, path, nil) {
+				t.Error(use)
 			}
 			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
+		if checked < atLeast {
+			t.Fatalf("only %d files checked in %s", checked, root)
 		}
-		checked++
-		for _, use := range listenerUses(t, path, nil) {
-			t.Error(use)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked < 20 {
-		t.Fatalf("only %d files checked", checked)
 	}
 }
 

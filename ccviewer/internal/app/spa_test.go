@@ -12,6 +12,8 @@ import (
 	"testing/fstest"
 
 	"github.com/egoist/mygo"
+
+	"devtools/core/appcore"
 )
 
 // MyGo serves index.html for a missing path only when it has no extension, so
@@ -51,7 +53,7 @@ func TestSPARoutesServeIndex(t *testing.T) {
 			t.Errorf("%q: %v", s.Path, err)
 			continue
 		}
-		if err := CheckRoute(s.Path); err != nil {
+		if err := appcore.CheckRoute(s.Path); err != nil {
 			t.Errorf("%q cannot be opened in a new window: %v", s.Path, err)
 		}
 		if strings.Contains(u.EscapedPath(), "%2F") {

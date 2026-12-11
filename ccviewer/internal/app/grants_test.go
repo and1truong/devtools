@@ -8,9 +8,10 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/store"
-	"ccviewer/internal/testenv"
+	"devtools/core/appcore"
+	"devtools/core/artifacts"
+	"devtools/core/store"
+	"devtools/core/testenv"
 )
 
 // grantFixture is the bound service over an empty library, and a directory for
@@ -27,7 +28,7 @@ type grantFixture struct {
 func newGrantFixture(t *testing.T) *grantFixture {
 	t.Helper()
 	d := testenv.Isolate(t)
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	windows := NewWindows(false)
 	service := NewArtifacts(holder, windows)
 	db, err := store.Open(context.Background(), d.DB)
@@ -40,7 +41,7 @@ func newGrantFixture(t *testing.T) *grantFixture {
 			t.Fatal(err)
 		}
 	}
-	holder.Publish(&Deps{Artifacts: artifacts.New(db.DB(), d.Artifacts, nil)})
+	holder.Publish(&appcore.Deps{Artifacts: artifacts.New(db.DB(), d.Artifacts, nil)})
 	f := &grantFixture{t: t, windows: windows, service: service, dir: t.TempDir()}
 	service.open = func(mygo.OpenDialogOptions) ([]string, error) { return f.picked, nil } // never the real dialog
 	return f

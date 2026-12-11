@@ -13,11 +13,12 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
-	"ccviewer/internal/config"
-	"ccviewer/internal/store"
-	"ccviewer/internal/testenv"
+	"devtools/core/appcore"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
+	"devtools/core/config"
+	"devtools/core/store"
+	"devtools/core/testenv"
 )
 
 // R5: the window of an artifact goes to the files of that artifact only.
@@ -187,7 +188,7 @@ func TestArtifactWindowKeepsItsTitle(t *testing.T) {
 func TestArtifactWindowBindingAndSchemeSource(t *testing.T) {
 	ctx := context.Background()
 	d := testenv.Isolate(t)
-	holder := &Holder{}
+	holder := &appcore.Holder{}
 	service := NewArtifacts(holder, NewWindows(false))
 	var opened []string
 	var files []string
@@ -217,7 +218,7 @@ func TestArtifactWindowBindingAndSchemeSource(t *testing.T) {
 		}
 	}
 	list := artifacts.New(db.DB(), d.Artifacts, nil)
-	holder.Publish(&Deps{Config: config.Config{ArtifactsDir: d.Artifacts}, Artifacts: list, OriginKey: testKey})
+	holder.Publish(&appcore.Deps{Config: config.Config{ArtifactsDir: d.Artifacts}, Artifacts: list, OriginKey: testKey})
 	page := filepath.Join(d.Root, "report.tsx")
 	if err := os.WriteFile(page, []byte("// @title Q3 <report>\nexport default () => null\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -279,7 +280,8 @@ func TestArtifactWindowBindingAndSchemeSource(t *testing.T) {
 }
 
 // S18: the path a page gives for a file of an artifact stays under that
-// artifact.
+// artifact (the rule is appcore.ArtifactFile), and what it lets through is on
+// the artifact's own origin.
 func TestArtifactWindowFile(t *testing.T) {
 	root := t.TempDir()
 	items := filepath.Join(root, "items")
@@ -307,20 +309,6 @@ func TestArtifactWindowFile(t *testing.T) {
 	} {
 		write(name)
 	}
-	link := func(target, name string) {
-		t.Helper()
-		if err := os.Symlink(target, filepath.Join(items, "demo", name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	link(filepath.Join(root, "private.txt"), "absolute.txt")
-	link(filepath.Join("..", "outside.txt"), "up.txt")
-	link(filepath.Join("..", "other"), "neighbor")
-	// A folder of an artifact that is itself a link out of items.
-	if err := os.Symlink(filepath.Join(items, "demo", "..", ".."), filepath.Join(items, "linked")); err != nil {
-		t.Fatal(err)
-	}
-
 	for rel, want := range map[string]string{
 		"":                        "",
 		"index.md":                "index.md",
@@ -334,7 +322,7 @@ func TestArtifactWindowFile(t *testing.T) {
 		"..dots":                  "..dots",
 		"bare/../sub/./page.html": "sub/page.html",
 	} {
-		got, err := artifactFile(items, "demo", rel)
+		got, err := appcore.ArtifactFile(items, "demo", rel)
 		if err != nil || got != want {
 			t.Errorf("%q: %q, %v, want %q", rel, got, err, want)
 			continue
@@ -352,49 +340,8 @@ func TestArtifactWindowFile(t *testing.T) {
 			}
 		}
 	}
-	for _, rel := range []string{
-		".",
-		"./",
-		"sub/..",
-		"..",
-		"../",
-		"../outside.txt",
-		"../other/index.html",
-		"../../private.txt",
-		"sub/../../outside.txt",
-		"/etc/hosts",
-		filepath.Join(items, "demo", "index.md"),
-		"//other/index.html",
-		"..\\outside.txt",
-		"sub\\page.html",
-		"index.md\x00",
-		"\x00",
-		"%2e%2e/outside.txt",
-		"%2e%2e%2foutside.txt",
-		"artifact://files/a/other/index.html",
-		"https://example.invalid/",
-		"file:///etc/hosts",
-		"index.md?x=1",
-		"index.md#top",
-		"missing.md",
-		"sub",
-		"bare/",
-		"index.md/",
-		"index.md/x",
-		"absolute.txt",
-		"up.txt",
-		"neighbor/index.html",
-		"neighbor/",
-		string([]byte{0xff, 0xfe}),
-		strings.Repeat("a/", 5000) + "x",
-	} {
-		if got, err := artifactFile(items, "demo", rel); !errors.Is(err, artifacts.ErrBadPath) {
-			t.Errorf("%q: %q, %v, want bad path", rel, got, err)
-		}
-	}
-	for _, id := range []string{"gone", "linked"} {
-		if got, err := artifactFile(items, id, "private.txt"); !errors.Is(err, artifacts.ErrBadPath) {
-			t.Errorf("%s: %q, %v, want bad path", id, got, err)
-		}
+	// What is refused, and why, is the table of appcore.TestArtifactFile.
+	if got, err := appcore.ArtifactFile(items, "demo", "../outside.txt"); !errors.Is(err, artifacts.ErrBadPath) {
+		t.Errorf("a file outside the artifact: %q, %v", got, err)
 	}
 }

@@ -8,5 +8,5 @@ node_modules/
 mygo_windows_*.syso
 
 # generated TSX vendor bundle (the placeholder stays so go:embed has a directory)
-/ccviewer/internal/tsxvendor/dist/*
-!/ccviewer/internal/tsxvendor/dist/README.md
+/core/tsxvendor/dist/*
+!/core/tsxvendor/dist/README.md

@@ -7,26 +7,27 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
+	"devtools/core/appcore"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
 )
 
 // Artifacts gives the pages the artifacts and their metadata. Their files are
 // served on the artifact scheme, never through here, except the text of a
 // Markdown artifact.
 type Artifacts struct {
-	deps *Holder
+	deps *appcore.Holder
 	// open shows the system's dialog to choose files.
 	open func(mygo.OpenDialogOptions) ([]string, error)
 	// show opens the window of an artifact.
 	show func(key artifactfs.OriginKey, id, title, file string) error
 	// grants are the paths that may be imported: those of PickFiles and of
 	// drops on the app's windows.
-	grants *pathGrants
+	grants *appcore.PathGrants
 }
 
 // NewArtifacts returns the service.
-func NewArtifacts(deps *Holder, windows *Windows) *Artifacts {
+func NewArtifacts(deps *appcore.Holder, windows *Windows) *Artifacts {
 	return &Artifacts{deps: deps, open: mygo.Dialog.Open, show: windows.OpenArtifact, grants: windows.grants}
 }
 
@@ -52,7 +53,7 @@ func (a *Artifacts) OpenWindow(ctx context.Context, id string, relPath ...string
 	switch len(relPath) {
 	case 0:
 	case 1:
-		if file, err = artifactFile(filepath.Join(d.Config.ArtifactsDir, "items"), id, relPath[0]); err != nil {
+		if file, err = appcore.ArtifactFile(filepath.Join(d.Config.ArtifactsDir, "items"), id, relPath[0]); err != nil {
 			return err
 		}
 	default:
@@ -87,7 +88,7 @@ func (a *Artifacts) PickFiles(ctx context.Context, mode string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	a.grants.add(paths)
+	a.grants.Add(paths)
 	return append([]string{}, paths...), nil
 }
 
@@ -99,7 +100,7 @@ func (a *Artifacts) Inspect(ctx context.Context, paths []string) (artifacts.Arti
 	if err != nil {
 		return artifacts.ArtifactInspection{}, err
 	}
-	if paths, err = a.grants.check(paths); err != nil {
+	if paths, err = a.grants.Check(paths); err != nil {
 		return artifacts.ArtifactInspection{}, err
 	}
 	return d.Artifacts.Inspect(ctx, paths)
@@ -112,7 +113,7 @@ func (a *Artifacts) Create(ctx context.Context, req artifacts.ArtifactCreate) (a
 	if err != nil {
 		return artifacts.ArtifactCreated{}, err
 	}
-	if req.Paths, err = a.grants.check(req.Paths); err != nil {
+	if req.Paths, err = a.grants.Check(req.Paths); err != nil {
 		return artifacts.ArtifactCreated{}, err
 	}
 	return d.Artifacts.Create(ctx, req)

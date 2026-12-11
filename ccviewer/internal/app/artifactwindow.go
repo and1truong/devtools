@@ -9,17 +9,14 @@ package app
 
 import (
 	"net/url"
-	"os"
-	"path"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
 
-	"ccviewer/internal/artifactfs"
-	"ccviewer/internal/artifacts"
+	"devtools/core/artifactfs"
+	"devtools/core/artifacts"
 )
 
 // AllowArtifactNavigation reports whether the main frame of the window of the
@@ -40,46 +37,7 @@ func AllowArtifactNavigation(goos string, key artifactfs.OriginKey, id, rawURL s
 	return ok && !slices.ContainsFunc(strings.Split(rest, "/"), func(s string) bool { return s == "." || s == ".." })
 }
 
-// artifactFile checks a path a page gives for a file of the artifact id, below
-// items, and returns it cleaned: relative, with "/", ending in "/" for a folder,
-// which stands for its index.html. "" is the page of the artifact itself.
-// Anything that is not a file of that artifact is artifacts.ErrBadPath. The id
-// must be valid.
-func artifactFile(items, id, rel string) (string, error) {
-	if rel == "" {
-		return "", nil
-	}
-	file := path.Clean(rel)
-	// Localize refuses what leads out of the folder: "..", an absolute path, a
-	// NUL and what the system would not read as a plain relative path. No file
-	// of an artifact has a backslash (spec 09 line 35).
-	name, err := filepath.Localize(file)
-	if err != nil || file == "." || strings.Contains(rel, `\`) {
-		return "", artifacts.ErrBadPath
-	}
-	if strings.HasSuffix(rel, "/") {
-		file += "/"
-		name = filepath.Join(name, "index.html")
-	}
-	// As the scheme opens it: os.Root refuses what leads outside it, symlinks
-	// included, first for <id> inside items, then for the file inside <id>.
-	root, err := os.OpenRoot(items)
-	if err != nil {
-		return "", artifacts.ErrBadPath
-	}
-	defer root.Close()
-	item, err := root.OpenRoot(id)
-	if err != nil {
-		return "", artifacts.ErrBadPath
-	}
-	defer item.Close()
-	if info, err := item.Stat(name); err != nil || !info.Mode().IsRegular() {
-		return "", artifacts.ErrBadPath
-	}
-	return file, nil
-}
-
-// artifactFileURL is the address of a file of an artifact as artifactFile
+// artifactFileURL is the address of a file of an artifact as appcore.ArtifactFile
 // returned it. Every segment is escaped, so a name cannot start a query or a
 // fragment.
 func artifactFileURL(goos string, key artifactfs.OriginKey, id, file string) string {
@@ -128,7 +86,7 @@ func (ws *Windows) artifactOptions(title string) mygo.WindowOptions {
 }
 
 // OpenArtifact opens the window of an artifact, with its stored title, at a
-// file artifactFile returned, "" for the page of the artifact. It is not an app
+// file appcore.ArtifactFile returned, "" for the page of the artifact. It is not an app
 // window: Focus leaves it alone.
 func (ws *Windows) OpenArtifact(key artifactfs.OriginKey, id, title, file string) error {
 	if !artifactfs.ValidID(id) {

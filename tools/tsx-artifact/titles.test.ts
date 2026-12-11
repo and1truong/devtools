@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import table from "../../ccviewer/testdata/tsx-titles.json";
+import table from "../../core/testdata/tsx-titles.json";
 import { chooseTitle, cleanTitle, contentTitle } from "./titles";
 
 describe("the table shared with the Go code", () => {

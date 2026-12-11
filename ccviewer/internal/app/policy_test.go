@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"devtools/core/appcore"
 )
 
 func TestPolicyNavigation(t *testing.T) {
@@ -193,7 +195,7 @@ func TestPolicyWindowOpen(t *testing.T) {
 			}
 			answered(t, g)
 			var want []string
-			if ExternalURL(u) {
+			if appcore.ExternalURL(u) {
 				want = append(want, "confirm "+u)
 				if open {
 					want = append(want, "open "+u)
@@ -212,12 +214,12 @@ func TestPolicyWindowOpen(t *testing.T) {
 		}
 	}
 	for _, u := range external {
-		if !ExternalURL(u) {
+		if !appcore.ExternalURL(u) {
 			t.Errorf("%q is not external", u)
 		}
 	}
 	for _, u := range ignored {
-		if ExternalURL(u) {
+		if appcore.ExternalURL(u) {
 			t.Errorf("%q is external", u)
 		}
 	}
@@ -357,38 +359,12 @@ func TestPolicyDownload(t *testing.T) {
 	}
 }
 
+// What a route may be is appcore.CheckRoute's table; the window opener applies
+// it before any window is made.
 func TestPolicyRoute(t *testing.T) {
-	for _, route := range []string{
-		"/",
-		"/?week=all&tag=a+b",
-		"/s/-Users-a-my.app%2Fid",
-		"/s/x/m/1b2c",
-		"/artifacts/spike",
-	} {
-		if err := CheckRoute(route); err != nil {
+	for _, route := range []string{"/", "/s/-Users-a-my.app%2Fid"} {
+		if err := appcore.CheckRoute(route); err != nil {
 			t.Errorf("%q: %v", route, err)
-		}
-	}
-	for _, route := range []string{
-		"",
-		"s/x",
-		"//example.com/",
-		"///example.com/",
-		"/\\example.com",
-		"\\\\example.com",
-		"/\t/example.com",
-		"/a b",
-		"/\n",
-		"https://example.com/",
-		"artifact://files/a/x/",
-		"mygo://localhost/",
-		"file:///etc/hosts",
-		"javascript:alert(1)",
-		"/%zz",
-		"/" + strings.Repeat("a", maxRoute),
-	} {
-		if err := CheckRoute(route); err == nil {
-			t.Errorf("%q was accepted", route)
 		}
 	}
 	// Refused before any window is made: this test has no application.

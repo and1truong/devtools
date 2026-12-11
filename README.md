@@ -4,7 +4,10 @@
 
 Desktop viewer for Claude Code sessions and artifacts, built with
 [MyGo](https://github.com/egoist/mygo) v0.11.1. Version 0.1.0, macOS first. No web server and
-no TCP listener. Plan: `docs/plan/00-overview.md`.
+no TCP listener. Plan: `docs/plan/00-overview.md`. The packages that do not depend on the desktop
+framework (transcripts, sessions, projects, insights, artifacts, the artifact handler, the
+store) live in the Go module `core/`, which `ccviewer/` imports; `ccweb/` (plan:
+`docs/ccweb/`) is to use it too.
 
 - **Sessions:** the list and conversations of the Claude Code transcripts on this machine, with
   cost, tools, models and sub-agents; names, projects and tags; moving a session to the Trash.
@@ -115,10 +118,11 @@ the test files and packages).
 
 ```sh
 make vendor      # the TSX vendor bundle the app embeds (build and test-go run it)
-make vet         # gofmt and go vet
+make vet         # gofmt and go vet, in core, ccviewer and ccweb
 make typecheck   # tsc --noEmit
 make generate    # regenerate ccviewer/frontend/src/mygo.ts after a bound Go signature changes
-make test-go     # Go unit tests
+make test-core   # Go unit tests of the shared core module
+make test-go     # Go unit tests: core, then ccviewer
 make test-ts     # TypeScript unit tests
 make e2e-spike   # artifact isolation in the real webview; opens windows
 make e2e         # every real-webview test; slow, opens windows

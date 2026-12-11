@@ -19,7 +19,7 @@ export interface Environment {
   stderr: (text: string) => void;
 }
 
-export const vendorFolder = join(import.meta.dir, "../../ccviewer/internal/tsxvendor/dist");
+export const vendorFolder = join(import.meta.dir, "../../core/tsxvendor/dist");
 
 /** Does what argv asks and returns the exit status. */
 export async function main(argv: readonly string[], env: Environment): Promise<number> {

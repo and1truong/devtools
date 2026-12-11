@@ -19,7 +19,7 @@ import {
 
 describe("normalizeTag", () => {
   // The cases of TestCleanTags and TestCleanTagsUnicode, in
-  // internal/artifacts/validate_test.go.
+  // core/artifacts/validate_test.go.
   test("as the app stores a tag", () => {
     const cases: [string, string][] = [
       ["Q3 Report", "q3-report"],

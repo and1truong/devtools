@@ -10,13 +10,13 @@ Rules (from the user's instructions, binding for every agent):
   S19, S20, the final full run, and the **isolation rule** below.
 - **Isolation rule** *(added after S8)*: any slice or fix whose diff touches an isolation
   file runs `make e2e-spike` **once**, after its fast tests pass and before it commits, and
-  says so in the commit body. Isolation files: `ccviewer/internal/artifactfs/**`, `ccviewer/internal/app/{policy,windows,origins,confirm,artifactwindow,appinfo}.go`, `ccviewer/frontend/index.html`, `ccviewer/frontend/src/app/artifacts/ArtifactFrame.tsx`, `ccviewer/frontend/src/lib/frames.ts`, any frontend file that renders an `<iframe>` (thumbnail, create-form preview, viewer), `ccviewer/e2e/**`, `ccviewer/testdata/hostile/**`.
+  says so in the commit body. Isolation files: `core/artifactfs/**` *(moved from `ccviewer/internal/artifactfs/**` by ccweb W1; it is an isolation file of both apps)*, `ccviewer/internal/app/{policy,windows,origins,confirm,artifactwindow,appinfo}.go`, `ccviewer/frontend/index.html`, `ccviewer/frontend/src/app/artifacts/ArtifactFrame.tsx`, `ccviewer/frontend/src/lib/frames.ts`, any frontend file that renders an `<iframe>` (thumbnail, create-form preview, viewer), `ccviewer/e2e/**`, `ccviewer/testdata/hostile/**`.
   Rows below name it where the plan already knows the slice touches them; the rule applies
   even where a row does not. (S8 touched `ArtifactFrame.tsx` and `frames.ts` without running
   it: the coordinator runs `make e2e-spike` once on ff19c5a.)
 - Never run tests against the real `~/.claude`, OS Trash or app data dir. Every Go test
   uses `t.TempDir()` and sets `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`
-  (helper `internal/testenv.Isolate(t)` from S2). TS tests touch no real paths. Only exception
+  (helper `core/testenv.Isolate(t)`, from S2, in `ccviewer/internal/testenv` until ccweb W1). TS tests touch no real paths. Only exception
   for the OS Trash: manual checklist item M14, which the user performs (`06-slices.md`).
 - No test calls the real `claude` CLI (fake executable only) or the network, except the
   named smoke call `make smoke-claude` (S6b) and the summary the user generates in the
@@ -29,7 +29,7 @@ Rules (from the user's instructions, binding for every agent):
 
 | Kind | Tool | Where | Speed |
 |---|---|---|---|
-| Go unit | `go test` | `ccviewer/internal/**/…_test.go`, `ccviewer/*_test.go` | fast |
+| Go unit | `go test` | `core/**/…_test.go`, `ccviewer/internal/**/…_test.go`, `ccviewer/*_test.go` *(the packages other than `ccviewer/internal/app` moved to `core/` in ccweb W1; rows of earlier slices below name `ccviewer/internal/X`, read `core/X`, run with `cd core && go test ./X/`)* | fast |
 | TS unit | `bun test` | `ccviewer/frontend/src/lib/**/*.test.ts`, `ccviewer/frontend/*.test.ts`, `ccviewer/tsxvendor/**/*.test.ts` (from S14), `tools/tsx-artifact/*.test.ts` | fast |
 | Typecheck/lint | `tsc --noEmit`, `gofmt -l`, `go vet` | whole tree | fast |
 | Static security | `security.test.ts`, `frontend/scan.test.ts`, `nolisten_test.go`, `scheme_test.go` | see `04-security.md` §4 | fast |
@@ -47,8 +47,8 @@ Rules (from the user's instructions, binding for every agent):
 | `make web` | `bun ccviewer/frontend/build.ts` (`Bun.build` as `bun build --target browser --production`, plus the one change of G15; from S17) + copies `index.html` (one CSP for every platform, R6; `CCV_PLATFORM` removed in S7c) + the R7 scan of the scripts in `dist` (`bun ccviewer/frontend/scan.ts ccviewer/frontend/dist`; *Final review*, was a `grep`). The only step that bundles the app's pages: `build` depends on it, and `mygo build` (so `sandbox-app`, `run-sandbox` and the e2e harness) runs it as `buildCommand` of `mygo.json` |
 | `make build` | `vendor web generate` then `go tool mygo build` under the same guard env and check as `make generate` (it runs `main()` in generate mode too) |
 | `make release` | *(from S21)* as `make build`, with `-tags mygo_noinspector` set and the caller's `GOFLAGS`, `MYGO_INSPECTOR`, `MYGO_AUTOMATION` and `MYGO_LDFLAGS` kept out |
-| `make run-sandbox` (alias `make dev`, added in a4879b1; not `mygo dev`) | builds with `-tags e2e`, creates temp dirs, copies `ccviewer/testdata/sessions` into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7). The build is `mygo build` with `GOFLAGS=-tags=e2e MYGO_INSPECTOR=1` under the guard env (`mygo_noinspector` would turn automation off); the temp directory is left behind. The only way to run the app interactively; `mygo dev` is not used (it runs the real app against the real data dir) |
-| `make test-go` | `vendor` then `cd ccviewer && go test ./...` (`internal/tsxvendor` checks the built bundle) |
+| `make run-sandbox` (alias `make dev`, added in a4879b1; not `mygo dev`) | builds with `-tags e2e`, creates temp dirs, copies `core/testdata/sessions` (`ccviewer/testdata/sessions` until ccweb W1) into one, runs the app with `CCV_DATA_DIR`, `CC_SESSIONS_DIR`, `CC_TRASH_DIR`, `CC_ARTIFACTS_DIR`, `CC_VIEWER_DB`, `CCV_CONFIG`, `MYGO_AUTOMATION=<tmp>/app.sock` (from S7). The build is `mygo build` with `GOFLAGS=-tags=e2e MYGO_INSPECTOR=1` under the guard env (`mygo_noinspector` would turn automation off); the temp directory is left behind. The only way to run the app interactively; `mygo dev` is not used (it runs the real app against the real data dir) |
+| `make test-go` | `vendor` then `cd core && go test ./...` and `cd ccviewer && go test ./...` (`core/tsxvendor` checks the built bundle); `make test-core` runs the first only; `make vet` covers core, ccviewer and ccweb *(ccweb W1)* |
 | `make test-ts` | `vendor` then `bun test ccviewer/frontend ccviewer/tsxvendor tools/tsx-artifact` (the TSX tool's hostile test runs the real tool, which copies the built bundle; *from S20*) |
 | `make smoke-claude` | `cd ccviewer && CCV_SMOKE_CLAUDE=1 go test -tags smoke -count=1 -v -run TestClaudeSmoke ./smoke/` (from S6b; calls a model, only where §3 names it, not part of `test-all`) |
 | `make e2e-spike` | `make vendor web && cd ccviewer && CCV_E2E=1 go test -tags e2e -count=1 -timeout 5m -run TestIsolationSpike ./e2e/` (from S7b; from S15 it includes the `tsx_runtime` subtest in the same app launch) |
