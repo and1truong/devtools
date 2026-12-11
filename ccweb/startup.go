@@ -371,6 +371,18 @@ func reportFailure(h host, err error) {
 	logFailure(h, "cannot start", err)
 }
 
+// reportOpenFailure prints why `ccweb open` stops, redacted, on standard error
+// only: the command reads the data directory and creates nothing in it, so no
+// <data>/logs/ccweb.log.
+func reportOpenFailure(h host, err error) {
+	var user userError
+	if errors.As(err, &user) {
+		fmt.Fprintln(h.stderr, redact.String(string(user)))
+		return
+	}
+	fmt.Fprintf(h.stderr, "ccweb: cannot open: %s\n", redact.String(err.Error()))
+}
+
 // logFailure records what failed on standard error and in the log file. It
 // returns the text as recorded, tokens masked.
 func logFailure(h host, what string, cause error) string {

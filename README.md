@@ -252,8 +252,9 @@ from every other artifact. Rules WR1-WR18: `docs/ccweb/02-security.md`. What to 
   they cannot call ccweb's API, read the app page or other artifacts' data, or see your
   transcripts. Import only what you would open in a browser.
 - **Other programs of your user** on this Mac, and browser extensions, are trusted: they can
-  read `~/.claude` anyway. The ccweb cookie is also sent to other servers on `127.0.0.1`
-  (cookies ignore ports), which cannot read it.
+  read `~/.claude` anyway. Other servers on `127.0.0.1` do receive the ccweb
+  cookie (cookies ignore ports); only the JavaScript of their pages cannot read it (it is
+  `HttpOnly`).
 - **The launch URL with the token can stay in the browser's history;** it stops working when
   ccweb exits. An artifact opened in its own tab leaves its address in the history.
 - **Differences from the desktop app:** tabs instead of windows (use the browser's Back and

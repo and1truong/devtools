@@ -40,7 +40,7 @@ Existing targets keep their meaning (ccviewer's `07-tests.md` §2), with the W1 
 | `make vendor` | — | unchanged command; output `core/tsxvendor/dist` from W1 |
 | `make test-core` | W1 | `vendor` then `cd core && go test ./...` |
 | `make test-go` | W1 | `vendor` then `cd core && go test ./...` and `cd ccviewer && go test ./...` |
-| `make ccweb-web` | W3 | `rm -rf ccweb/frontend/dist && bun ccweb/frontend/build.ts && cp ccweb/frontend/index.html ccweb/frontend/dist/ && bun ccviewer/frontend/scan.ts ccweb/frontend/dist` (W2: placeholder only) |
+| `make ccweb-web` | W3 | `find ccweb/frontend/dist -mindepth 1 ! -name README.md -delete` (the tracked `README.md` placeholder stays, so `go:embed` compiles on a fresh checkout) `&& bun ccweb/frontend/build.ts && cp ccweb/frontend/index.html ccweb/frontend/dist/ && bun ccviewer/frontend/scan.ts ccweb/frontend/dist` (W2: placeholder only) |
 | `make ccweb-build` | W2 | `vendor ccweb-web` (W3 on) then `cd ccweb && CGO_ENABLED=0 go build -trimpath -o build/ccweb .` |
 | `make test-ccweb` | W2 | `vendor` then `cd ccweb && go test ./...`; then (final review) the probe build's cheap tests: `go test -tags probe ./internal/probe/ ./cmd/probereport/` and `go test -tags probe -run Probe .` |
 | `make test-ccweb-ts` | W3 | `bun test ccweb/frontend` |

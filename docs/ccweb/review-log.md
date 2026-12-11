@@ -21,6 +21,30 @@ Decisions, not defects:
   target whose purpose is to open the browser on the sandbox (`04-tests.md`). Tests and
   the smoke harness set it (WR18).
 
+## Security review (after W8)
+
+Fixed, one commit each (`fix(ccweb-security): ...`); the four findings:
+
+1. Upload (`upload.ts`): `skippedPart` lacked the sensitive-name list, so `id_rsa`, `*.pem`,
+   `credentials*.json`, `*.tfstate` and the like were read and written plain under
+   `<data>/uploads` for up to an hour. The client now uses `core/artifacts/sensitive.json`
+   (one list) and sends such files with size 0, as for hidden ones; `skip-cases.json` has
+   sensitive rows read by the Go and the TS test. `uploads/` is also emptied at shutdown.
+2. Upload cap: `begin()` could evict an upload that was being written or sat between Inspect
+   and Create, and `remove()` read `kept.granted` without `Uploads.mu` (a data race). Only a
+   whole upload older than the 5 min grace is evicted; with none, the new upload gets `429`.
+   The place is reserved under the lock before the directory is made.
+3. Bounds (WR15): `IdleTimeout` of 60 s so idle keep-alive connections close;
+   `ReadTimeout` and `WriteTimeout` stay unset on purpose (they would cut off a 200 MiB upload
+   or an event stream). A test pins the four values.
+4. Upload limits (WR11): `maxManifest` was documented as ample but a valid manifest is about
+   16 MiB, so it is computed from the limits and the body cap is 200 MiB + manifest cap +
+   part framing. File names refuse Unicode Cf characters (bidi overrides, zero-width, BOM,
+   soft hyphen) that make a name read as another.
+
+Probes pending: the changes touch isolation files (`upload.go`, `server.go`), so the user's probe run
+still applies (`04-tests.md` section 1).
+
 ## W6 and the W0 results that are not in
 
 W6 was built before the user ran the W0 spike (`05-spike-results.md` has no browser

@@ -40,7 +40,7 @@ sessions only.
 
 | # | Check | Result |
 |---|---|---|
-| C1 | The browser opens signed in; reload keeps working; a new private window at `http://127.0.0.1:P/` shows the 401 text; `ccweb open` signs it in. | pending |
+| C1 | The browser opens signed in; reload keeps working; a new private window at `http://127.0.0.1:P/` shows the 401 text; `ccweb open` opens the launch URL in the default browser (it cannot sign in a private window: open the URL from `<sandbox>/data/ccweb.url` there to check that a window with the cookie works). | pending |
 | C2 | Session list: filters, week navigation, search; Cmd+click a row opens a tab at that session. | pending |
 | C3 | Session detail and single message page: paging, sub-agents, full tool call, section rail, Back/Forward (toolbar and Cmd+[ / Cmd+]). | pending |
 | C4 | Rename a session; trash a session (goes to the sandbox `CC_TRASH_DIR`). | pending |

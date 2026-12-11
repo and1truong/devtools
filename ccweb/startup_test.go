@@ -641,6 +641,10 @@ func TestOpenSubcommand(t *testing.T) {
 	if code := run(ctx, []string{"open"}, h); code != 1 || stderr.String() != "ccweb is not running\n" {
 		t.Errorf("not running: %d %q", code, stderr.String())
 	}
+	// `ccweb open` only reads: not even the data directory is made for it.
+	if _, err := os.Stat(dirs.Data); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ccweb open created %s: %v", dirs.Data, err)
+	}
 	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -667,6 +671,10 @@ func TestOpenSubcommand(t *testing.T) {
 		if len(opener.opened()) != before {
 			t.Errorf("%q reached the opener", bad)
 		}
+	}
+	// Failures went to stderr only: no logs directory appeared.
+	if _, err := os.Stat(filepath.Join(dirs.Data, "logs")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ccweb open made <data>/logs: %v", err)
 	}
 }
 

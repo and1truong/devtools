@@ -146,7 +146,7 @@ Fatal = redacted message on stderr and in `<data>/logs/ccweb.log`, exit 1 (no di
 without the query string.
 
 `ccweb open`: resolve the data dir as above (no lock, no DB), read `ccweb.url`, run
-`/usr/bin/open` with it; `ccweb is not running` (exit 1) if the file is missing. Never prints
+`/usr/bin/open` with it; it writes nothing (no data dir, no `logs/ccweb.log`, errors on stderr only); `ccweb is not running` (exit 1) if the file is missing. Never prints
 the URL.
 
 Environment: everything `core/config` reads (`CCV_DATA_DIR`, `CC_SESSIONS_DIR`,

@@ -46,7 +46,8 @@ task names before writing code.
 ## ccweb (`ccweb/`, plan in `docs/ccweb/`)
 
 - The listener (`net.Listen`, `http.Server`) exists only in `ccweb/internal/server`, on
-  `127.0.0.1` and nothing else (WR1); `ccweb/nolisten_test.go` enforces it. `ccviewer/` and
+  `127.0.0.1` and nothing else (WR1), plus `ccweb/cmd/spike` (the W0 test tool, not part of the
+  program); `ccweb/nolisten_test.go` enforces both. `ccviewer/` and
   `core/` still never listen. No other dependency than `devtools/core` in `ccweb/go.mod`.
 - Agents never run `make ccweb-sandbox`, `make ccweb-probe`, `ccweb/build/ccweb` or
   `ccweb/build/ccweb-probe`: they open the user's browser and read the user's data. Servers run

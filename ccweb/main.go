@@ -83,7 +83,13 @@ func run(ctx context.Context, args []string, h host) int {
 		return usage(h.stderr)
 	}
 	if err != nil {
-		reportFailure(h, err)
+		if cmd == "open" {
+			// A reader of the data directory: it writes nothing there, the log
+			// included (docs/ccweb/01-architecture.md section 3).
+			reportOpenFailure(h, err)
+		} else {
+			reportFailure(h, err)
+		}
 		return 1
 	}
 	return 0
