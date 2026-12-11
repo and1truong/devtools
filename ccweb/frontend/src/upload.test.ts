@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { CallError } from "./rpc.ts";
 import {
   MAX_BYTES,
+  FOLDER_EMPTY,
   NOTHING_CHOSEN,
   TOO_LARGE,
   TOO_MANY_FILES,
@@ -303,7 +304,7 @@ describe("pickFiles", () => {
     expect(sent!.manifest.dirs).toEqual(["node_modules"]);
   });
 
-  test("cancel gives [] and uploads nothing; an empty choice is a cancel too", async () => {
+  test("cancel gives [] and uploads nothing; an empty file choice is a cancel too", async () => {
     const never = async () => {
       throw new Error("must not upload");
     };
@@ -313,10 +314,22 @@ describe("pickFiles", () => {
     expect(await cancelled).toEqual([]);
     expect(a.state.removed).toBe(1);
     const b = fakeInput();
-    const empty = pickFiles("folder", env(b, never));
+    const empty = pickFiles("file", env(b, never));
     b.input.files = [];
     b.listeners.change!();
     expect(await empty).toEqual([]);
+  });
+
+  test("an empty folder is not a cancel: it rejects with a short text", async () => {
+    const never = async () => {
+      throw new Error("must not upload");
+    };
+    const a = fakeInput();
+    const empty = pickFiles("folder", env(a, never));
+    a.input.files = [];
+    a.listeners.change!();
+    await expect(empty).rejects.toThrow(FOLDER_EMPTY);
+    expect(a.state.removed).toBe(1);
   });
 
   test("a failed upload and a refused choice reject", async () => {

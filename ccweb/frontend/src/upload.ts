@@ -16,6 +16,7 @@ export const TOO_MANY_FILES = "too many files (limit 2000)";
 export const TOO_LARGE = "upload too large (limit 200 MB)";
 export const NOTHING_CHOSEN = "Choose a file, folder or zip to continue";
 export const FOLDER_UNREADABLE = "The folder could not be read";
+export const FOLDER_EMPTY = "The folder is empty";
 
 /** The kinds of file the picker offers, as Artifacts.PickFiles("file") asks. */
 export const FILE_ACCEPT = ".html,.htm,.md,.tsx,.jsx,.zip";
@@ -231,7 +232,8 @@ export interface PickerEnv {
  * Artifacts.PickFiles: opens the browser's dialog for a file or a folder (the
  * click is made before this returns: a browser opens nothing for a click that
  * comes after an await), then uploads the choice. Resolves [] when the user
- * cancels, else the path of the upload.
+ * cancels, rejects with FOLDER_EMPTY for a folder with no file, else the path
+ * of the upload.
  */
 export function pickFiles(mode: PickMode, env: PickerEnv): Promise<string[]> {
   const input = env.createInput();
@@ -243,7 +245,9 @@ export function pickFiles(mode: PickMode, env: PickerEnv): Promise<string[]> {
     input.addEventListener("change", () => {
       const files = Array.from(input.files ?? []);
       input.remove();
-      if (files.length === 0) return resolve([]);
+      // The input is new, so a change with no file is a folder with nothing in
+      // it (a cancel is the other event): say so, the screen shows the text.
+      if (files.length === 0) return mode === "folder" ? reject(new CallError("Artifacts.PickFiles", FOLDER_EMPTY)) : resolve([]);
       try {
         void env.upload(prepareInput(files, mode)).then((path) => resolve([path]), reject);
       } catch (error) {
