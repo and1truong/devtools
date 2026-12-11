@@ -1,6 +1,6 @@
 # W0 spike results
 
-Status: **spike built and self-checked; browser results not collected yet.** The agent that
+Status: **spike built and self-checked; the automatic probes ran once in headless Chrome (section 5); the click-through probes, Firefox and Safari are not collected yet.** The agent that
 built it did not open any browser. The tables in section 3 are filled after the user has run the
 spike (section 1) and a later agent has read `results.jsonl`. Decisions in section 4 are open
 until then (answers already given: own data dir; Chrome and Firefox only if Safari fails).
@@ -123,3 +123,29 @@ S1 time to first byte with `[::1]` also listened on.
 | S9 after `await fetch`: opened or blocked per browser (decides whether `tabs.ts` must stay synchronous) | |
 | S14: tab at which the fetch stalls (confirms the D2 design) | |
 | Accept for W0 (S1-S5 pass in Chrome and Firefox) | |
+
+## 5. Headless Chrome run (automatic probes only)
+
+Run by an agent, not the user: `/tmp` copy of the spike on port 18911, Chrome (the installed
+`Google Chrome.app`) with `--headless=new`, a temporary profile, `--virtual-time-budget=15000`,
+IPv4 only (no `-v6`). The probes that start by themselves ran; the ones that need a click
+(S1-tab, S3-popup, S7-link/typed-url, S8-clipboard, S9, S10, S13, S14) did not. 54 rows. Headless
+Chrome is not the user's normal window, so the user's own run still stands (section 1).
+
+| Probe | Chrome (headless) |
+|---|---|
+| S1 frame, IPv4 only | PASS: A 9 ms, B 11 ms to first byte. No `[::1]` listener needed here (U2 holds for Chrome) |
+| S2 `parent.document`, `top.document`, `top.location` | PASS: all threw `SecurityError` (A and B) |
+| S3 cookie on requests from A/B | PASS: `cookieSeen=false` on every request from an artifact host; no-cors POST and form POST arrive without the cookie; JSON fetch stops at the `OPTIONS`, 405 |
+| S4 CSP | PASS: `effectiveDirective=frame-src`, `blockedURI=https://example.invalid/x` shape recorded as a URL (check the row for exact form) |
+| S5 script/style of B in A | PASS: both blocked. Image loaded (4x4). Fetch of B's file rejected |
+| S6 storage | PASS: `app`, `h…aa:frame`, `h…bb:frame` are separate |
+| S7 POST, EventSource | PASS: arrive with the app cookie; `Sec-Fetch-Site` rows in `requests.jsonl` not reviewed here |
+| S8 secure context | PASS: true on app and on both artifact hosts |
+| S10 `cancel` event supported | PASS: `true` (the dialog itself was not exercised) |
+| S11 service worker | PASS: `Service-Worker: script` was sent for both hosts, the server answered 403, registration rejected |
+| S12 `Domain=localhost` | PASS: `document.cookie` stays empty on both hosts |
+
+So U1, U2 (Chrome), U3, U5, U7, U11 (event exists only), U-S4 and U14 hold in Chrome. Still
+open: Firefox, Safari, the click probes (S9 `window.open`, S10 folder, S13, S14), and the
+user's own run. The design does not need to change for Chrome.
