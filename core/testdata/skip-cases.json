@@ -1,5 +1,5 @@
 {
-  "comment": "What the import leaves out for its NAME alone (core/artifacts skippedPart), as the browser's upload.ts applies it: a hidden name, except .well-known, anywhere in the path, and node_modules as a directory. Case does not count. Names of sensitive files (sensitive.json) are not here: the browser does not know them, the import drops them. part is what skippedPart returns: the path up to the first skipped name, ending in / when that is a directory; empty when nothing is skipped. dir says whether the path itself is a directory.",
+  "comment": "What the import leaves out for its NAME alone (core/artifacts skippedPart), as the browser's upload.ts applies it: a hidden name, except .well-known, anywhere in the path, and node_modules as a directory. Case does not count. Names of sensitive files (core/artifacts/sensitive.json) are skipped too, by both; a sensitive file is a leaf, so its part is its whole path. part is what skippedPart returns: the path up to the first skipped name, ending in / when that is a directory; empty when nothing is skipped. dir says whether the path itself is a directory.",
   "cases": [
     { "path": "index.html", "dir": false, "part": "" },
     { "path": "css/main.css", "dir": false, "part": "" },
@@ -42,6 +42,34 @@
     { "path": ".hidden/node_modules/x", "dir": false, "part": ".hidden/" },
     { "path": "node_modules/.hidden", "dir": false, "part": "node_modules/" },
 
-    { "path": "node_modules", "dir": false, "part": "" }
+    { "path": "node_modules", "dir": false, "part": "" },
+
+    { "path": "id_rsa", "dir": false, "part": "id_rsa" },
+    { "path": "id_rsa.pub", "dir": false, "part": "id_rsa.pub" },
+    { "path": "ssh/ID_ED25519", "dir": false, "part": "ssh/ID_ED25519" },
+    { "path": "keys/server.pem", "dir": false, "part": "keys/server.pem" },
+    { "path": "SERVER.KEY", "dir": false, "part": "SERVER.KEY" },
+    { "path": "credentials.json", "dir": false, "part": "credentials.json" },
+    { "path": "cfg/Credentials-prod.JSON", "dir": false, "part": "cfg/Credentials-prod.JSON" },
+    { "path": "client_secret_1.json", "dir": false, "part": "client_secret_1.json" },
+    { "path": "deploy/prod.env", "dir": false, "part": "deploy/prod.env" },
+    { "path": "secrets.yaml", "dir": false, "part": "secrets.yaml" },
+    { "path": "infra/terraform.tfstate", "dir": false, "part": "infra/terraform.tfstate" },
+    { "path": "infra/terraform.tfstate.backup", "dir": false, "part": "infra/terraform.tfstate.backup" },
+    { "path": "data/app.sqlite", "dir": false, "part": "data/app.sqlite" },
+    { "path": "data/app.SQLite3", "dir": false, "part": "data/app.SQLite3" },
+    { "path": "a/serviceAccountKey.json", "dir": false, "part": "a/serviceAccountKey.json" },
+    { "path": ".git/id_rsa", "dir": false, "part": ".git/" },
+    { "path": "node_modules/x.pem", "dir": false, "part": "node_modules/" },
+    { "path": "keys.pem/readme.md", "dir": false, "part": "" },
+    { "path": "keys.pem", "dir": true, "part": "" },
+    { "path": "id_rsa", "dir": true, "part": "" },
+    { "path": "id_rsa/x.txt", "dir": false, "part": "" },
+    { "path": "credentials.md", "dir": false, "part": "" },
+    { "path": "env.ts", "dir": false, "part": "" },
+    { "path": "my-credentials.json", "dir": false, "part": "" },
+    { "path": "a.pem.md", "dir": false, "part": "" },
+    { "path": "secrets.yaml.md", "dir": false, "part": "" },
+    { "path": "\u0130D_RSA", "dir": false, "part": "\u0130D_RSA" }
   ]
 }

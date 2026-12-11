@@ -5,6 +5,8 @@
 // nothing; the listeners get placeholders and the server says so.
 
 import type { FileDrop } from "mygo-runtime";
+// The list of the app's import, not a copy of it (bundled, as the TSX tool does).
+import sensitive from "../../../core/artifacts/sensitive.json";
 import { CallError, failureText, type FetchFn } from "./rpc.ts";
 
 /** The import's own limits (core/artifacts/import.go), with its texts. */
@@ -34,20 +36,33 @@ export interface Prepared {
   blobs: Blob[];
 }
 
+// path.Match of Go, as far as the list uses it: "*" and plain characters.
+const sensitivePatterns = sensitive.names.map(
+  (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`),
+);
+
+// strings.ToLower of Go, which unlike JavaScript turns "\u0130" into a plain "i".
+const lower = (name: string) => name.replaceAll("\u0130", "i").toLowerCase();
+
 /**
  * What the import leaves out of p by its names alone: a hidden name (except
- * .well-known) anywhere in the path, or node_modules as a directory, and nothing
- * else. It is the path up to the first such name, ending in "/" when that is a
- * directory, and "" when nothing is skipped. The same as skippedPart in
- * core/artifacts, without the list of sensitive file names, which only the
- * import knows; core/testdata/skip-cases.json holds both to it.
+ * .well-known) anywhere in the path, node_modules as a directory, or a file whose
+ * name is in core/artifacts/sensitive.json (keys, credentials, state files). It is
+ * the path up to the first such name, ending in "/" when that is a directory, and
+ * "" when nothing is skipped. The same as skippedPart in core/artifacts;
+ * core/testdata/skip-cases.json holds both to it. A file that is left out is not
+ * read: nothing of it leaves the browser.
  */
 export function skippedPart(path: string, isDir: boolean): string {
   const segments = path.split("/");
   for (let i = 0; i < segments.length; i++) {
     const dir = isDir || i < segments.length - 1;
-    const name = segments[i]!.toLowerCase();
-    if (!((name.startsWith(".") && name !== ".well-known") || (dir && name === "node_modules"))) continue;
+    const name = lower(segments[i]!);
+    const skip =
+      (name.startsWith(".") && name !== ".well-known") ||
+      (dir && name === "node_modules") ||
+      (!dir && sensitivePatterns.some((pattern) => pattern.test(name)));
+    if (!skip) continue;
     return segments.slice(0, i + 1).join("/") + (dir ? "/" : "");
   }
   return "";

@@ -485,6 +485,25 @@ func TestUploadsLeftoversAreRemoved(t *testing.T) {
 	r.stop(t)
 }
 
+// An upload is the user's file in plain; it does not wait for the next start.
+func TestUploadsAreRemovedAtShutdown(t *testing.T) {
+	dirs := testenv.Isolate(t)
+	h, _, _, _ := testHost(t, map[string]string{"CCWEB_PORT": "0", "CCWEB_NO_OPEN": "1"})
+	r := start(t, h, dirs)
+	r.launchURL(t)
+	file := filepath.Join(dirs.Data, "uploads", "0123456789abcdef", "r", "id_rsa")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.stop(t)
+	if _, err := os.Stat(filepath.Join(dirs.Data, "uploads", "0123456789abcdef")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("an upload survived the shutdown: %v", err)
+	}
+}
+
 func TestStaleLaunchURLIsReplaced(t *testing.T) {
 	dirs := testenv.Isolate(t)
 	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {

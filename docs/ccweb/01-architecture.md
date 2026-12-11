@@ -317,14 +317,15 @@ recover after a reset). Pure parts (id bookkeeping, dispatch) in `events.ts` wit
 
 Client (`upload.ts`): builds the manifest from `<input>` files (`webkitRelativePath`) or from
 `webkitGetAsEntry` walks. It applies the import's skip rule (hidden names except
-`.well-known`, `node_modules` directories, `core/artifacts/pathrules.go:120-135`): a skipped
-directory is listed in `dirs` and not walked; a skipped file is sent with size 0 (so the
-import still notes it). Same case table `core/testdata/skip-cases.json` in a Go test and a TS
+`.well-known`, `node_modules` directories, and the file names of `core/artifacts/sensitive.json`,
+which the bundle imports so that there is one list; `core/artifacts/pathrules.go`): a skipped
+directory is listed in `dirs` and not walked; a skipped file (hidden or sensitive) is not read
+and is sent with size 0 (so the import still notes it). Same case table `core/testdata/skip-cases.json` in a Go test and a TS
 test.
 
 Clean-up: after `Artifacts.Create` succeeds, its upload dir is removed and its grant
 revoked. At most 4 upload dirs at a time (the oldest is removed and revoked first); a sweep at
-each upload removes dirs older than 1 h; startup empties `uploads/`.
+each upload removes dirs older than 1 h; startup and shutdown empty `uploads/`.
 
 ## 9. Native replacements
 

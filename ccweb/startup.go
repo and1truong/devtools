@@ -119,6 +119,11 @@ func serve(ctx context.Context, h host) (err error) {
 		if launchFile != "" {
 			os.Remove(launchFile)
 		}
+		// What was uploaded is the user's file, plain, and nothing imports it
+		// once the server is gone: it does not wait for the next start.
+		if rerr := os.RemoveAll(filepath.Join(dataDir, "uploads")); rerr != nil {
+			log.Printf("removing the uploads: %s", redact.String(rerr.Error()))
+		}
 		if cerr := deps.Locks.Close(); cerr != nil {
 			log.Printf("releasing the locks: %s", redact.String(cerr.Error()))
 		}

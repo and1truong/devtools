@@ -60,6 +60,17 @@ describe("prepareInput", () => {
     expect(p.blobs[0]!.size).toBe(0);
   });
 
+  test("a sensitive file is not read either: size 0, whatever its folder", () => {
+    for (const name of ["id_rsa", "ID_ED25519.pub", "server.pem", "credentials.json", "prod.env", "terraform.tfstate", "data.sqlite"]) {
+      const p = prepareInput([new File(["SECRET"], name)], "file");
+      expect(p.manifest.files).toEqual([{ path: name, size: 0 }]);
+      expect(p.blobs[0]!.size).toBe(0);
+    }
+    const p = prepareInput([picked("site/index.html", "<p>"), picked("site/keys/id_rsa", "PRIVATE"), picked("site/credentials.json", "{}"), picked("site/notes.md", "n")], "folder");
+    expect(sizes(p)).toEqual({ "index.html": 3, "keys/id_rsa": 0, "credentials.json": 0, "notes.md": 1 });
+    expect(p.blobs.map((b) => b.size)).toEqual(p.manifest.files.map((f) => f.size));
+  });
+
   test("a folder: the first segment is the root, paths are relative to it, blobs in manifest order", () => {
     const p = prepareInput([picked("site/index.html", "<p>"), picked("site/css/a/b.css", "p{}"), picked("site/pages/x.html", "x")], "folder");
     expect(p.manifest.root).toBe("site");
@@ -159,6 +170,15 @@ describe("prepareEntry", () => {
     expect(sizes(p)["css/deep/d.css"]).toBe(4);
     expect([...p.manifest.dirs].sort()).toEqual([".git", "node_modules"]);
     expect(entered).toBe(false);
+    expect(p.blobs.map((b) => b.size)).toEqual(p.manifest.files.map((f) => f.size));
+  });
+
+  test("a sensitive file of a dropped folder is not opened", async () => {
+    let opened = 0;
+    const key: EntryLike = { ...fileEntry("id_rsa", "PRIVATE"), file: (ok) => (opened++, ok(new File(["PRIVATE"], "id_rsa"))) };
+    const p = await prepareEntry(dirEntry("site", [fileEntry("index.html", "<p>"), dirEntry("ssh", [key]), fileEntry("prod.env", "K=1")]));
+    expect(sizes(p)).toEqual({ "index.html": 3, "ssh/id_rsa": 0, "prod.env": 0 });
+    expect(opened).toBe(0);
     expect(p.blobs.map((b) => b.size)).toEqual(p.manifest.files.map((f) => f.size));
   });
 
