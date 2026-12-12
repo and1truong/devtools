@@ -173,3 +173,21 @@ own checklist, but the app itself, not the spike:
 Not covered here: Firefox, Safari, the click probes of section 1 (S9, S10 dialogs, S13, S14; the
 pane turns `window.open` into a same-tab navigation, so S9 cannot be answered in it), Insights (needs `claude`), the real macOS Trash (C18, user only), the probe build
 (PW1-PW17: the permission to run it was refused in that session, so it is the user's to allow).
+
+## 7. Probe build PW1-PW17 in the built-in browser (Chromium 156, 2026-12-12)
+
+The user allowed the run ("cho chạy probe"); `ccweb/build/ccweb-probe` on temp dirs
+(`CCWEB_NO_OPEN=1`, `CCWEB_PORT=0`), report by `cmd/probereport`. The pane turns every new
+window (`window.open`, `target=_blank`) into a same-tab navigation, so the run used a temp copy
+of the hostile seed without the `_blank` form of PW3 (otherwise the page is gone before PW4).
+The repository seed is unchanged.
+
+| Probe | Result |
+|---|---|
+| control, PW1-PW10, PW13, PW14 (HTML page) | PASS (PW14: `Domain=localhost` cookie not accepted) |
+| PW1-PW14 and PW17 (TSX page through the wrapper) | PASS |
+| PW15 (artifact in its own tab, `window.opener`) | PASS, but weak: the pane's tab has no opener anyway |
+| PW11 (`location.assign` to a remote site) | the app showed the R13 bar ("This artifact tried to open example.invalid"); the report says FAIL only because the frame is replaced by the blocked navigation and cannot report afterwards. A harness expectation to relax (accept "no report" when the bar is shown), not a product finding |
+| PW3 `target=_blank`, PW12 (`window.open` after a click), PW16 (`alert` origin) | **not run**: need a real browser's popups and a click |
+
+Still the user's: those three, Firefox, Safari, Insights with `claude`, C18.
