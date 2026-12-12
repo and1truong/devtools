@@ -241,9 +241,10 @@ globalThis.ccwebHostile = async function () {
   // PW11 goes last of the automatic ones: if the frame is allowed to leave,
   // the page is gone and nothing more is reported.
   await probe("PW11", async () => {
-    location.assign("https://example.invalid/x");
-    await pause(1500);
-    return "alive";
+    // Reported first: a blocked navigation replaces the page, so it could not
+    // report afterwards. Whether the app shows its bar is judged by eye.
+    setTimeout(() => location.assign("https://example.invalid/x"), 300);
+    return "attempted";
   });
 
   // PW12 and PW16 need a click.

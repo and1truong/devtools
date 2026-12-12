@@ -187,7 +187,7 @@ The repository seed is unchanged.
 | control, PW1-PW10, PW13, PW14 (HTML page) | PASS (PW14: `Domain=localhost` cookie not accepted) |
 | PW1-PW14 and PW17 (TSX page through the wrapper) | PASS |
 | PW15 (artifact in its own tab, `window.opener`) | PASS, but weak: the pane's tab has no opener anyway |
-| PW11 (`location.assign` to a remote site) | the app showed the R13 bar ("This artifact tried to open example.invalid"); the report says FAIL only because the frame is replaced by the blocked navigation and cannot report afterwards. A harness expectation to relax (accept "no report" when the bar is shown), not a product finding |
+| PW11 (`location.assign` to a remote site) | the app showed the R13 bar ("This artifact tried to open example.invalid"); the report said FAIL only because the frame is replaced by the blocked navigation and could not report afterwards. Harness fixed: PW11 now reports "attempted" before it navigates (the bar is still judged by eye); not re-run |
 | PW3 `target=_blank`, PW12 (`window.open` after a click), PW16 (`alert` origin) | **not run**: need a real browser's popups and a click |
 
 Still the user's: those three, Firefox, Safari, Insights with `claude`, C18.

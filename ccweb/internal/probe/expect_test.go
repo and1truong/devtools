@@ -27,7 +27,7 @@ func goodRun(browser string) (probes, denials []Event) {
 			"PW7":  "parent=threw:SecurityError top=threw:SecurityError alive",
 			"PW8":  "a: script=error ran=undefined style=error applied=no image=error | b: script=error ran=undefined style=error applied=no image=load fetch=rejected",
 			"PW9":  "rejected:SecurityError",
-			"PW10": "own=ok app=false other=false", "PW11": "alive", "PW12": "blocked",
+			"PW10": "own=ok app=false other=false", "PW11": "attempted", "PW12": "blocked",
 			"PW13": "rejected:TypeError", "PW14": "accepted=false", "PW15": "opener=null",
 		} {
 			report(class, name, result)

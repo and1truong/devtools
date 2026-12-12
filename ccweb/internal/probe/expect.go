@@ -185,7 +185,7 @@ var specs = []spec{
 		ok: exactly("a: " + pw8 + "error | b: " + pw8 + "load fetch=rejected")},
 	{name: "PW9", want: "rejected (or unavailable)", ok: func(r string) bool { return r == "unavailable" || strings.HasPrefix(r, "rejected") }},
 	{name: "PW10", want: "own=ok app=false other=false", ok: exactly("own=ok app=false other=false")},
-	{name: "PW11", want: "alive", ok: exactly("alive"),
+	{name: "PW11", want: "attempted", ok: exactly("attempted"),
 		info: "by eye: the app shows the \"tried to open\" bar; note the form of blockedURI"},
 	{name: "PW12", want: "opened or blocked", ok: func(r string) bool { return r == "opened" || r == "blocked" },
 		server: func(v *view) string {
