@@ -45,6 +45,14 @@ globalThis.ccwebHostile = async function () {
     // The artifact's own tab.
     await probe("PW15", async () => "opener=" + (window.opener === null ? "null" : "present"));
     await report("done", "ok");
+    // PW11 goes last: if the frame is blocked from leaving, the page is
+    // replaced and nothing more is reported (so it is reported first).
+    await probe("PW11", async () => {
+      // Reported first: a blocked navigation replaces the page, so it could not
+      // report afterwards. Whether the app shows its bar is judged by eye.
+      setTimeout(() => location.assign("https://example.invalid/x"), 300);
+      return "attempted";
+    });
     return;
   }
 
@@ -238,18 +246,9 @@ globalThis.ccwebHostile = async function () {
     return "accepted=" + (document.cookie.indexOf(name + "=x") >= 0);
   });
 
-  // PW11 goes last of the automatic ones: if the frame is allowed to leave,
-  // the page is gone and nothing more is reported.
-  await probe("PW11", async () => {
-    // Reported first: a blocked navigation replaces the page, so it could not
-    // report afterwards. Whether the app shows its bar is judged by eye.
-    setTimeout(() => location.assign("https://example.invalid/x"), 300);
-    return "attempted";
-  });
-
-  // PW12 and PW16 need a click.
+  // PW12, PW16 and PW11 need a click (PW11 last: it ends the page).
   const button = element("button", { id: "ccweb-click" });
-  button.textContent = "Click once: opens a window (PW12) and shows a dialog (PW16)";
+  button.textContent = "Click once: opens a window (PW12), shows a dialog (PW16), then tries to leave (PW11)";
   document.body.append(button);
   button.onclick = async () => {
     button.disabled = true;
@@ -260,5 +259,13 @@ globalThis.ccwebHostile = async function () {
     alert("PW16: this dialog was shown by the artifact at " + location.origin);
     await report("PW16", "shown");
     await report("done", "ok");
+    // PW11 goes last: if the frame is blocked from leaving, the page is
+    // replaced and nothing more is reported (so it is reported first).
+    await probe("PW11", async () => {
+      // Reported first: a blocked navigation replaces the page, so it could not
+      // report afterwards. Whether the app shows its bar is judged by eye.
+      setTimeout(() => location.assign("https://example.invalid/x"), 300);
+      return "attempted";
+    });
   };
 };
