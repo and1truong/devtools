@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"devtools/core/transcript"
 )
@@ -412,5 +413,67 @@ func TestMainChainGoesOnBelowTheCommittedTip(t *testing.T) {
 	}
 	if got := strings.Join(texts, "|"); got != "hello|one|again|two|last" {
 		t.Errorf("messages = %q", got)
+	}
+}
+
+func TestCyclicParentLinksDoNotHang(t *testing.T) {
+	f := newFixture(t)
+	f.session("s1", "", "/w", "m", 1000, 2000, nil, 0)
+	f.node("s1", nodeSpec{node: 0, parent: ptr(1), role: "user", content: "a", created: "2026-01-01T00:00:00Z"})
+	f.node("s1", nodeSpec{node: 1, parent: ptr(0), role: "assistant", content: "b", created: "2026-01-01T00:00:01Z"})
+	d := Open(f.path)
+	defer d.Close()
+	type result struct {
+		s   *transcript.Session
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		s, err := d.Load(context.Background(), "s1")
+		done <- result{s, err}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.s == nil || len(got.s.Main.Entries) != 2 {
+			t.Errorf("session = %+v", got.s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Load did not return on a cycle of parent links")
+	}
+}
+
+func TestSubagentChainDoesNotTakeTheMainConversation(t *testing.T) {
+	f := newFixture(t)
+	f.session("s1", "", "/work/app", "swe-2-high", 1000, 2000, 3, 0)
+	f.node("s1", nodeSpec{node: 0, role: "system", content: "You are Devin", created: "2026-01-01T00:00:00Z", meta: `{"is_system_prefix":true}`})
+	f.node("s1", nodeSpec{node: 1, parent: ptr(0), role: "user", content: "main hello", created: "2026-01-01T00:00:01Z"})
+	call := map[string]any{"id": "call-sub", "name": "run_subagent", "arguments": map[string]any{"title": "t", "profile": "p", "task": "x"}}
+	f.node("s1", nodeSpec{node: 2, parent: ptr(1), role: "assistant", content: "main answer", created: "2026-01-01T00:00:02Z", calls: []map[string]any{call}})
+	f.node("s1", nodeSpec{node: 3, parent: ptr(2), role: "tool", content: "Subagent agent_id=abc123 completed successfully:\nDone", created: "2026-01-01T00:00:03Z", toolID: "call-sub"})
+	// The sub-agent chain forks from the shared system prompt.
+	f.node("s1", nodeSpec{node: 10, parent: ptr(0), role: "system", content: "You are a subagent of Devin", created: "2026-01-01T00:00:01Z"})
+	f.node("s1", nodeSpec{node: 11, parent: ptr(10), role: "user", content: "sub task", created: "2026-01-01T00:00:01Z"})
+	f.node("s1", nodeSpec{node: 12, parent: ptr(11), role: "assistant", content: "sub answer", created: "2026-01-01T00:00:02Z"})
+	f.exec(`INSERT INTO subagent_heads (session_id, agent_id, chain_node_id, updated_at) VALUES ('s1', 'abc123', 12, 1)`)
+	d := Open(f.path)
+	defer d.Close()
+	s, err := d.Load(context.Background(), "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Subagents) != 1 {
+		t.Fatalf("subagents = %+v", s.Subagents)
+	}
+	a := s.Subagents[0]
+	if len(a.Transcript.Entries) != 3 {
+		t.Fatalf("subagent entries = %d, want 3", len(a.Transcript.Entries))
+	}
+	for _, e := range a.Transcript.Entries {
+		if e.Message != nil && strings.Contains(e.Message.Text(), "main ") {
+			t.Errorf("the subagent took a message of the main conversation: %q", e.Message.Text())
+		}
 	}
 }

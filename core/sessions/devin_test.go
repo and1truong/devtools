@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"devtools/core/devin"
@@ -103,5 +104,24 @@ func TestDevinRenameAndTrash(t *testing.T) {
 	}
 	if _, err := os.Stat(fixture.Path()); err != nil {
 		t.Errorf("the Devin database is gone: %v", err)
+	}
+}
+
+func TestDevinListReportsADamagedDatabase(t *testing.T) {
+	dirs := testenv.Isolate(t)
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	if err := os.WriteFile(path, []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app, err := store.Open(ctx, dirs.DevinViewerDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	cli := devin.Open(path)
+	defer cli.Close()
+	service := NewDevin(cli, app.DB())
+	if _, err := service.List(ctx); err == nil {
+		t.Error("a damaged Devin database gave an empty list and no error")
 	}
 }

@@ -90,7 +90,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	found, err := s.src.scan(ctx)
 	if err != nil {
 		// The error is that of the context, or of reading the source.
-		return result, ctx.Err()
+		return result, err
 	}
 	summaries, err := s.summaries(ctx, found)
 	if err != nil {

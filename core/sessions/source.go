@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"devtools/core/devin"
+	"devtools/core/redact"
 	"devtools/core/transcript"
 )
 
@@ -57,8 +58,9 @@ func (f *fileSource) root() string {
 }
 
 // scan returns the session files below the root, without following symbolic
-// links. It fails when the root cannot be read; a directory further down that
-// cannot be is left out.
+// links. A root that is missing, not a directory or unreadable gives no
+// sessions and no error (docs/plan/03-gap-decisions.md G4); a directory further
+// down that cannot be read is left out.
 func (f *fileSource) scan(ctx context.Context) ([]location, error) {
 	root := f.root()
 	var found []location
@@ -67,7 +69,7 @@ func (f *fileSource) scan(ctx context.Context) ([]location, error) {
 			return ctx.Err()
 		}
 		if path == root {
-			return err
+			return nil
 		}
 		if err != nil {
 			return nil // the walk goes on without it
@@ -160,7 +162,7 @@ func devinKey(info devin.Info) fileKey {
 func (d *devinSource) scan(ctx context.Context) ([]location, error) {
 	infos, err := d.db.Sessions(ctx)
 	if err != nil {
-		log.Printf("reading the Devin sessions: %v", err)
+		log.Printf("reading the Devin sessions: %s", redact.String(err.Error()))
 		return nil, err
 	}
 	found := make([]location, 0, len(infos))

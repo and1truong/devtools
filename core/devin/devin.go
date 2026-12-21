@@ -319,7 +319,10 @@ func (d *DB) Load(ctx context.Context, id string) (*transcript.Session, error) {
 		if _, ok := byID[h.chainNode]; !ok {
 			continue
 		}
-		ids := reachable(byID, h.chainNode)
+		// A sub-agent chain has a root of its own in the sessions seen; should
+		// one ever fork from the main chain, the main conversation is not part
+		// of its transcript.
+		ids := reachableOutside(byID, h.chainNode, mainIDs)
 		t := buildTranscript(nodes, byID, ids, row, failed)
 		subagents = append(subagents, &transcript.Subagent{AgentID: h.agentID, Transcript: t})
 	}
@@ -483,6 +486,7 @@ func mainChain(nodes []*node, byID map[int]*node, mainChainID *int) map[int]bool
 	// The main chain goes on below main_chain_id while the session is live:
 	// follow the newest child that goes on itself, a duplicate leaf aside.
 	children := childrenOf(nodes)
+	visited := map[int]bool{tip: true}
 	for {
 		kids := children[tip]
 		if len(kids) == 0 {
@@ -504,18 +508,31 @@ func mainChain(nodes []*node, byID map[int]*node, mainChainID *int) map[int]bool
 				next = k
 			}
 		}
+		if visited[next] {
+			break // a damaged parent link
+		}
+		visited[next] = true
 		tip = next
 	}
 	return reachable(byID, tip)
 }
 
+// reachable returns the ids of the nodes that make up the chain ending at tip:
+// its ancestors, and what any of them was compacted from. A damaged link that
+// closes a cycle ends the walk.
 func reachable(byID map[int]*node, tip int) map[int]bool {
+	return reachableOutside(byID, tip, nil)
+}
+
+// reachableOutside is reachable without the nodes of exclude: a walk stops
+// before one of them instead of taking it and its ancestors.
+func reachableOutside(byID map[int]*node, tip int, exclude map[int]bool) map[int]bool {
 	seen := map[int]bool{}
 	stack := []int{tip}
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if seen[x] {
+		if seen[x] || exclude[x] {
 			continue
 		}
 		n, ok := byID[x]
@@ -524,7 +541,7 @@ func reachable(byID map[int]*node, tip int) map[int]bool {
 		}
 		// The chain from the root to x, and what it was compacted from.
 		for y := n; y != nil; y = parentOf(y, byID) {
-			if seen[y.id] {
+			if seen[y.id] || exclude[y.id] {
 				break
 			}
 			seen[y.id] = true
@@ -567,25 +584,35 @@ func rootsOf(nodes []*node) []int {
 }
 
 func rootOf(id int, byID map[int]*node) int {
+	seen := map[int]bool{}
 	n := byID[id]
-	for n != nil && n.parent != nil {
+	for n != nil {
+		if seen[n.id] {
+			return -1 // a damaged parent link that closes a cycle
+		}
+		seen[n.id] = true
+		if n.parent == nil {
+			return n.id
+		}
 		next := byID[*n.parent]
 		if next == nil {
-			break
+			return n.id
 		}
 		n = next
 	}
-	if n == nil {
-		return -1
-	}
-	return n.id
+	return -1
 }
 
 func subtreeSize(root int, children map[int][]int) int {
 	size, stack := 0, []int{root}
+	seen := map[int]bool{}
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
+		if seen[x] {
+			continue
+		}
+		seen[x] = true
 		size++
 		stack = append(stack, children[x]...)
 	}

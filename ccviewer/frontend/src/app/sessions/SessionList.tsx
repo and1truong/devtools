@@ -34,8 +34,8 @@ const memory = {
   search: "",
   /** The years and weeks the user opened or closed under these filters. */
   toggled: { filters: "", open: {} as Record<string, boolean> },
-  /** The registered projects last seen, some of which have no session. */
-  registered: [] as string[],
+  /** The registered projects last seen, by source; some have no session. */
+  registered: {} as Partial<Record<Source, string[]>>,
 };
 
 export function SessionList({ source, query }: { source: Source; query: SessionsQuery }) {
@@ -51,14 +51,16 @@ export function SessionList({ source, query }: { source: Source; query: Sessions
   // without its event being heard.
   useEffect(() => askAllInsightsRunning(source, sessions.sessions), [source, sessions]);
 
-  const [registered, setRegistered] = useState(memory.registered);
+  const [registered, setRegistered] = useState(() => memory.registered[source] ?? []);
   useEffect(() => {
     let stopped = false;
+    setRegistered(memory.registered[source] ?? []);
     Projects.list(source).then(
       (projects) => {
         if (stopped) return;
-        memory.registered = projects.filter((p) => p.registered).map((p) => p.name);
-        setRegistered(memory.registered);
+        const names = projects.filter((p) => p.registered).map((p) => p.name);
+        memory.registered[source] = names;
+        setRegistered(names);
       },
       (error) => !stopped && showToast(`Error: ${errorText(error)}`),
     );
@@ -141,8 +143,9 @@ export function SessionList({ source, query }: { source: Source; query: Sessions
       return;
     }
     // Gone at once, not only when the list of projects comes back.
-    memory.registered = memory.registered.filter((other) => nameKey(other) !== nameKey(name));
-    setRegistered(memory.registered);
+    const names = (memory.registered[source] ?? []).filter((other) => nameKey(other) !== nameKey(name));
+    memory.registered[source] = names;
+    setRegistered(names);
     await reload();
   };
 

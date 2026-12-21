@@ -42,23 +42,21 @@ export function Shell({ router }: { router: Router }) {
   sourceRef.current = source;
 
   // The facts of the run are loaded first; without them the app goes no
-  // further. The list of the source follows, and again when the source changes.
-  useEffect(() => {
-    let stopped = false;
-    AppInfo.get().then(
-      (loaded) => !stopped && setInfo(loaded),
-      (failure) => !stopped && setError(errorText(failure)),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, []);
-
+  // further. The list of the source follows, and again when the source changes:
+  // a failure is cleared when the load is tried again, so that a source whose
+  // database was locked or corrupt can be left by switching to the other one.
   useEffect(() => {
     let stopped = false;
     const isLatest = latest.take();
-    Sessions.list(source).then(
-      (result) => !stopped && isLatest() && setList({ source, result }),
+    setError(null);
+    const loadedInfo =
+      info === null
+        ? AppInfo.get().then((loaded) => {
+            if (!stopped) setInfo(loaded);
+          })
+        : Promise.resolve();
+    Promise.all([loadedInfo, Sessions.list(source)]).then(
+      ([, result]) => !stopped && isLatest() && setList({ source, result }),
       (failure) => !stopped && isLatest() && setError(errorText(failure)),
     );
     return () => {
