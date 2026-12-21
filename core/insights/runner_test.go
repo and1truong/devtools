@@ -175,7 +175,7 @@ func TestRun(t *testing.T) {
 	want := []string{
 		"-p", "--output-format", "json", "--no-session-persistence", "--safe-mode", "--tools", "",
 		"--strict-mcp-config", "--system-prompt",
-		"You turn Claude Code session transcripts into the exact text format the user message asks for. " +
+		"You turn coding agent session transcripts into the exact text format the user message asks for. " +
 			"Output only that text: no questions, no preamble, English.",
 		"--model", "haiku",
 	}

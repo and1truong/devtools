@@ -20,14 +20,14 @@ func TestProjectsAndTagsServices(t *testing.T) {
 	service, tags := NewProjects(holder), NewTags(holder)
 
 	for name, call := range map[string]func() error{
-		"Projects.List":     func() error { _, err := service.List(ctx); return err },
-		"SetSessionProject": func() error { return service.SetSessionProject(ctx, "one", "p") },
-		"Projects.Rename":   func() error { _, err := service.Rename(ctx, "a", "b"); return err },
-		"Merge":             func() error { _, err := service.Merge(ctx, "a", "b"); return err },
-		"Delete":            func() error { return service.Delete(ctx, "a") },
-		"SetSessionTags":    func() error { _, err := tags.SetSessionTags(ctx, "one", nil); return err },
-		"Tags.List":         func() error { _, err := tags.List(ctx); return err },
-		"Tags.Rename":       func() error { _, err := tags.Rename(ctx, "a", "b"); return err },
+		"Projects.List":     func() error { _, err := service.List(ctx, SourceClaude); return err },
+		"SetSessionProject": func() error { return service.SetSessionProject(ctx, SourceClaude, "one", "p") },
+		"Projects.Rename":   func() error { _, err := service.Rename(ctx, SourceClaude, "a", "b"); return err },
+		"Merge":             func() error { _, err := service.Merge(ctx, SourceClaude, "a", "b"); return err },
+		"Delete":            func() error { return service.Delete(ctx, SourceClaude, "a") },
+		"SetSessionTags":    func() error { _, err := tags.SetSessionTags(ctx, SourceClaude, "one", nil); return err },
+		"Tags.List":         func() error { _, err := tags.List(ctx, SourceClaude); return err },
+		"Tags.Rename":       func() error { _, err := tags.Rename(ctx, SourceClaude, "a", "b"); return err },
 	} {
 		if err := call(); err == nil || err.Error() != "starting" {
 			t.Fatalf("%s before publishing: %v", name, err)
@@ -47,31 +47,31 @@ func TestProjectsAndTagsServices(t *testing.T) {
 	}
 	defer db.Close()
 	list := sessions.New(d.Sessions, db.DB(), sessions.NewDirMover(d.Trash))
-	holder.Publish(&Deps{Store: db, Sessions: list, Projects: projects.New(db.DB(), list.ProjectRefs)})
+	holder.Publish(&Deps{Store: db, Sources: map[string]*Source{SourceClaude: {Name: SourceClaude, Store: db, Sessions: list, Projects: projects.New(db.DB(), list.ProjectRefs)}}})
 
-	if got, err := service.Rename(ctx, "garden", "Plot"); err != nil || got.Name != "Plot" {
+	if got, err := service.Rename(ctx, SourceClaude, "garden", "Plot"); err != nil || got.Name != "Plot" {
 		t.Fatalf("rename = %+v, %v", got, err)
 	}
-	if err := service.SetSessionProject(ctx, "one", "Shed"); err != nil {
+	if err := service.SetSessionProject(ctx, SourceClaude, "one", "Shed"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := service.Merge(ctx, "Shed", "plot"); err != nil || got.Name != "Plot" {
+	if got, err := service.Merge(ctx, SourceClaude, "Shed", "plot"); err != nil || got.Name != "Plot" {
 		t.Fatalf("merge = %+v, %v", got, err)
 	}
-	if got, err := service.List(ctx); err != nil || len(got) != 1 || got[0].Name != "Plot" || got[0].Count != 1 {
+	if got, err := service.List(ctx, SourceClaude); err != nil || len(got) != 1 || got[0].Name != "Plot" || got[0].Count != 1 {
 		t.Errorf("projects = %+v, %v", got, err)
 	}
-	if err := service.Delete(ctx, "Plot"); err != nil {
+	if err := service.Delete(ctx, SourceClaude, "Plot"); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, err := tags.SetSessionTags(ctx, "one", []string{"B", "a"}); err != nil || !slices.Equal(got.Tags, []string{"a", "b"}) {
+	if got, err := tags.SetSessionTags(ctx, SourceClaude, "one", []string{"B", "a"}); err != nil || !slices.Equal(got.Tags, []string{"a", "b"}) {
 		t.Fatalf("set tags = %+v, %v", got, err)
 	}
-	if got, err := tags.Rename(ctx, "a", "c"); err != nil || got.Name != "c" {
+	if got, err := tags.Rename(ctx, SourceClaude, "a", "c"); err != nil || got.Name != "c" {
 		t.Fatalf("rename tag = %+v, %v", got, err)
 	}
-	if got, err := tags.List(ctx); err != nil || !slices.Equal(got, []projects.TagCount{{Name: "b", Count: 1}, {Name: "c", Count: 1}}) {
+	if got, err := tags.List(ctx, SourceClaude); err != nil || !slices.Equal(got, []projects.TagCount{{Name: "b", Count: 1}, {Name: "c", Count: 1}}) {
 		t.Errorf("tags = %+v, %v", got, err)
 	}
 	rows, err := list.List(ctx)

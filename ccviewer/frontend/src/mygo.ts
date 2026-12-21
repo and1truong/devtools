@@ -198,6 +198,8 @@ export interface Info {
    */
   platform: string;
   version: string;
+  /** Sources are the sources of sessions the switcher offers. */
+  sources: SourceInfo[];
 }
 
 export interface Insight {
@@ -331,6 +333,12 @@ export interface SessionTags {
   tags: string[];
 }
 
+/** SourceInfo names a source for the switcher of the pages. */
+export interface SourceInfo {
+  id: string;
+  label: string;
+}
+
 export interface Stats {
   messages: number;
   toolCalls: number;
@@ -448,104 +456,114 @@ export const AppInfo = {
 
 /**
  * Sessions gives the pages the session list and the sessions in it. A file is
- * the path of a transcript relative to the sessions root.
+ * the path of a Claude Code transcript relative to its sessions root, or the
+ * id of a Devin session; source names which.
  */
 export const Sessions = {
   /**
    * Block returns one block of an entry with nothing cut; agentID is "" outside
    * sub-agents.
    */
-  block: bind<[string, string, number, number], Block>("Sessions.Block", (file: string, agentID: string, entryIndex: number, blockIndex: number) => [file, agentID, entryIndex, blockIndex]),
+  block: bind<[string, string, string, number, number], Block>("Sessions.Block", (source: string, file: string, agentID: string, entryIndex: number, blockIndex: number) => [source, file, agentID, entryIndex, blockIndex]),
   /** Detail returns a session without its entries. */
-  detail: bind<[string], Detail>("Sessions.Detail", (file: string) => [file]),
+  detail: bind<[string, string], Detail>("Sessions.Detail", (source: string, file: string) => [source, file]),
   /**
    * Entries returns a page of up to count entries, 200 at most, from the index
    * from, with long content cut. A large page ends early: the next one starts at
    * from plus the number of entries.
    */
-  entries: bind<[string, number, number], EntriesResult>("Sessions.Entries", (file: string, from: number, count: number) => [file, from, count]),
-  /** List scans the sessions and returns them, the last active first. */
-  list: bind<[], ListResult>("Sessions.List", () => []),
+  entries: bind<[string, string, number, number], EntriesResult>("Sessions.Entries", (source: string, file: string, from: number, count: number) => [source, file, from, count]),
+  /**
+   * List scans the sessions of the source and returns them, the last active
+   * first.
+   */
+  list: bind<[string], ListResult>("Sessions.List", (source: string) => [source]),
   /** Message returns one message with its place in the session, long content cut. */
-  message: bind<[string, string], MessagePage>("Sessions.Message", (file: string, messageID: string) => [file, messageID]),
+  message: bind<[string, string, string], MessagePage>("Sessions.Message", (source: string, file: string, messageID: string) => [source, file, messageID]),
   /** MessageText returns one text or thinking block of a message, whole. */
-  messageText: bind<[string, string, number], Block>("Sessions.MessageText", (file: string, messageID: string, blockIndex: number) => [file, messageID, blockIndex]),
+  messageText: bind<[string, string, string, number], Block>("Sessions.MessageText", (source: string, file: string, messageID: string, blockIndex: number) => [source, file, messageID, blockIndex]),
   /** Rename sets the name of the session with the id; "" clears it. */
-  rename: bind<[string, string], void>("Sessions.Rename", (id: string, name: string) => [id, name]),
+  rename: bind<[string, string, string], void>("Sessions.Rename", (source: string, id: string, name: string) => [source, id, name]),
   /**
    * Subagent returns a page, as Entries does, of the conversation of the
    * sub-agent a tool call ran. For an unlinked sub-agent the id is its agent id.
    */
-  subagent: bind<[string, string, number, number], SubagentResult>("Sessions.Subagent", (file: string, toolUseID: string, from: number, count: number) => [file, toolUseID, from, count]),
+  subagent: bind<[string, string, string, number, number], SubagentResult>("Sessions.Subagent", (source: string, file: string, toolUseID: string, from: number, count: number) => [source, file, toolUseID, from, count]),
   /** ToolCall returns a tool call with its whole arguments and result. */
-  toolCall: bind<[string, string], Block>("Sessions.ToolCall", (file: string, toolUseID: string) => [file, toolUseID]),
+  toolCall: bind<[string, string, string], Block>("Sessions.ToolCall", (source: string, file: string, toolUseID: string) => [source, file, toolUseID]),
   /** ToolInput returns the whole arguments of a tool call. */
-  toolInput: bind<[string, string], unknown>("Sessions.ToolInput", (file: string, toolUseID: string) => [file, toolUseID]),
-  /** Trash moves the session file to the Trash. */
-  trash: bind<[string], void>("Sessions.Trash", (file: string) => [file]),
+  toolInput: bind<[string, string, string], unknown>("Sessions.ToolInput", (source: string, file: string, toolUseID: string) => [source, file, toolUseID]),
+  /** Trash moves the session file to the Trash, or hides the Devin session. */
+  trash: bind<[string, string], void>("Sessions.Trash", (source: string, file: string) => [source, file]),
 } as const;
 
-/** Projects gives the pages the projects and the one each session is in. */
+/**
+ * Projects gives the pages the projects and the one each session is in, for
+ * one source of sessions.
+ */
 export const Projects = {
   /** Delete removes a project; its sessions go back to automatic. */
-  delete: bind<[string], void>("Projects.Delete", (name: string) => [name]),
-  /** List returns the projects, the most used first. */
-  list: bind<[], Project[]>("Projects.List", () => []),
+  delete: bind<[string, string], void>("Projects.Delete", (source: string, name: string) => [source, name]),
+  /** List returns the projects of the source, the most used first. */
+  list: bind<[string], Project[]>("Projects.List", (source: string) => [source]),
   /**
    * Merge moves everything of one project into another and returns the name of
    * that one.
    */
-  merge: bind<[string, string], ProjectName>("Projects.Merge", (from: string, into: string) => [from, into]),
+  merge: bind<[string, string, string], ProjectName>("Projects.Merge", (source: string, from: string, into: string) => [source, from, into]),
   /** Rename renames a project and returns its new name. */
-  rename: bind<[string, string], ProjectName>("Projects.Rename", (name: string, newName: string) => [name, newName]),
+  rename: bind<[string, string, string], ProjectName>("Projects.Rename", (source: string, name: string, newName: string) => [source, name, newName]),
   /**
    * SetSessionProject assigns the session with the id to a project, registered if
    * new; "" returns it to the one of its working directory.
    */
-  setSessionProject: bind<[string, string], void>("Projects.SetSessionProject", (id: string, projectName: string) => [id, projectName]),
+  setSessionProject: bind<[string, string, string], void>("Projects.SetSessionProject", (source: string, id: string, projectName: string) => [source, id, projectName]),
 } as const;
 
-/** Tags gives the pages the session tags. */
+/** Tags gives the pages the session tags of one source of sessions. */
 export const Tags = {
-  /** List returns the tags of the listed sessions, the most used first. */
-  list: bind<[], TagCount[]>("Tags.List", () => []),
+  /**
+   * List returns the tags of the listed sessions of the source, the most used
+   * first.
+   */
+  list: bind<[string], TagCount[]>("Tags.List", (source: string) => [source]),
   /** Rename renames a tag everywhere, merging it into an existing one. */
-  rename: bind<[string, string], TagName>("Tags.Rename", (name: string, newName: string) => [name, newName]),
+  rename: bind<[string, string, string], TagName>("Tags.Rename", (source: string, name: string, newName: string) => [source, name, newName]),
   /**
    * SetSessionTags replaces the tags of the session with the id and returns them
    * as stored.
    */
-  setSessionTags: bind<[string, string[]], SessionTags>("Tags.SetSessionTags", (id: string, tags: string[]) => [id, tags]),
+  setSessionTags: bind<[string, string, string[]], SessionTags>("Tags.SetSessionTags", (source: string, id: string, tags: string[]) => [source, id, tags]),
 } as const;
 
 /**
  * Insights gives the pages the summaries and learnings of sessions, made with
- * the Claude Code CLI. A file is the path of a transcript relative to the
- * sessions root.
+ * the Claude Code CLI. A file is the path of a Claude Code transcript relative
+ * to its sessions root, or the id of a Devin session; source names which.
  */
 export const Insights = {
   /** ApplySuggestion records what the user took of a suggestion. */
-  applySuggestion: bind<[ApplyRequest], SuggestionState>("Insights.ApplySuggestion", (req: ApplyRequest) => [req]),
+  applySuggestion: bind<[string, ApplyRequest], SuggestionState>("Insights.ApplySuggestion", (source: string, req: ApplyRequest) => [source, req]),
   /**
    * Cancel stops the generation of the kind for the session with the id, if one
    * is under way. Nothing is stored then.
    */
-  cancel: bind<[string, string], void>("Insights.Cancel", (id: string, kind: string) => [id, kind]),
+  cancel: bind<[string, string, string], void>("Insights.Cancel", (source: string, id: string, kind: string) => [source, id, kind]),
   /**
    * Create generates the insight of the kind, which takes up to 5 minutes, and
    * returns it. Giving the call up stops it and stores nothing.
    */
-  create: bind<[string, string], Insight>("Insights.Create", (file: string, kind: string) => [file, kind]),
+  create: bind<[string, string, string], Insight>("Insights.Create", (source: string, file: string, kind: string) => [source, file, kind]),
   /** Delete removes the insight of the kind, if there is one. */
-  delete: bind<[string, string], void>("Insights.Delete", (file: string, kind: string) => [file, kind]),
+  delete: bind<[string, string, string], void>("Insights.Delete", (source: string, file: string, kind: string) => [source, file, kind]),
   /** DismissSuggestion drops the suggestion of a session. */
-  dismissSuggestion: bind<[string], SuggestionState>("Insights.DismissSuggestion", (file: string) => [file]),
+  dismissSuggestion: bind<[string, string], SuggestionState>("Insights.DismissSuggestion", (source: string, file: string) => [source, file]),
   /** Get returns the insights of a session and the kinds there are. */
-  get: bind<[string], InsightList>("Insights.Get", (file: string) => [file]),
+  get: bind<[string, string], InsightList>("Insights.Get", (source: string, file: string) => [source, file]),
   /** Running returns the kinds being generated for the session with the id. */
-  running: bind<[string], string[]>("Insights.Running", (id: string) => [id]),
+  running: bind<[string, string], string[]>("Insights.Running", (source: string, id: string) => [source, id]),
   /** RunningAll returns the kinds being generated, by session id. */
-  runningAll: bind<[], Record<string, string[]>>("Insights.RunningAll", () => []),
+  runningAll: bind<[string], Record<string, string[]>>("Insights.RunningAll", (source: string) => [source]),
   /**
    * Status says whether Claude Code can be run, and if not why. A problem is
    * remembered for 30 seconds; with recheck claude is looked for afresh. An answer

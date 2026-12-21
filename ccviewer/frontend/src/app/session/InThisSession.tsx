@@ -3,6 +3,7 @@
 
 import { clockTime, shortDateTime } from "../../lib/formats.ts";
 import { messagePath } from "../../lib/router.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import type { MessageRef } from "../../mygo.ts";
 
 export function InThisSession({
@@ -18,7 +19,7 @@ export function InThisSession({
   return (
     <ul className="plain-list message-lines">
       {messages.map((message, i) => {
-        const path = messagePath(file, message.id);
+        const path = messagePath(sourceOfFile(file), file, message.id);
         const line = (
           <>
             {message.time > 0 && (

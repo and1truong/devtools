@@ -211,8 +211,8 @@ type MessagePage struct {
 	UserMessages []MessageRef `json:"userMessages"`
 }
 
-// open returns the parsed session behind a file, from memory when its files
-// have not changed.
+// open returns the parsed session behind a file, from memory when its state
+// has not changed.
 func (s *Service) open(ctx context.Context, file string) (location, *transcript.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return location{}, nil, err
@@ -221,8 +221,8 @@ func (s *Service) open(ctx context.Context, file string) (location, *transcript.
 	if err != nil {
 		return at, nil, err
 	}
-	session, err := s.loaded.get(at.path, keyOf(at.path, at.info), func() (*transcript.Session, error) {
-		return transcript.Load(at.path)
+	session, err := s.loaded.get(at.path, at.key, func() (*transcript.Session, error) {
+		return s.src.load(ctx, at)
 	})
 	if errors.Is(err, fs.ErrNotExist) {
 		err = ErrNotFound

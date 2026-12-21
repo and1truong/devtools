@@ -72,14 +72,6 @@ type Row struct {
 	SuggestionPending bool   `json:"suggestionPending"`
 }
 
-// candidate is a session file found by a scan, with the key its cached summary
-// has to match.
-type candidate struct {
-	path string
-	rel  string
-	key  fileKey
-}
-
 // cached is a row of summary_cache.
 type cached struct {
 	key     fileKey
@@ -95,10 +87,10 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	defer s.scanMu.Unlock()
 	result := ListResult{Sessions: []Row{}, Now: time.Now().UnixMilli()}
 
-	found, err := s.scan(ctx)
+	found, err := s.src.scan(ctx)
 	if err != nil {
-		// The error is that of the context, or of reading the root.
-		return result, ctx.Err()
+		// The error is that of the context, or of reading the source.
+		return result, err
 	}
 	summaries, err := s.summaries(ctx, found)
 	if err != nil {
@@ -119,45 +111,6 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 		return cmp.Or(cmp.Compare(b.LastActive, a.LastActive), cmp.Compare(a.File, b.File))
 	})
 	return result, nil
-}
-
-// scan returns the session files below the root, without following symbolic
-// links. It fails when the root cannot be read; a directory further down that
-// cannot be is left out.
-func (s *Service) scan(ctx context.Context) ([]candidate, error) {
-	root := s.root()
-	var found []candidate
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if path == root {
-			return err
-		}
-		if err != nil {
-			return nil // the walk goes on without it
-		}
-		if d.IsDir() {
-			if isSkippedDir(d.Name()) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if _, ok := sessionID(d.Name()); !ok || !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil // gone since the directory was read
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		found = append(found, candidate{path: path, rel: filepath.ToSlash(rel), key: keyOf(path, info)})
-		return nil
-	})
-	return found, err
 }
 
 // keyOf is the state of the session file at path, described by info, and of its
@@ -195,10 +148,10 @@ func subagentFingerprint(path string) string {
 	return fmt.Sprintf("%x", hash.Sum(nil)[:8])
 }
 
-// summaries returns the summary of each candidate, nil for a file that cannot
-// be read, from the cache where its key matches and by parsing otherwise. It
+// summaries returns the summary of each session, nil for one that cannot be
+// read, from the cache where its key matches and by parsing otherwise. It
 // brings the cache up to date.
-func (s *Service) summaries(ctx context.Context, found []candidate) ([]*transcript.Summary, error) {
+func (s *Service) summaries(ctx context.Context, found []location) ([]*transcript.Summary, error) {
 	cache, err := s.readCache(ctx)
 	if err != nil {
 		return nil, err
@@ -222,7 +175,7 @@ func (s *Service) summaries(ctx context.Context, found []candidate) ([]*transcri
 	for range min(runtime.GOMAXPROCS(0), len(misses)) {
 		workers.Go(func() {
 			for i := range jobs {
-				out[i] = summarize(found[i].path)
+				out[i] = s.summarize(found[i])
 			}
 		})
 	}
@@ -244,20 +197,20 @@ func (s *Service) summaries(ctx context.Context, found []candidate) ([]*transcri
 
 // summarize parses one session, or returns nil. It runs on a worker, where a
 // panic would end the app.
-func summarize(path string) (sum *transcript.Summary) {
+func (s *Service) summarize(at location) (sum *transcript.Summary) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("parsing %s: panic: %v", path, r)
+			log.Printf("parsing %s: panic: %v", at.rel, r)
 			sum = nil
 		}
 	}()
-	session, err := transcript.Load(path)
+	session, err := s.src.load(context.Background(), at)
 	if err != nil {
 		log.Printf("reading a session: %v", err)
 		return nil
 	}
-	s := session.Summary()
-	return &s
+	summary := session.Summary()
+	return &summary
 }
 
 func (s *Service) readCache(ctx context.Context) (map[string]cached, error) {
@@ -272,9 +225,9 @@ func (s *Service) readCache(ctx context.Context) (map[string]cached, error) {
 	return cache, err
 }
 
-// writeCache stores what was parsed and removes the rows of files that are
+// writeCache stores what was parsed and removes the rows of sessions that are
 // gone.
-func (s *Service) writeCache(ctx context.Context, found []candidate, misses []int, summaries []*transcript.Summary, cache map[string]cached, version string) error {
+func (s *Service) writeCache(ctx context.Context, found []location, misses []int, summaries []*transcript.Summary, cache map[string]cached, version string) error {
 	gone := map[string]bool{}
 	for rel := range cache {
 		gone[rel] = true

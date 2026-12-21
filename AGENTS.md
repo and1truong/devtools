@@ -4,7 +4,7 @@ Plan: `docs/plan/00-overview.md`; the ccweb plan (the local web version, which s
 `core/` module) is in `docs/ccweb/`. Spec transcription: `docs/spec/`. Read the plan files your
 task names before writing code.
 
-- Branch `main` only. Never create a git worktree. No remote, no push. One commit per slice
+- Branch `main` only. Never create a git worktree. One commit per slice
   or fix, message ending with the trailer given in `docs/plan/06-slices.md`.
 - Dependencies: only those in `docs/plan/05-dependencies.md`. Need another one: stop and ask.
 - No TCP listener, no HTTP server, ever (`net.Listen`, `http.ListenAndServe` are forbidden in

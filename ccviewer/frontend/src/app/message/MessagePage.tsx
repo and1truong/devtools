@@ -18,6 +18,7 @@ import {
   wholeParts,
 } from "../../lib/messageView.ts";
 import { messagePath, sessionPath, sessionsPath } from "../../lib/router.ts";
+import type { Source } from "../../lib/source.ts";
 import { displayName } from "../../lib/sessionFilters.ts";
 import { type Block, type Entry, type Message, type MessagePage as Loaded, type MessageRef, Sessions } from "../../mygo.ts";
 import { errorText, useApp, useScreenKeys } from "../context.ts";
@@ -41,7 +42,7 @@ const CALLS = 50;
 // The parts of a system prompt asked for at a time.
 const PARTS = 50;
 
-export function MessagePage({ file, messageId }: { file: string; messageId: string }) {
+export function MessagePage({ source, file, messageId }: { source: Source; file: string; messageId: string }) {
   const { router, sessions } = useApp();
   const [page, setPage] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
   // Read again with the list of sessions: the file may have grown.
   useEffect(() => {
     const isLatest = latest.take();
-    Sessions.message(file, messageId).then(
+    Sessions.message(source, file, messageId).then(
       (loaded) => {
         if (!isLatest()) return;
         setPage(loaded);
@@ -67,9 +68,9 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
         else if (shown.current) showToast(`Error: ${message}`);
       },
     );
-  }, [file, messageId, sessions, latest]);
+  }, [source, file, messageId, sessions, latest]);
 
-  const pathTo = (ref: MessageRef | undefined) => (ref ? messagePath(file, ref.id) : null);
+  const pathTo = (ref: MessageRef | undefined) => (ref ? messagePath(source, file, ref.id) : null);
   const go = (ref: MessageRef | undefined) => {
     const path = pathTo(ref);
     if (path !== null) router.navigate(path);
@@ -111,16 +112,17 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
       ...RAIL[1]!,
       status: "ok",
       preview: `${page.userMessages.length} user turns`,
-      content: () => <Turns file={file} page={page} />,
+      content: () => <Turns source={source} file={file} page={page} />,
     },
   ];
 
   return (
     <>
       <TopBar
+        source={source}
         crumbs={[
-          { label: "Sessions", href: sessionsPath() },
-          { label: name, href: sessionPath(file) ?? sessionsPath() },
+          { label: "Sessions", href: sessionsPath(source) },
+          { label: name, href: sessionPath(source, file) ?? sessionsPath(source) },
           ...(entry ? [{ label: `message ${page!.position} of ${page!.total}` }] : []),
         ]}
         actions={
@@ -157,7 +159,7 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
                 <h1>{messageTitle(message.role, entry.time)}</h1>
               </header>
               <p className="session-about">{infoParts(message, entry.id).join(" · ")}</p>
-              <Body entry={entry} message={message} file={file} />
+              <Body entry={entry} message={message} source={source} file={file} />
               <nav className="neighbors" aria-label="Neighboring messages">
                 <Neighbor label="← previous" message={page.previous} path={pathTo(page.previous)} />
                 <Neighbor label="next →" message={page.next} path={pathTo(page.next)} />
@@ -179,9 +181,9 @@ export function MessagePage({ file, messageId }: { file: string; messageId: stri
   );
 }
 
-function Body({ entry, message, file }: { entry: Entry; message: Message; file: string }) {
-  const scope: Scope = { file, agentId: "", depth: 0, showAll: false, messageId: entry.id };
-  if (message.role === "system-prompt") return <SystemPrompt file={file} entry={entry} message={message} />;
+function Body({ entry, message, source, file }: { entry: Entry; message: Message; source: Source; file: string }) {
+  const scope: Scope = { source, file, agentId: "", depth: 0, showAll: false, messageId: entry.id };
+  if (message.role === "system-prompt") return <SystemPrompt source={source} file={file} entry={entry} message={message} />;
   const { content, calls } = splitBlocks(message.blocks);
   const classes = ["message", `message-${message.role}`];
   if (message.apiError) classes.push("failed");
@@ -203,14 +205,14 @@ function Body({ entry, message, file }: { entry: Entry; message: Message; file: 
   );
 }
 
-function SystemPrompt({ file, entry, message }: { file: string; entry: Entry; message: Message }) {
+function SystemPrompt({ source, file, entry, message }: { source: Source; file: string; entry: Entry; message: Message }) {
   const missing = missingParts(message);
   // Held here: what was fetched stays when the prompt is folded away.
   const full = useFull(async () => {
     const parts: Block[] = [];
     // One part an answer: the whole prompt can be too much for one.
     for (let i = 0; i < missing.length; i += PARTS) {
-      const asked = missing.slice(i, i + PARTS).map((index) => Sessions.messageText(file, entry.id, index));
+      const asked = missing.slice(i, i + PARTS).map((index) => Sessions.messageText(source, file, entry.id, index));
       parts.push(...(await Promise.all(asked)));
     }
     return parts;
@@ -260,13 +262,13 @@ function Neighbor({ label, message, path }: { label: string; message: MessageRef
 }
 
 // The user turns, the one the message belongs to marked.
-function Turns({ file, page }: { file: string; page: Loaded }) {
+function Turns({ source, file, page }: { source: Source; file: string; page: Loaded }) {
   if (page.userMessages.length === 0) return <p className="muted">No user messages.</p>;
   const current = currentTurn(page.nav, page.userMessages, page.entry?.id ?? "");
   return (
     <ul className="plain-list message-lines">
       {page.userMessages.map((message, i) => {
-        const path = messagePath(file, message.id);
+        const path = messagePath(source, file, message.id);
         const line = (
           <>
             <span className="muted">#{i + 1}</span> {message.preview}

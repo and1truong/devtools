@@ -31,7 +31,7 @@ export function Turn({ turn, done, items, scope }: { turn: TurnTotals; done: boo
 
 export function MessageCard({ entry, message, scope }: { entry: Entry; message: Message; scope: Scope }) {
   // The message page shows messages of the session's own transcript only.
-  const path = scope.depth === 0 ? messagePath(scope.file, entry.id) : null;
+  const path = scope.depth === 0 ? messagePath(scope.source, scope.file, entry.id) : null;
   const classes = ["message", `message-${message.role}`];
   if (message.apiError) classes.push("failed");
   return (
@@ -110,7 +110,7 @@ export function Omitted({
     const indexes = omittedIndexes(message.blocks, state.asked + remaining, state.asked, BATCH);
     setState((s) => ({ ...s, loading: true, error: "" }));
     const answers = await Promise.allSettled(
-      indexes.map((index) => Sessions.block(scope.file, scope.agentId, entry.index, index)),
+      indexes.map((index) => Sessions.block(scope.source, scope.file, scope.agentId, entry.index, index)),
     );
     // A tool result is no block to show: the app answers that there is none.
     const failed = answers.flatMap((a) => (a.status === "rejected" && errorText(a.reason) !== "not found" ? a.reason : []));
@@ -196,11 +196,11 @@ function TextBlock({
   plain: boolean;
   className?: string;
 }) {
-  const { file, agentId, messageId } = scope;
+  const { source, file, agentId, messageId } = scope;
   const full = useFull(() =>
     messageId === undefined
-      ? Sessions.block(file, agentId, entry.index, block.index)
-      : Sessions.messageText(file, messageId, block.index),
+      ? Sessions.block(source, file, agentId, entry.index, block.index)
+      : Sessions.messageText(source, file, messageId, block.index),
   );
   const text = full.value?.text ?? block.text ?? "";
   return (

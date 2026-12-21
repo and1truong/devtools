@@ -22,17 +22,17 @@ func TestInsightsService(t *testing.T) {
 	service := NewInsights(holder)
 
 	for name, call := range map[string]func() error{
-		"Get":    func() error { _, err := service.Get(ctx, "one.jsonl"); return err },
-		"Create": func() error { _, err := service.Create(ctx, "one.jsonl", "summary"); return err },
-		"Delete": func() error { return service.Delete(ctx, "one.jsonl", "summary") },
+		"Get":    func() error { _, err := service.Get(ctx, SourceClaude, "one.jsonl"); return err },
+		"Create": func() error { _, err := service.Create(ctx, SourceClaude, "one.jsonl", "summary"); return err },
+		"Delete": func() error { return service.Delete(ctx, SourceClaude, "one.jsonl", "summary") },
 		"ApplySuggestion": func() error {
-			_, err := service.ApplySuggestion(ctx, insights.ApplyRequest{File: "one.jsonl"})
+			_, err := service.ApplySuggestion(ctx, SourceClaude, insights.ApplyRequest{File: "one.jsonl"})
 			return err
 		},
-		"DismissSuggestion": func() error { _, err := service.DismissSuggestion(ctx, "one.jsonl"); return err },
-		"Running":           func() error { _, err := service.Running("one"); return err },
-		"RunningAll":        func() error { _, err := service.RunningAll(); return err },
-		"Cancel":            func() error { return service.Cancel("one", "summary") },
+		"DismissSuggestion": func() error { _, err := service.DismissSuggestion(ctx, SourceClaude, "one.jsonl"); return err },
+		"Running":           func() error { _, err := service.Running(ctx, SourceClaude, "one"); return err },
+		"RunningAll":        func() error { _, err := service.RunningAll(ctx, SourceClaude); return err },
+		"Cancel":            func() error { return service.Cancel(ctx, SourceClaude, "one", "summary") },
 		"Status":            func() error { _, err := service.Status(ctx, false); return err },
 	} {
 		if err := call(); err == nil || err.Error() != "starting" {
@@ -60,36 +60,36 @@ func TestInsightsService(t *testing.T) {
 		Progress: func(p insights.InsightProgress) { states = append(states, p.State) }})
 	defer runs.Close()
 	t.Setenv("SHELL", filepath.Join(d.Root, "no-shell"))
-	holder.Publish(&Deps{Store: db, Sessions: list, Projects: names, Insights: runs})
+	holder.Publish(&Deps{Store: db, Sources: map[string]*Source{SourceClaude: {Name: SourceClaude, Store: db, Sessions: list, Projects: names, Insights: runs}}})
 
-	if got, err := service.Get(ctx, "one.jsonl"); err != nil || len(got.Insights) != 0 || len(got.Kinds) != 2 {
+	if got, err := service.Get(ctx, SourceClaude, "one.jsonl"); err != nil || len(got.Insights) != 0 || len(got.Kinds) != 2 {
 		t.Errorf("get = %+v, %v", got, err)
 	}
-	if _, err := service.Create(ctx, "one.jsonl", "summary"); !errors.Is(err, insights.ErrNoClaude) {
+	if _, err := service.Create(ctx, SourceClaude, "one.jsonl", "summary"); !errors.Is(err, insights.ErrNoClaude) {
 		t.Errorf("create without claude: %v", err)
 	}
 	if !slices.Equal(states, []string{"running", "failed"}) {
 		t.Errorf("states = %v", states)
 	}
-	if got, err := service.Running("one"); err != nil || len(got) != 0 {
+	if got, err := service.Running(ctx, SourceClaude, "one"); err != nil || len(got) != 0 {
 		t.Errorf("running = %v, %v", got, err)
 	}
-	if got, err := service.RunningAll(); err != nil || got == nil || len(got) != 0 {
+	if got, err := service.RunningAll(ctx, SourceClaude); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("running all = %#v, %v", got, err)
 	}
-	if err := service.Cancel("one", "summary"); err != nil {
+	if err := service.Cancel(ctx, SourceClaude, "one", "summary"); err != nil {
 		t.Error(err)
 	}
 	if got, err := service.Status(ctx, false); err != nil || got.ClaudeAvailable || got.Problem != insights.ErrNoClaude.Error() {
 		t.Errorf("status = %+v, %v", got, err)
 	}
-	if err := service.Delete(ctx, "one.jsonl", "summary"); err != nil {
+	if err := service.Delete(ctx, SourceClaude, "one.jsonl", "summary"); err != nil {
 		t.Error(err)
 	}
-	if _, err := service.ApplySuggestion(ctx, insights.ApplyRequest{File: "one.jsonl", Title: "x"}); !errors.Is(err, insights.ErrNoSuggestion) {
+	if _, err := service.ApplySuggestion(ctx, SourceClaude, insights.ApplyRequest{File: "one.jsonl", Title: "x"}); !errors.Is(err, insights.ErrNoSuggestion) {
 		t.Errorf("apply: %v", err)
 	}
-	if _, err := service.DismissSuggestion(ctx, "one.jsonl"); !errors.Is(err, insights.ErrNoSuggestion) {
+	if _, err := service.DismissSuggestion(ctx, SourceClaude, "one.jsonl"); !errors.Is(err, insights.ErrNoSuggestion) {
 		t.Errorf("dismiss: %v", err)
 	}
 }

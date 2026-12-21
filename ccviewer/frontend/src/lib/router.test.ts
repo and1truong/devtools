@@ -63,12 +63,12 @@ describe("builders", () => {
     for (const dir of dirs) {
       for (const id of ["a", "A-1_b", "9c1e6d2a-0b3f-4c7e-9a51-2f6d8e4b7c10", "x".repeat(100)]) {
         const file = `${dir}${id}.jsonl`;
-        for (const path of [sessionPath(file)!, messagePath(file, id)!]) {
+        for (const path of [sessionPath("claude", file)!, messagePath("claude", file, id)!]) {
           expectNoDotInLastSegment(path);
           expect(path.split("/").length).toBeLessThanOrEqual(5); // one session segment
         }
-        expect(parse(sessionPath(file)!)).toEqual({ route: { page: "session", file } });
-        expect(parse(messagePath(file, id)!)).toEqual({ route: { page: "message", file, messageId: id } });
+        expect(parse(sessionPath("claude", file)!)).toEqual({ route: { page: "session", source: "claude", file } });
+        expect(parse(messagePath("claude", file, id)!)).toEqual({ route: { page: "message", source: "claude", file, messageId: id } });
       }
     }
   });
@@ -76,13 +76,13 @@ describe("builders", () => {
   test("a file that is not a session has no route", () => {
     const files = ["", "a", "a.json", "a.JSONL", ".jsonl", "d/.jsonl", "a.b.jsonl", "d/a b.jsonl"];
     for (const file of [...files, "x".repeat(101) + ".jsonl", "\ud800/a.jsonl"]) {
-      expect(sessionPath(file)).toBeNull();
-      expect(messagePath(file, "m1")).toBeNull();
+      expect(sessionPath("claude", file)).toBeNull();
+      expect(messagePath("claude", file, "m1")).toBeNull();
     }
   });
 
   test("ids that would not make a route are refused", () => {
-    for (const id of ["", "a.b", "a/b", "a b", ".."]) expect(messagePath("d/a.jsonl", id)).toBeNull();
+    for (const id of ["", "a.b", "a/b", "a b", ".."]) expect(messagePath("claude", "d/a.jsonl", id)).toBeNull();
     for (const id of ["", "new", "trash", "a.html", "-a", "a-", "A", "a_b", "a/b", "x".repeat(65)]) {
       expect(artifactPath(id)).toBeNull();
     }
@@ -91,15 +91,17 @@ describe("builders", () => {
 });
 
 describe("parseRoute", () => {
-  const sessions: Route = { page: "sessions", query: {} };
+  const sessions: Route = { page: "sessions", source: "claude", query: {} };
 
   test("reads back what the builders give", () => {
     expect(parse("/?week=2026-W49&tag=v1.2&project=my.app&show=named").route).toEqual({
       page: "sessions",
+      source: "claude",
       query: { week: "2026-W49", tag: "v1.2", project: "my.app", show: "named" },
     });
-    expect(parse(sessionsPath({ week: "all", project: "a b/c&d" })).route).toEqual({
+    expect(parse(sessionsPath("claude", { week: "all", project: "a b/c&d" })).route).toEqual({
       page: "sessions",
+      source: "claude",
       query: { week: "all", project: "a b/c&d" },
     });
     expect(parse(artifactsPath("a b", ["x.y", "z"])).route).toEqual({ page: "artifacts", q: "a b", tags: ["x.y", "z"] });
@@ -136,20 +138,23 @@ describe("parseRoute", () => {
 
   test("accepts a legacy route ending in .jsonl and says where it moved", () => {
     expect(parseRoute("/s/my.app%2Fid.jsonl")).toEqual({
-      route: { page: "session", file: "my.app/id.jsonl" },
+      route: { page: "session", source: "claude", file: "my.app/id.jsonl" },
       canonical: "/s/my.app%2Fid",
     });
     expect(parseRoute("/s/id.jsonl/m/m1")).toEqual({
-      route: { page: "message", file: "id.jsonl", messageId: "m1" },
+      route: { page: "message", source: "claude", file: "id.jsonl", messageId: "m1" },
       canonical: "/s/id/m/m1",
     });
   });
 
   test("screens and nav sections", () => {
-    expect(screenKey({ page: "sessions", query: { tag: "a" } })).toBe(screenKey(sessions));
-    expect(screenKey({ page: "session", file: "a.jsonl" })).not.toBe(screenKey({ page: "session", file: "b.jsonl" }));
+    expect(screenKey({ page: "sessions", source: "claude", query: { tag: "a" } })).toBe(screenKey(sessions));
+    expect(screenKey({ page: "sessions", source: "devin", query: {} })).not.toBe(screenKey(sessions));
+    expect(screenKey({ page: "session", source: "claude", file: "a.jsonl" })).not.toBe(
+      screenKey({ page: "session", source: "claude", file: "b.jsonl" }),
+    );
     expect(navSection(sessions)).toBe("sessions");
-    expect(navSection({ page: "message", file: "a.jsonl", messageId: "m" })).toBe("sessions");
+    expect(navSection({ page: "message", source: "claude", file: "a.jsonl", messageId: "m" })).toBe("sessions");
     for (const page of ["artifact-new", "artifact-trash"] as const) expect(navSection({ page })).toBe("artifacts");
     expect(navSection({ page: "artifact", id: "x" })).toBe("artifacts");
   });
@@ -221,7 +226,7 @@ describe("createRouter", () => {
   test("converts a legacy hash once, when the page opens", () => {
     const win = fakeWindow("/#d/id.jsonl");
     const router = createRouter(win);
-    expect(router.location().route).toEqual({ page: "session", file: "d/id.jsonl" });
+    expect(router.location().route).toEqual({ page: "session", source: "claude", file: "d/id.jsonl" });
     expect(win.log).toEqual(["replace /s/d%2Fid"]);
     router.navigate("/artifacts#d/id.jsonl");
     expect(router.location().route.page).toBe("artifacts");
@@ -235,9 +240,9 @@ describe("createRouter", () => {
 
     router.navigate("/s/other.jsonl");
     expect(win.log.slice(1)).toEqual(["push /s/other.jsonl", "replace /s/other"]);
-    expect(router.location().route).toEqual({ page: "session", file: "other.jsonl" });
+    expect(router.location().route).toEqual({ page: "session", source: "claude", file: "other.jsonl" });
     win.back();
-    expect(router.location().route).toEqual({ page: "session", file: "id.jsonl" });
+    expect(router.location().route).toEqual({ page: "session", source: "claude", file: "id.jsonl" });
   });
 
   test("navigates, goes back and tells of other screens only", () => {
@@ -399,5 +404,35 @@ describe("linkAction", () => {
     ]) {
       expect(linkAction(click({ href }))).toEqual({ kind: "block" });
     }
+  });
+});
+
+describe("the Devin source", () => {
+  test("has routes of its own, apart from Claude Code", () => {
+    expect(sessionsPath("devin")).toBe("/devin");
+    expect(parse(sessionsPath("devin"))).toEqual({ route: { page: "sessions", source: "devin", query: {} } });
+    expect(parse("/devin?week=all")).toEqual({
+      route: { page: "sessions", source: "devin", query: { week: "all" } },
+    });
+    expect(sessionPath("devin", "impossible-band")).toBe("/devin/s/impossible-band");
+    expect(parse("/devin/s/impossible-band")).toEqual({
+      route: { page: "session", source: "devin", file: "impossible-band" },
+    });
+    expect(parse("/devin/s/impossible-band/m/m1")).toEqual({
+      route: { page: "message", source: "devin", file: "impossible-band", messageId: "m1" },
+    });
+    expect(legacyHashPath("#/devin/s/impossible-band")).toBe("/devin/s/impossible-band");
+  });
+
+  test("refuses what is not a Devin session, and has no artifact pages", () => {
+    for (const id of ["", "a.jsonl", "a/b", "a.b", "a b", "x".repeat(101)]) {
+      expect(sessionPath("devin", id)).toBeNull();
+      expect(messagePath("devin", id, "m1")).toBeNull();
+    }
+    const sessions: Route = { page: "sessions", source: "devin", query: {} };
+    for (const path of ["/devin/s/a.jsonl", "/devin/s/a/b", "/devin/artifacts", "/devin/s", "/devin/s/a/m/b.c"]) {
+      expect(parse(path)).toEqual({ route: sessions });
+    }
+    expect(parse("/devin/s/impossible-band").route).not.toEqual(parse("/s/impossible-band").route);
   });
 });

@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { compactLine, idleLabel, isClipped, type Item, layoutConversation } from "../../lib/conversation.ts";
+import { type Source, sourceOfFile } from "../../lib/source.ts";
 import { type Detail, type Entry, Sessions, type Turn as TurnTotals } from "../../mygo.ts";
 import { Markdown } from "../Markdown.tsx";
 import { SubagentBlock } from "./SubagentBlock.tsx";
@@ -12,6 +13,7 @@ import { type Page, type Pages, usePages } from "./usePages.ts";
 
 /** Which transcript is shown, and how. */
 export interface Scope {
+  source: Source;
   file: string;
   /** "" for the session's own transcript. */
   agentId: string;
@@ -34,9 +36,10 @@ export interface Jump {
 export function Conversation({ detail, jump }: { detail: Detail; jump: Jump | null }) {
   const { file } = detail;
   const [showAll, setShowAll] = useState(showAllEvents);
-  const load = useCallback((from: number, count: number) => Sessions.entries(file, from, count), [file]);
+  const source = sourceOfFile(file);
+  const load = useCallback((from: number, count: number) => Sessions.entries(source, file, from, count), [source, file]);
   const pages = usePages(load, `${detail.size}:${detail.fileMod}`);
-  const scope: Scope = { file, agentId: "", depth: 0, showAll };
+  const scope: Scope = { source, file, agentId: "", depth: 0, showAll };
   const section = useJump(jump, pages);
 
   return (
@@ -186,7 +189,7 @@ function EntryView({ entry, scope }: { entry: Entry; scope: Scope }) {
 
 // The text of a compaction or of a notification, all of it when asked for.
 function EntryText({ entry, scope, text, markdown }: { entry: Entry; scope: Scope; text: string; markdown?: boolean }) {
-  const full = useFull(() => Sessions.block(scope.file, scope.agentId, entry.index, 0));
+  const full = useFull(() => Sessions.block(scope.source, scope.file, scope.agentId, entry.index, 0));
   const shown = full.value?.text ?? text;
   return (
     <>

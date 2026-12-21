@@ -1,10 +1,12 @@
 // The shell around every screen (spec 01 §7): nav rail, routing, links, global
 // keys, the command palette, toasts, dialogs and the errors of §7.3.
 
-import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { mayStepHistory, shortcutFor } from "../lib/keys.ts";
 import { createLatest } from "../lib/latest.ts";
-import { linkAction, navSection, type Router, screenKey, sessionsPath } from "../lib/router.ts";
+import { linkAction, navSection, type Route, type Router, screenKey, sessionsPath } from "../lib/router.ts";
+import type { Source } from "../lib/source.ts";
+import { prefs } from "../lib/storage.ts";
 import { AppInfo, events, type Info, type ListResult, Sessions } from "../mygo.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { type App, AppContext, errorText, isComposing, overlays, type ScreenKeys, screenKeys } from "./context.ts";
@@ -15,34 +17,65 @@ import { Screen } from "./Placeholders.tsx";
 import { clearToast, showToast, Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
 
-type Start = { info: Info; sessions: ListResult } | { error: string } | null;
+// The source a route belongs to; an artifact page keeps the one used last.
+function routeSource(route: Route): Source {
+  switch (route.page) {
+    case "sessions":
+    case "session":
+    case "message":
+      return route.source;
+    default:
+      return prefs.source.get();
+  }
+}
 
 export function Shell({ router }: { router: Router }) {
   const { route } = useSyncExternalStore(router.subscribe, router.location);
   const screen = screenKey(route);
-  const [start, setStart] = useState<Start>(null);
+  const source = routeSource(route);
+  const [info, setInfo] = useState<Info | null>(null);
+  const [list, setList] = useState<{ source: Source; result: ListResult } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
+  const [latest] = useState(createLatest);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
 
-  // The session list is loaded first; without it the app goes no further.
+  // The facts of the run are loaded first; without them the app goes no
+  // further. The list of the source follows, and again when the source changes:
+  // a failure is cleared when the load is tried again, so that a source whose
+  // database was locked or corrupt can be left by switching to the other one.
   useEffect(() => {
     let stopped = false;
-    Promise.all([AppInfo.get(), Sessions.list()]).then(
-      ([info, sessions]) => !stopped && setStart({ info, sessions }),
-      (error) => !stopped && setStart({ error: errorText(error) }),
+    const isLatest = latest.take();
+    setError(null);
+    const loadedInfo =
+      info === null
+        ? AppInfo.get().then((loaded) => {
+            if (!stopped) setInfo(loaded);
+          })
+        : Promise.resolve();
+    Promise.all([loadedInfo, Sessions.list(source)]).then(
+      ([, result]) => !stopped && isLatest() && setList({ source, result }),
+      (failure) => !stopped && isLatest() && setError(errorText(failure)),
     );
     return () => {
       stopped = true;
     };
-  }, []);
+  }, [source, latest]);
 
-  const [latest] = useState(createLatest);
+  useEffect(() => {
+    prefs.source.set(source);
+  }, [source]);
+
   const reloadSessions = useCallback(async () => {
     const isLatest = latest.take();
-    const sessions = await Sessions.list();
+    const current = sourceRef.current;
+    const result = await Sessions.list(current);
     // An answer asked for before a change must not undo what a later one shows.
-    if (isLatest()) setStart((s) => (s && "info" in s ? { ...s, sessions } : s));
+    if (isLatest()) setList((s) => (s && s.source === current ? { source: current, result } : s));
   }, [latest]);
-  useReloads(start !== null && "info" in start, reloadSessions);
+  useReloads(info !== null && list !== null, reloadSessions);
 
   useLayoutEffect(
     () =>
@@ -63,15 +96,15 @@ export function Shell({ router }: { router: Router }) {
   useHistoryMenu();
 
   let content: ReactNode;
-  if (start === null) {
+  if (error !== null) {
+    content = <ErrorMessage message={error} />;
+  } else if (info === null || list === null || list.source !== source) {
     content = <p className="content muted">Loading…</p>;
-  } else if ("error" in start) {
-    content = <ErrorMessage message={start.error} />;
   } else {
-    const app: App = { router, info: start.info, sessions: start.sessions, reloadSessions };
+    const app: App = { router, info, source, sessions: list.result, reloadSessions };
     content = (
       <AppContext value={app}>
-        <ScreenBoundary key={screen}>
+        <ScreenBoundary key={screen} source={source}>
           <Screen route={route} />
         </ScreenBoundary>
       </AppContext>
@@ -80,9 +113,9 @@ export function Shell({ router }: { router: Router }) {
 
   return (
     <div className="app">
-      <NavRail active={navSection(route)} />
+      <NavRail active={navSection(route)} source={source} />
       <main className="main">{content}</main>
-      {palette && <CommandPalette onClose={() => setPalette(false)} onGo={router.navigate} />}
+      {palette && <CommandPalette source={source} onClose={() => setPalette(false)} onGo={router.navigate} />}
       <DialogHost />
       <Toasts />
       <LinkStatus />
@@ -217,7 +250,7 @@ function ErrorMessage({ message }: { message: string }) {
 
 // An error while rendering a screen (spec 01 §7.3). The key of the boundary is
 // the screen, so another screen starts clean.
-class ScreenBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+class ScreenBoundary extends Component<{ children: ReactNode; source: Source }, { error: string | null }> {
   state: { error: string | null } = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -228,7 +261,7 @@ class ScreenBoundary extends Component<{ children: ReactNode }, { error: string 
     if (this.state.error === null) return this.props.children;
     return (
       <>
-        <TopBar crumbs={[{ label: "Sessions", href: sessionsPath() }]} />
+        <TopBar crumbs={[{ label: "Sessions", href: sessionsPath(this.props.source) }]} source={this.props.source} />
         <ErrorMessage message={this.state.error} />
       </>
     );

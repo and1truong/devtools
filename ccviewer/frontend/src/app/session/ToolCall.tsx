@@ -21,8 +21,8 @@ export function ToolCall({ block, scope, open = false }: { block: Block; scope: 
   const full = useFull(async (): Promise<FetchedCall> => {
     const id = block.toolUseId ?? "";
     return fullCallSource(block) === "input"
-      ? { input: await Sessions.toolInput(scope.file, id) }
-      : { call: await Sessions.toolCall(scope.file, id) };
+      ? { input: await Sessions.toolInput(scope.source, scope.file, id) }
+      : { call: await Sessions.toolCall(scope.source, scope.file, id) };
   });
   const shown = shownCall(block, full.value);
   const status = toolStatus(shown);

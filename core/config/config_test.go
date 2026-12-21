@@ -33,12 +33,14 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		DataDir:      d.Data,
-		ConfigPath:   filepath.Join(d.Data, "config.yaml"),
-		SessionsDir:  filepath.Join(d.Home, ".claude", "projects"),
-		DBPath:       filepath.Join(d.Data, "ccviewer.sqlite"),
-		ArtifactsDir: filepath.Join(d.Data, "artifacts"),
-		InsightModel: "haiku",
+		DataDir:       d.Data,
+		ConfigPath:    filepath.Join(d.Data, "config.yaml"),
+		SessionsDir:   filepath.Join(d.Home, ".claude", "projects"),
+		DBPath:        filepath.Join(d.Data, "ccviewer.sqlite"),
+		DevinDB:       filepath.Join(d.Home, ".local", "share", "devin", "cli", "sessions.db"),
+		DevinViewerDB: filepath.Join(d.Data, "ccviewer-devin.sqlite"),
+		ArtifactsDir:  filepath.Join(d.Data, "artifacts"),
+		InsightModel:  "haiku",
 	}
 	if c != want {
 		t.Errorf("Load = %+v\nwant   %+v", c, want)
@@ -70,6 +72,8 @@ func TestPrecedence(t *testing.T) {
 	fileClaude := filepath.Join(d.Root, "file-claude")
 	envClaude := filepath.Join(d.Root, "env-claude")
 	yaml := "sessions_dir: " + fromFile + "\n" +
+		"devin_db: " + fromFile + "\n" +
+		"devin_viewer_db: " + filepath.Join(fromFile, "devin.sqlite") + "\n" +
 		"trash_dir: " + fromFile + "\n" +
 		"insight_model: file-model\n" +
 		"claude_path: " + fileClaude + "\n" +
@@ -80,7 +84,8 @@ func TestPrecedence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.SessionsDir != fromFile || c.TrashDir != fromFile || c.InsightModel != "file-model" || c.ClaudePath != fileClaude {
+		if c.SessionsDir != fromFile || c.DevinDB != fromFile || c.DevinViewerDB != filepath.Join(fromFile, "devin.sqlite") ||
+			c.TrashDir != fromFile || c.InsightModel != "file-model" || c.ClaudePath != fileClaude {
 			t.Errorf("%+v", c)
 		}
 		if want := (Prompts{Summary: "Sum it up.", Suggest: "Suggest.\n"}); c.Prompts != want {
@@ -90,17 +95,20 @@ func TestPrecedence(t *testing.T) {
 
 	t.Run("environment over file", func(t *testing.T) {
 		c, err := load(t, d, yaml, map[string]string{
-			"CC_SESSIONS_DIR":  fromEnv,
-			"CC_TRASH_DIR":     fromEnv,
-			"CC_INSIGHT_MODEL": "env-model",
-			"CCV_CLAUDE_PATH":  envClaude,
-			"CC_VIEWER_DB":     filepath.Join(fromEnv, "db.sqlite"),
-			"CC_ARTIFACTS_DIR": fromEnv,
+			"CC_SESSIONS_DIR":    fromEnv,
+			"CC_DEVIN_DB":        fromEnv,
+			"CC_DEVIN_VIEWER_DB": filepath.Join(fromEnv, "devin.sqlite"),
+			"CC_TRASH_DIR":       fromEnv,
+			"CC_INSIGHT_MODEL":   "env-model",
+			"CCV_CLAUDE_PATH":    envClaude,
+			"CC_VIEWER_DB":       filepath.Join(fromEnv, "db.sqlite"),
+			"CC_ARTIFACTS_DIR":   fromEnv,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.SessionsDir != fromEnv || c.TrashDir != fromEnv || c.InsightModel != "env-model" ||
+		if c.SessionsDir != fromEnv || c.DevinDB != fromEnv || c.DevinViewerDB != filepath.Join(fromEnv, "devin.sqlite") ||
+			c.TrashDir != fromEnv || c.InsightModel != "env-model" ||
 			c.DBPath != filepath.Join(fromEnv, "db.sqlite") || c.ArtifactsDir != fromEnv {
 			t.Errorf("%+v", c)
 		}
@@ -187,12 +195,23 @@ func TestTildeIsTheHomeDirectory(t *testing.T) {
 	}
 }
 
+// The Devin sessions of the app live in a database of their own, never in the
+// one of Claude Code.
+func TestDevinViewerDBMustDiffer(t *testing.T) {
+	d := testenv.Isolate(t)
+	db := filepath.Join(d.Root, "same.sqlite")
+	_, err := load(t, d, "", map[string]string{"CC_VIEWER_DB": db, "CC_DEVIN_VIEWER_DB": db})
+	if err == nil || !strings.Contains(err.Error(), "devin_viewer_db") {
+		t.Errorf("error = %v", err)
+	}
+}
+
 // A relative path would depend on where the app was started from.
 func TestRelativePathsAreRefused(t *testing.T) {
 	d := testenv.Isolate(t)
 	t.Chdir(d.Root) // should one be accepted after all, it points into a temp dir
 
-	for _, key := range []string{"sessions_dir", "trash_dir", "claude_path"} {
+	for _, key := range []string{"sessions_dir", "devin_db", "devin_viewer_db", "trash_dir", "claude_path"} {
 		for _, value := range []string{"rel", "./rel", "claude", "~other/x", "$HOME/x"} {
 			_, err := load(t, d, key+": "+value+"\n", nil)
 			want := key + ": must be an absolute path or start with ~/"
@@ -211,7 +230,7 @@ func TestRelativePathsAreRefused(t *testing.T) {
 		t.Error("an overridden CCV_CLAUDE_PATH was accepted")
 	}
 
-	for _, name := range []string{"CC_SESSIONS_DIR", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
+	for _, name := range []string{"CC_SESSIONS_DIR", "CC_DEVIN_DB", "CC_DEVIN_VIEWER_DB", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
 		_, err := load(t, d, "", map[string]string{name: "rel"})
 		if err == nil || !strings.HasPrefix(err.Error(), name+": must be an absolute path") {
 			t.Errorf("%s: error = %v", name, err)

@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { shortDateTime, tildePath } from "../../lib/formats.ts";
 import { displayName } from "../../lib/sessionFilters.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { type Detail, Sessions } from "../../mygo.ts";
 import { errorText, isComposing } from "../context.ts";
 import { showToast } from "../Toasts.tsx";
@@ -54,7 +55,7 @@ function RenameForm({ detail, onDone, reload }: { detail: Detail; onDone(): void
     if (name === detail.name) return onDone();
     setSaving(true);
     try {
-      await Sessions.rename(detail.id, name);
+      await Sessions.rename(sourceOfFile(detail.file), detail.id, name);
     } catch (error) {
       showToast(`Rename failed: ${errorText(error)}`);
       setSaving(false);

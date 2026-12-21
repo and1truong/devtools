@@ -17,7 +17,7 @@ import (
 // projectRows returns the projects as {name: count}, and the raw objects.
 func projectRows(t *testing.T, a *app) (map[string]int, []map[string]any) {
 	t.Helper()
-	code, v := a.call("Projects.List")
+	code, v := a.call("Projects.List", "claude")
 	if code != 200 {
 		t.Fatalf("Projects.List: %d %v", code, v)
 	}
@@ -34,7 +34,7 @@ func projectRows(t *testing.T, a *app) (map[string]int, []map[string]any) {
 // tagCounts returns Tags.List as {tag: count}.
 func tagCounts(t *testing.T, a *app) map[string]int {
 	t.Helper()
-	code, v := a.call("Tags.List")
+	code, v := a.call("Tags.List", "claude")
 	if code != 200 {
 		t.Fatalf("Tags.List: %d %v", code, v)
 	}
@@ -72,7 +72,7 @@ func TestProjectsListAndAssignment(t *testing.T) {
 	}
 
 	// Assign: a new name is registered and the session moves to it.
-	if code, v := a.call("Projects.SetSessionProject", idThree, "Shed"); code != 200 || v != nil {
+	if code, v := a.call("Projects.SetSessionProject", "claude", idThree, "Shed"); code != 200 || v != nil {
 		t.Fatalf("SetSessionProject: %d %v", code, v)
 	}
 	if got := rowOf(t, a, sessionThree); got["project"] != "Shed" || got["projectDerived"] != false {
@@ -91,12 +91,12 @@ func TestProjectsListAndAssignment(t *testing.T) {
 	if !registered {
 		t.Errorf("Shed is not listed as registered with an id: %v", rows)
 	}
-	if a.ok("Sessions.Detail", sessionThree)["projectManual"] != true {
+	if a.ok("Sessions.Detail", "claude", sessionThree)["projectManual"] != true {
 		t.Errorf("detail does not say the project was set by hand")
 	}
 
 	// "" returns the session to its working directory's project.
-	if code, v := a.call("Projects.SetSessionProject", idThree, ""); code != 200 || v != nil {
+	if code, v := a.call("Projects.SetSessionProject", "claude", idThree, ""); code != 200 || v != nil {
 		t.Fatalf("clearing: %d %v", code, v)
 	}
 	if got := rowOf(t, a, sessionThree)["project"]; got != "garden" {
@@ -108,7 +108,7 @@ func TestProjectsRenameMergeDelete(t *testing.T) {
 	a := startApp(t, nil, nil)
 
 	// Rename: the result is the new name; the old name stays an alias.
-	res := a.ok("Projects.Rename", "garden", "Plot")
+	res := a.ok("Projects.Rename", "claude", "garden", "Plot")
 	if res["name"] != "Plot" {
 		t.Fatalf("Rename = %v", res)
 	}
@@ -122,8 +122,8 @@ func TestProjectsRenameMergeDelete(t *testing.T) {
 	plot := counts["Plot"]
 
 	// Merge: everything of one project goes into the other, whose name is returned.
-	a.ok("Projects.SetSessionProject", idThree, "Shed")
-	res = a.ok("Projects.Merge", "Shed", "plot")
+	a.ok("Projects.SetSessionProject", "claude", idThree, "Shed")
+	res = a.ok("Projects.Merge", "claude", "Shed", "plot")
 	if res["name"] != "Plot" {
 		t.Fatalf("Merge = %v (the target's own spelling is returned)", res)
 	}
@@ -136,7 +136,7 @@ func TestProjectsRenameMergeDelete(t *testing.T) {
 	}
 
 	// Delete: the sessions go back to automatic.
-	if code, v := a.call("Projects.Delete", "Plot"); code != 200 || v != nil {
+	if code, v := a.call("Projects.Delete", "claude", "Plot"); code != 200 || v != nil {
 		t.Fatalf("Delete: %d %v", code, v)
 	}
 	counts, _ = projectRows(t, a)
@@ -154,7 +154,7 @@ func TestProjectsRenameMergeDelete(t *testing.T) {
 // The texts are those of spec 04 and core/projects; the screens show them as they are.
 func TestProjectsErrorTexts(t *testing.T) {
 	a := startApp(t, nil, nil)
-	a.ok("Projects.SetSessionProject", idThree, "Shed")
+	a.ok("Projects.SetSessionProject", "claude", idThree, "Shed")
 	long := strings.Repeat("x", 81)
 
 	for _, c := range []struct {
@@ -162,20 +162,20 @@ func TestProjectsErrorTexts(t *testing.T) {
 		args   []any
 		want   error
 	}{
-		{"Projects.SetSessionProject", []any{"../not an id", "p"}, projects.ErrBadID},
-		{"Projects.SetSessionProject", []any{idThree, "   "}, projects.ErrNameEmpty},
-		{"Projects.SetSessionProject", []any{idThree, long}, projects.ErrNameLong},
-		{"Projects.SetSessionProject", []any{idThree, "two\nlines"}, projects.ErrNameInvalid},
-		{"Projects.Rename", []any{"", "x"}, projects.ErrNameEmpty},
-		{"Projects.Rename", []any{"Shed", ""}, projects.ErrNameEmpty},
-		{"Projects.Rename", []any{"Shed", long}, projects.ErrNameLong},
-		{"Projects.Rename", []any{"Shed", "a\tb"}, projects.ErrNameInvalid},
-		{"Projects.Rename", []any{"Shed", "garden"}, projects.ErrExists},
-		{"Projects.Merge", []any{"", "Shed"}, projects.ErrNameEmpty},
-		{"Projects.Merge", []any{"Shed", " "}, projects.ErrNameEmpty},
-		{"Projects.Delete", []any{"nothing"}, projects.ErrNotFound},
+		{"Projects.SetSessionProject", []any{"claude", "../not an id", "p"}, projects.ErrBadID},
+		{"Projects.SetSessionProject", []any{"claude", idThree, "   "}, projects.ErrNameEmpty},
+		{"Projects.SetSessionProject", []any{"claude", idThree, long}, projects.ErrNameLong},
+		{"Projects.SetSessionProject", []any{"claude", idThree, "two\nlines"}, projects.ErrNameInvalid},
+		{"Projects.Rename", []any{"claude", "", "x"}, projects.ErrNameEmpty},
+		{"Projects.Rename", []any{"claude", "Shed", ""}, projects.ErrNameEmpty},
+		{"Projects.Rename", []any{"claude", "Shed", long}, projects.ErrNameLong},
+		{"Projects.Rename", []any{"claude", "Shed", "a\tb"}, projects.ErrNameInvalid},
+		{"Projects.Rename", []any{"claude", "Shed", "garden"}, projects.ErrExists},
+		{"Projects.Merge", []any{"claude", "", "Shed"}, projects.ErrNameEmpty},
+		{"Projects.Merge", []any{"claude", "Shed", " "}, projects.ErrNameEmpty},
+		{"Projects.Delete", []any{"claude", "nothing"}, projects.ErrNotFound},
 		// garden only comes from working directories: nothing registered to delete.
-		{"Projects.Delete", []any{"garden"}, projects.ErrNotFound},
+		{"Projects.Delete", []any{"claude", "garden"}, projects.ErrNotFound},
 	} {
 		if got := a.fails(c.method, c.args...); got != c.want.Error() {
 			t.Errorf("%s(%v) = %q, want %q", c.method, c.args, got, c.want)
@@ -207,25 +207,25 @@ func TestTagsSetListAndRename(t *testing.T) {
 	}
 
 	// Normalized: lower case, dashes for whitespace, no empty or repeated, sorted.
-	res := a.ok("Tags.SetSessionTags", idOne, []string{"Bug Fix", "bug-fix", " wip ", ""})
+	res := a.ok("Tags.SetSessionTags", "claude", idOne, []string{"Bug Fix", "bug-fix", " wip ", ""})
 	if got := anyStrings(res["tags"]); !slices.Equal(got, []string{"bug-fix", "wip"}) {
 		t.Fatalf("SetSessionTags = %v", res)
 	}
 	if got := tagsOf(t, a, sessionOne); !slices.Equal(got, []string{"bug-fix", "wip"}) {
 		t.Errorf("row tags = %v", got)
 	}
-	a.ok("Tags.SetSessionTags", "22222222-2222-4222-8222-222222222222", []string{"wip"})
+	a.ok("Tags.SetSessionTags", "claude", "22222222-2222-4222-8222-222222222222", []string{"wip"})
 	if got := tagCounts(t, a); got["wip"] != 2 || got["bug-fix"] != 1 || len(got) != 2 {
 		t.Errorf("Tags.List = %v", got)
 	}
 	// The most used first.
-	_, v := a.call("Tags.List")
+	_, v := a.call("Tags.List", "claude")
 	if first := list(t, v)[0].(map[string]any); first["name"] != "wip" {
 		t.Errorf("first tag = %v", first)
 	}
 
 	// Rename into an existing tag merges the two.
-	res = a.ok("Tags.Rename", "bug-fix", "WIP")
+	res = a.ok("Tags.Rename", "claude", "bug-fix", "WIP")
 	if res["name"] != "wip" {
 		t.Fatalf("Rename = %v", res)
 	}
@@ -236,10 +236,10 @@ func TestTagsSetListAndRename(t *testing.T) {
 		t.Errorf("row tags after merge = %v", got)
 	}
 	// Renaming in place; the same name after normalization does nothing and answers it.
-	if res = a.ok("Tags.Rename", "wip", "Done Soon"); res["name"] != "done-soon" {
+	if res = a.ok("Tags.Rename", "claude", "wip", "Done Soon"); res["name"] != "done-soon" {
 		t.Fatalf("Rename in place = %v", res)
 	}
-	if res = a.ok("Tags.Rename", "done-soon", "DONE SOON"); res["name"] != "done-soon" {
+	if res = a.ok("Tags.Rename", "claude", "done-soon", "DONE SOON"); res["name"] != "done-soon" {
 		t.Fatalf("Rename to itself = %v", res)
 	}
 	if got := tagCounts(t, a); got["done-soon"] != 2 || len(got) != 1 {
@@ -247,7 +247,7 @@ func TestTagsSetListAndRename(t *testing.T) {
 	}
 
 	// Clearing the tags of a session.
-	res = a.ok("Tags.SetSessionTags", idOne, []string{})
+	res = a.ok("Tags.SetSessionTags", "claude", idOne, []string{})
 	if tags, ok := res["tags"].([]any); !ok || len(tags) != 0 {
 		t.Errorf("clearing = %v, want {\"tags\":[]}", res)
 	}
@@ -258,7 +258,7 @@ func TestTagsSetListAndRename(t *testing.T) {
 
 func TestTagsErrorTexts(t *testing.T) {
 	a := startApp(t, nil, nil)
-	a.ok("Tags.SetSessionTags", idOne, []string{"keep"})
+	a.ok("Tags.SetSessionTags", "claude", idOne, []string{"keep"})
 
 	var many []string
 	for i := range 31 {
@@ -271,14 +271,14 @@ func TestTagsErrorTexts(t *testing.T) {
 		args   []any
 		want   string
 	}{
-		{"Tags.SetSessionTags", []any{"../not an id", []string{"a"}}, projects.ErrBadID.Error()},
-		{"Tags.SetSessionTags", []any{idOne, many}, "at most 30 tags"},
-		{"Tags.SetSessionTags", []any{idOne, []string{long}}, `tag "` + long + `" longer than 40 chars`},
-		{"Tags.Rename", []any{"nothing", "x"}, "tag not found"},
-		{"Tags.Rename", []any{"", "x"}, "tag not found"},
-		{"Tags.Rename", []any{"keep", ""}, "tag name is empty"},
-		{"Tags.Rename", []any{"keep", "  "}, "tag name is empty"},
-		{"Tags.Rename", []any{"keep", long}, `tag "` + long + `" longer than 40 chars`},
+		{"Tags.SetSessionTags", []any{"claude", "../not an id", []string{"a"}}, projects.ErrBadID.Error()},
+		{"Tags.SetSessionTags", []any{"claude", idOne, many}, "at most 30 tags"},
+		{"Tags.SetSessionTags", []any{"claude", idOne, []string{long}}, `tag "` + long + `" longer than 40 chars`},
+		{"Tags.Rename", []any{"claude", "nothing", "x"}, "tag not found"},
+		{"Tags.Rename", []any{"claude", "", "x"}, "tag not found"},
+		{"Tags.Rename", []any{"claude", "keep", ""}, "tag name is empty"},
+		{"Tags.Rename", []any{"claude", "keep", "  "}, "tag name is empty"},
+		{"Tags.Rename", []any{"claude", "keep", long}, `tag "` + long + `" longer than 40 chars`},
 	} {
 		if got := a.fails(c.method, c.args...); got != c.want {
 			t.Errorf("%s = %q, want %q", c.method, got, c.want)
@@ -306,26 +306,26 @@ func TestTagsUnicodeThroughJSON(t *testing.T) {
 	a := startApp(t, nil, nil)
 	const composed, decomposed = "café-crème", "Café Crème"
 
-	res := a.ok("Tags.SetSessionTags", idOne, []string{decomposed, "Ünï Çode", "日本語 タグ"})
+	res := a.ok("Tags.SetSessionTags", "claude", idOne, []string{decomposed, "Ünï Çode", "日本語 タグ"})
 	want := []string{composed, "ünï-çode", "日本語-タグ"}
 	slices.Sort(want)
 	if got := anyStrings(res["tags"]); !slices.Equal(got, want) {
 		t.Fatalf("tags = %q, want %q", got, want)
 	}
 	// The same tag typed the other way is one tag, on the second session too.
-	a.ok("Tags.SetSessionTags", "22222222-2222-4222-8222-222222222222", []string{composed})
+	a.ok("Tags.SetSessionTags", "claude", "22222222-2222-4222-8222-222222222222", []string{composed})
 	if got := tagCounts(t, a); got[composed] != 2 || len(got) != 3 {
 		t.Errorf("Tags.List = %v", got)
 	}
 	// Renaming by the decomposed spelling finds the tag, and the result is NFC.
-	if res = a.ok("Tags.Rename", decomposed, "Crème Brûlée"); res["name"] != "crème-brûlée" {
+	if res = a.ok("Tags.Rename", "claude", decomposed, "Crème Brûlée"); res["name"] != "crème-brûlée" {
 		t.Fatalf("Rename = %v", res)
 	}
 	if got := tagCounts(t, a); got["crème-brûlée"] != 2 || got[composed] != 0 {
 		t.Errorf("Tags.List after rename = %v", got)
 	}
 	// A project name keeps its text, with its case, through the round trip.
-	if res = a.ok("Projects.Rename", "garden", "Vườn Rau 🌱"); res["name"] != "Vườn Rau 🌱" {
+	if res = a.ok("Projects.Rename", "claude", "garden", "Vườn Rau 🌱"); res["name"] != "Vườn Rau 🌱" {
 		t.Fatalf("Projects.Rename = %v", res)
 	}
 	if got := rowOf(t, a, sessionThree)["project"]; got != "Vườn Rau 🌱" {
@@ -342,18 +342,18 @@ func TestProjectsAndTagsEmptyResultsAreNotNull(t *testing.T) {
 	a := &app{t: t, dirs: dirs, base: base, client: client, run: r}
 
 	for _, method := range []string{"Projects.List", "Tags.List"} {
-		code, raw := a.callRaw(context.Background(), method)
+		code, raw := a.callRaw(context.Background(), method, "claude")
 		if code != 200 || raw != "[]" {
 			t.Errorf("%s with no sessions: %d %s, want []", method, code, raw)
 		}
 	}
 	// A tag list for a session that has no transcript is stored all the same
 	// (the id need not exist) but is not listed: only listed sessions count.
-	code, raw := a.callRaw(context.Background(), "Tags.SetSessionTags", idOne, []string{})
+	code, raw := a.callRaw(context.Background(), "Tags.SetSessionTags", "claude", idOne, []string{})
 	if code != 200 || raw != `{"tags":[]}` {
 		t.Errorf("SetSessionTags with none: %d %s, want {\"tags\":[]}", code, raw)
 	}
-	code, raw = a.callRaw(context.Background(), "Tags.SetSessionTags", idOne, nil)
+	code, raw = a.callRaw(context.Background(), "Tags.SetSessionTags", "claude", idOne, nil)
 	if code != 200 || raw != `{"tags":[]}` {
 		t.Errorf("SetSessionTags with null: %d %s, want {\"tags\":[]}", code, raw)
 	}

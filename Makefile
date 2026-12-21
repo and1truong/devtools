@@ -16,7 +16,8 @@ define guarded
 	( cd ccviewer && \
 	  CCV_DATA_DIR="$$guard/data" CC_SESSIONS_DIR="$$guard/sessions" \
 	  CC_TRASH_DIR="$$guard/trash" CC_ARTIFACTS_DIR="$$guard/artifacts" \
-	  CC_VIEWER_DB="$$guard/ccviewer.sqlite" CCV_CONFIG="$$guard/config.yaml" \
+	  CC_VIEWER_DB="$$guard/ccviewer.sqlite" CC_DEVIN_DB="$$guard/devin/sessions.db" \
+	  CC_DEVIN_VIEWER_DB="$$guard/ccviewer-devin.sqlite" CCV_CONFIG="$$guard/config.yaml" \
 	  $(1) ); status=$$?; \
 	if ! rmdir "$$guard"; then \
 	  echo "error: the app created files in generate mode, see $$guard" >&2; exit 1; \
@@ -88,7 +89,8 @@ run-sandbox:
 	echo "automation socket: $$sandbox/app.sock"; \
 	CCV_DATA_DIR="$$sandbox/data" CC_SESSIONS_DIR="$$sandbox/sessions" \
 	CC_TRASH_DIR="$$sandbox/trash" CC_ARTIFACTS_DIR="$$sandbox/artifacts" \
-	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
+	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CC_DEVIN_DB="$$sandbox/devin/sessions.db" \
+	CC_DEVIN_VIEWER_DB="$$sandbox/data/ccviewer-devin.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
 	MYGO_AUTOMATION="$$sandbox/app.sock" "$$app"; \
 	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
 
@@ -170,7 +172,8 @@ ccweb-sandbox: ccweb-build
 	echo "sandbox: $$sandbox"; \
 	CCV_DATA_DIR="$$sandbox/data" CC_SESSIONS_DIR="$$sandbox/sessions" \
 	CC_TRASH_DIR="$$sandbox/trash" CC_ARTIFACTS_DIR="$$sandbox/artifacts" \
-	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
+	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CC_DEVIN_DB="$$sandbox/devin/sessions.db" \
+	CC_DEVIN_VIEWER_DB="$$sandbox/data/ccviewer-devin.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
 	CCWEB_PORT=0 ccweb/build/ccweb; \
 	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
 
@@ -193,7 +196,8 @@ ccweb-probe: ccweb-probe-build
 	echo "another browser: open -a Firefox \"\$$(cat $$sandbox/data/ccweb.url)\""; \
 	CCV_DATA_DIR="$$sandbox/data" CC_SESSIONS_DIR="$$sandbox/sessions" \
 	CC_TRASH_DIR="$$sandbox/trash" CC_ARTIFACTS_DIR="$$sandbox/artifacts" \
-	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
+	CC_VIEWER_DB="$$sandbox/data/ccviewer.sqlite" CC_DEVIN_DB="$$sandbox/devin/sessions.db" \
+	CC_DEVIN_VIEWER_DB="$$sandbox/data/ccviewer-devin.sqlite" CCV_CONFIG="$$sandbox/data/config.yaml" \
 	CCWEB_PORT=0 CCWEB_PROBE_SEED="$(CURDIR)/ccweb/testdata/hostile" ccweb/build/ccweb-probe; \
 	status=$$?; echo "sandbox left in $$sandbox"; exit $$status
 

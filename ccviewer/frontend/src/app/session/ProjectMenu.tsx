@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { automaticLabel, projectChoices } from "../../lib/sessionEdit.ts";
 import { nameKey } from "../../lib/sessionFilters.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { type Detail, type Project, Projects } from "../../mygo.ts";
 import { errorText, useOverlay } from "../context.ts";
 import { promptDialog } from "../Dialogs.tsx";
@@ -24,7 +25,7 @@ export function ProjectMenu({ detail, reload }: { detail: Detail; reload(): Prom
   const choose = async (name: string) => {
     close();
     try {
-      await Projects.setSessionProject(detail.id, name);
+      await Projects.setSessionProject(sourceOfFile(detail.file), detail.id, name);
     } catch (error) {
       showToast(`Error: ${errorText(error)}`);
       return;
@@ -90,7 +91,7 @@ function Menu({
 
   useEffect(() => {
     let stopped = false;
-    Projects.list().then(
+    Projects.list(sourceOfFile(detail.file)).then(
       (all) => !stopped && setProjects(all),
       (error) => !stopped && showToast(`Error: ${errorText(error)}`),
     );

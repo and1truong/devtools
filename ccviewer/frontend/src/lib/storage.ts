@@ -1,6 +1,8 @@
 // The UI state kept in localStorage (spec 01 §7.9). An invalid stored value
 // means the default.
 
+import type { Source } from "./source.ts";
+
 export type KeyValue = Pick<Storage, "getItem" | "setItem">;
 
 export interface Pref<T> {
@@ -52,6 +54,10 @@ const onOff: readonly (readonly [string, boolean])[] = [
 ];
 
 export const prefs = {
+  source: pref<Source>("cc.source", "claude", [
+    ["claude", "claude"],
+    ["devin", "devin"],
+  ]),
   summaryCollapsed: pref<boolean>("cc.summary.collapsed", false, onOff),
   railOpen: pref<boolean>("cc.rail.open", true, onOff),
   artifactSort: pref<ArtifactSort>("cc.art.sort", "newest", [

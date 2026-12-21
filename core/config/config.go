@@ -23,11 +23,16 @@ const DefaultInsightModel = "haiku"
 
 // Config is the effective configuration of one run. Every path is absolute.
 type Config struct {
-	DataDir      string
-	ConfigPath   string
-	SessionsDir  string
-	DBPath       string
-	ArtifactsDir string
+	DataDir     string
+	ConfigPath  string
+	SessionsDir string
+	DBPath      string
+	// DevinDB is the sessions database of the Devin CLI, read-only except to
+	// hide a session; DevinViewerDB is the app's own database for the sessions
+	// of Devin, which keeps them apart from those of Claude Code.
+	DevinDB       string
+	DevinViewerDB string
+	ArtifactsDir  string
 	// TrashDir is where trashed sessions are moved; "" means the OS trash.
 	TrashDir string
 	// ClaudePath is the configured claude executable; "" means auto-detect.
@@ -40,11 +45,13 @@ type Config struct {
 // File is the content of config.yaml. Every key is optional and no other key
 // is accepted.
 type File struct {
-	SessionsDir  string  `yaml:"sessions_dir"`
-	TrashDir     string  `yaml:"trash_dir"`
-	InsightModel string  `yaml:"insight_model"`
-	ClaudePath   string  `yaml:"claude_path"`
-	Prompts      Prompts `yaml:"prompts"`
+	SessionsDir   string  `yaml:"sessions_dir"`
+	DevinDB       string  `yaml:"devin_db"`
+	DevinViewerDB string  `yaml:"devin_viewer_db"`
+	TrashDir      string  `yaml:"trash_dir"`
+	InsightModel  string  `yaml:"insight_model"`
+	ClaudePath    string  `yaml:"claude_path"`
+	Prompts       Prompts `yaml:"prompts"`
 }
 
 // Prompts are the instruction texts config.yaml can override.
@@ -113,6 +120,8 @@ func Load(dataDir string, getenv func(string) string, home func() (string, error
 		value *string
 	}{
 		{"sessions_dir", &file.SessionsDir},
+		{"devin_db", &file.DevinDB},
+		{"devin_viewer_db", &file.DevinViewerDB},
 		{"trash_dir", &file.TrashDir},
 		{"claude_path", &file.ClaudePath},
 	} {
@@ -121,7 +130,7 @@ func Load(dataDir string, getenv func(string) string, home func() (string, error
 		}
 	}
 	env := map[string]string{}
-	for _, name := range []string{"CC_SESSIONS_DIR", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
+	for _, name := range []string{"CC_SESSIONS_DIR", "CC_DEVIN_DB", "CC_DEVIN_VIEWER_DB", "CC_TRASH_DIR", "CC_VIEWER_DB", "CC_ARTIFACTS_DIR", "CCV_CLAUDE_PATH"} {
 		if env[name], err = userPath(name, getenv(name), home); err != nil {
 			return Config{}, err
 		}
@@ -133,16 +142,29 @@ func Load(dataDir string, getenv func(string) string, home func() (string, error
 			return Config{}, err
 		}
 	}
+	devinDB := first(env["CC_DEVIN_DB"], file.DevinDB)
+	if devinDB == "" {
+		if devinDB, err = userPath("default Devin sessions database", "~/.local/share/devin/cli/sessions.db", home); err != nil {
+			return Config{}, err
+		}
+	}
+	dbPath := first(env["CC_VIEWER_DB"], filepath.Join(dataDir, "ccviewer.sqlite"))
+	devinViewer := first(env["CC_DEVIN_VIEWER_DB"], file.DevinViewerDB, filepath.Join(dataDir, "ccviewer-devin.sqlite"))
+	if devinViewer == dbPath {
+		return Config{}, fmt.Errorf("devin_viewer_db must differ from the database: %s", dbPath)
+	}
 
 	return Config{
-		DataDir:      dataDir,
-		ConfigPath:   path,
-		SessionsDir:  sessions,
-		DBPath:       first(env["CC_VIEWER_DB"], filepath.Join(dataDir, "ccviewer.sqlite")),
-		ArtifactsDir: first(env["CC_ARTIFACTS_DIR"], filepath.Join(dataDir, "artifacts")),
-		TrashDir:     first(env["CC_TRASH_DIR"], file.TrashDir),
-		ClaudePath:   first(file.ClaudePath, env["CCV_CLAUDE_PATH"]),
-		InsightModel: first(getenv("CC_INSIGHT_MODEL"), file.InsightModel, DefaultInsightModel),
+		DataDir:       dataDir,
+		ConfigPath:    path,
+		SessionsDir:   sessions,
+		DBPath:        dbPath,
+		DevinDB:       devinDB,
+		DevinViewerDB: devinViewer,
+		ArtifactsDir:  first(env["CC_ARTIFACTS_DIR"], filepath.Join(dataDir, "artifacts")),
+		TrashDir:      first(env["CC_TRASH_DIR"], file.TrashDir),
+		ClaudePath:    first(file.ClaudePath, env["CCV_CLAUDE_PATH"]),
+		InsightModel:  first(getenv("CC_INSIGHT_MODEL"), file.InsightModel, DefaultInsightModel),
 		Prompts: Prompts{
 			Summary:   first(file.Prompts.Summary),
 			Learnings: first(file.Prompts.Learnings),

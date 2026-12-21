@@ -36,7 +36,7 @@ export function SubagentBlock({
 
 function SubagentConversation({ agentId, id, scope }: { agentId: string; id: string; scope: Scope }) {
   const { file } = scope;
-  const load = useCallback((from: number, count: number) => Sessions.subagent(file, id, from, count), [file, id]);
+  const load = useCallback((from: number, count: number) => Sessions.subagent(scope.source, file, id, from, count), [scope.source, file, id]);
   const pages = usePages(load);
   return (
     <Transcript

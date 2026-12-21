@@ -3,11 +3,14 @@
 import { createContext, type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { createOverlayStack, trappedIndex } from "../lib/keys.ts";
 import type { Router } from "../lib/router.ts";
+import type { Source } from "../lib/source.ts";
 import type { Info, ListResult } from "../mygo.ts";
 
 export interface App {
   router: Router;
   info: Info;
+  /** The source of sessions the list and the screen show. */
+  source: Source;
   /** The session list, loaded before the first screen (spec 01 §7.3). */
   sessions: ListResult;
   reloadSessions(): Promise<void>;

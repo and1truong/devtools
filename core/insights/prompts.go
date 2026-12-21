@@ -20,7 +20,7 @@ func kinds() []string { return []string{KindLearnings, KindSummary} }
 // overrides them. The first line of an answer has to start with "TL;DR: " to
 // show in the session list, and the suggestion has to be the last line.
 const (
-	defaultSummary = "Summarize this Claude Code session for its author. " +
+	defaultSummary = "Summarize this coding agent session for its author. " +
 		"The first line must be `TL;DR: ` followed by one sentence. " +
 		"Then sections `## What was done`, `## Outcome`, `## Open ends` with short bullets. " +
 		"English. No preamble."
@@ -38,7 +38,7 @@ const (
 
 // systemPrompt replaces the coding agent's for a run (G6). The instructions and
 // the transcript go in the user message, on stdin.
-const systemPrompt = "You turn Claude Code session transcripts into the exact text format the user message asks for. " +
+const systemPrompt = "You turn coding agent session transcripts into the exact text format the user message asks for. " +
 	"Output only that text: no questions, no preamble, English."
 
 // How many known names the suggestion is told about.
