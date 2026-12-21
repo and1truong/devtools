@@ -90,12 +90,12 @@ describe("filters and the URL", () => {
       filters({ week: "2026-W07", named: true, project: "My Project", tag: "bug" }),
       filters({ week: CURRENT, project: "a&b=c ?#" }),
     ]) {
-      const url = new URL(sessionsPath(queryFromFilters(wanted, NOW)), "http://app.invalid");
+      const url = new URL(sessionsPath("claude", queryFromFilters(wanted, NOW)), "http://app.invalid");
       const { route } = parseRoute(url.pathname, url.search);
       expect(route.page).toBe("sessions");
       if (route.page === "sessions") expect(filtersFromQuery(route.query, NOW)).toEqual(wanted);
     }
-    expect(sessionsPath(queryFromFilters(filters({ named: true }), NOW))).toBe("/?week=all&show=named");
+    expect(sessionsPath("claude", queryFromFilters(filters({ named: true }), NOW))).toBe("/?week=all&show=named");
   });
 });
 

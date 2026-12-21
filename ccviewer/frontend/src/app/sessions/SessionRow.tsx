@@ -5,6 +5,7 @@
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from "react";
 import { count, money, shortDateTime, tildePath } from "../../lib/formats.ts";
 import { sessionPath } from "../../lib/router.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { displayName, subagentLabel, summaryNotes } from "../../lib/sessionFilters.ts";
 import { AppInfo, type Row } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
@@ -31,7 +32,7 @@ export function SessionRow({ row, rename }: { row: Row; rename: Rename }) {
   const running = useInsightRunning(row.file, "summary");
   const canSummarize = !row.hasSummary || row.summaryStale;
   const editing = rename.draft !== null;
-  const path = sessionPath(row.file);
+  const path = sessionPath(sourceOfFile(row.file), row.file);
 
   // Which side of the row the popover is on; null when there is none.
   const [popover, setPopover] = useState<"above" | "below" | null>(null);

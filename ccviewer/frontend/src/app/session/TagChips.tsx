@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { splitTags, typedTags } from "../../lib/sessionEdit.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { type Detail, Tags } from "../../mygo.ts";
 import { errorText, isComposing } from "../context.ts";
 import { showToast } from "../Toasts.tsx";
@@ -27,7 +28,7 @@ export function TagChips({ detail, reload }: { detail: Detail; reload(): Promise
   const change = (make: (tags: string[]) => string[]) => {
     queue.current = queue.current.then(async () => {
       try {
-        const saved = await Tags.setSessionTags(detail.id, make(stored.current));
+        const saved = await Tags.setSessionTags(sourceOfFile(detail.file), detail.id, make(stored.current));
         stored.current = saved.tags;
         setTags(saved.tags);
       } catch (error) {
@@ -44,7 +45,7 @@ export function TagChips({ detail, reload }: { detail: Detail; reload(): Promise
 
   // The tags there are, to choose from.
   const suggest = () => {
-    Tags.list().then(
+    Tags.list(sourceOfFile(detail.file)).then(
       (all) => setKnown(all.map((tag) => tag.name)),
       // Only a help: a tag can be typed without it.
       () => {},

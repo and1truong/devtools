@@ -5,6 +5,7 @@
 // the last segment of every route, once percent-decoded, has no ".". A session
 // route therefore leaves out the ".jsonl" of its file.
 
+import type { Source } from "./source.ts";
 import { parseWeekKey } from "./weeks.ts";
 
 export interface SessionsQuery {
@@ -16,9 +17,9 @@ export interface SessionsQuery {
 }
 
 export type Route =
-  | { page: "sessions"; query: SessionsQuery }
-  | { page: "session"; file: string }
-  | { page: "message"; file: string; messageId: string }
+  | { page: "sessions"; source: Source; query: SessionsQuery }
+  | { page: "session"; source: Source; file: string }
+  | { page: "message"; source: Source; file: string; messageId: string }
   | { page: "artifacts"; q: string; tags: string[] }
   | { page: "artifact-new" }
   | { page: "artifact-trash" }
@@ -38,16 +39,18 @@ function withQuery(path: string, params: URLSearchParams): string {
   return query ? `${path}?${query}` : path;
 }
 
-export function sessionsPath(query: SessionsQuery = {}): string {
+/** The path of the session list of a source. Claude Code is at the root. */
+export function sessionsPath(source: Source, query: SessionsQuery = {}): string {
   const params = new URLSearchParams();
   if (query.week) params.set("week", query.week);
   if (query.tag) params.set("tag", query.tag);
   if (query.project) params.set("project", query.project);
   if (query.show) params.set("show", query.show);
-  return withQuery("/", params);
+  return withQuery(source === "devin" ? "/devin" : "/", params);
 }
 
-// The segment of a session file, or null for a file that is not a session.
+// The segment of a Claude Code session file, or null for a file that is not a
+// session.
 function sessionSegment(file: string): string | null {
   if (!file.endsWith(SUFFIX)) return null;
   const stem = file.slice(0, -SUFFIX.length);
@@ -59,13 +62,17 @@ function sessionSegment(file: string): string | null {
   }
 }
 
-export function sessionPath(file: string): string | null {
+export function sessionPath(source: Source, file: string): string | null {
+  if (source === "devin") {
+    // The id of a Devin session is its own key; it never has a dot.
+    return SESSION_ID.test(file) && !file.endsWith(SUFFIX) ? `/devin/s/${encodeURIComponent(file)}` : null;
+  }
   const segment = sessionSegment(file);
   return segment === null ? null : `/s/${segment}`;
 }
 
-export function messagePath(file: string, messageId: string): string | null {
-  const session = sessionPath(file);
+export function messagePath(source: Source, file: string, messageId: string): string | null {
+  const session = sessionPath(source, file);
   return session !== null && MESSAGE_ID.test(messageId) ? `${session}/m/${messageId}` : null;
 }
 
@@ -111,7 +118,8 @@ function decode(segment: string): string | null {
   }
 }
 
-// The file of a session segment. A legacy segment still ends in ".jsonl".
+// The file of a Claude Code session segment. A legacy segment still ends in
+// ".jsonl".
 function sessionFile(segment: string): { file: string; legacy: boolean } | null {
   const text = decode(segment);
   if (text === null) return null;
@@ -123,30 +131,41 @@ function sessionFile(segment: string): { file: string; legacy: boolean } | null 
 /** The screen of an address. An unknown path shows the session list. */
 export function parseRoute(pathname: string, search = ""): Parsed {
   const params = new URLSearchParams(search);
-  const unknown: Parsed = { route: { page: "sessions", query: {} } };
   const segments = pathname.split("/").slice(1);
   if (segments.at(-1) === "") segments.pop();
+  const source: Source = segments[0] === "devin" ? "devin" : "claude";
+  if (source === "devin") segments.shift();
+  const unknown: Parsed = { route: { page: "sessions", source, query: {} } };
   const [first, second, third, fourth, ...rest] = segments;
 
-  if (first === undefined) return { route: { page: "sessions", query: sessionsQuery(params) } };
+  if (first === undefined) return { route: { page: "sessions", source, query: sessionsQuery(params) } };
 
   if (first === "s" && second !== undefined && rest.length === 0) {
+    if (source === "devin") {
+      const id = decode(second);
+      if (id === null || !SESSION_ID.test(id) || id.endsWith(SUFFIX)) return unknown;
+      if (third === undefined) return { route: { page: "session", source, file: id } };
+      if (third === "m" && fourth !== undefined && MESSAGE_ID.test(fourth)) {
+        return { route: { page: "message", source, file: id, messageId: fourth } };
+      }
+      return unknown;
+    }
     const session = sessionFile(second);
     if (!session) return unknown;
     const { file, legacy } = session;
     if (third === undefined) {
-      return { route: { page: "session", file }, ...(legacy && { canonical: sessionPath(file)! }) };
+      return { route: { page: "session", source, file }, ...(legacy && { canonical: sessionPath(source, file)! }) };
     }
     if (third === "m" && fourth !== undefined && MESSAGE_ID.test(fourth)) {
       return {
-        route: { page: "message", file, messageId: fourth },
-        ...(legacy && { canonical: messagePath(file, fourth)! }),
+        route: { page: "message", source, file, messageId: fourth },
+        ...(legacy && { canonical: messagePath(source, file, fourth)! }),
       };
     }
     return unknown;
   }
 
-  if (first === "artifacts" && third === undefined) {
+  if (source === "claude" && first === "artifacts" && third === undefined) {
     if (second === undefined) {
       const tags = params.getAll("tag").filter((tag) => tag !== "");
       return { route: { page: "artifacts", q: params.get("q") ?? "", tags } };
@@ -173,7 +192,7 @@ export function legacyHashPath(hash: string): string | null {
     return (canonical ?? url.pathname) + url.search;
   }
   const file = decode(hash.slice(1));
-  return file === null ? null : sessionPath(file);
+  return file === null ? null : sessionPath("claude", file);
 }
 
 // ---- Screens ----
@@ -181,10 +200,12 @@ export function legacyHashPath(hash: string): string | null {
 /** Equal for two routes of one screen: a change of filter is not another one. */
 export function screenKey(route: Route): string {
   switch (route.page) {
+    case "sessions":
+      return `sessions:${route.source}`;
     case "session":
-      return `session:${route.file}`;
+      return `session:${route.source}:${route.file}`;
     case "message":
-      return `message:${route.file}:${route.messageId}`;
+      return `message:${route.source}:${route.file}:${route.messageId}`;
     case "artifact":
       return `artifact:${route.id}`;
     default:

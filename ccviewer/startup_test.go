@@ -140,17 +140,22 @@ func TestStartup(t *testing.T) {
 	if deps.Config.DataDir != d.Data || deps.Config.DBPath != d.DB {
 		t.Errorf("config = %+v", deps.Config)
 	}
-	var version int
-	if err := deps.Store.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
-		t.Errorf("schema version %d, %v", version, err)
+	for name, db := range map[string]*store.Store{"Claude": deps.Store, "Devin": deps.Sources[appcore.SourceDevin].Store} {
+		var version int
+		if err := db.DB().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 4 {
+			t.Errorf("%s schema version %d, %v", name, version, err)
+		}
 	}
-	// Preparing the sessions service reads nothing and creates nothing: the
+	// Preparing the sessions services reads nothing and creates nothing: the
 	// check of the sessions root below covers it too.
-	if deps.Sessions == nil || deps.Projects == nil {
-		t.Fatalf("services = %+v", deps)
-	}
-	if list, err := deps.Projects.List(context.Background()); err != nil || len(list) != 0 {
-		t.Errorf("projects = %+v, %v", list, err)
+	for _, source := range []string{appcore.SourceClaude, appcore.SourceDevin} {
+		src := deps.Sources[source]
+		if src == nil || src.Sessions == nil || src.Projects == nil {
+			t.Fatalf("services of %s = %+v", source, src)
+		}
+		if list, err := src.Projects.List(context.Background()); err != nil || len(list) != 0 {
+			t.Errorf("%s projects = %+v, %v", source, list, err)
+		}
 	}
 	// What a TSX artifact may import is what the vendor bundle holds.
 	if list, err := deps.Artifacts.List(context.Background()); err != nil || !slices.Equal(list.TSXModules, tsxvendortest.Modules) {

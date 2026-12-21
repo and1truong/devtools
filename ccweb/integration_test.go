@@ -205,7 +205,7 @@ func list(t *testing.T, v any) []any {
 
 func rowOf(t *testing.T, a *app, file string) map[string]any {
 	t.Helper()
-	for _, r := range list(t, a.ok("Sessions.List")["sessions"]) {
+	for _, r := range list(t, a.ok("Sessions.List", "claude")["sessions"]) {
 		if row := r.(map[string]any); row["file"] == file {
 			return row
 		}
@@ -216,7 +216,7 @@ func rowOf(t *testing.T, a *app, file string) map[string]any {
 
 func TestSessionsList(t *testing.T) {
 	a := startApp(t, nil, nil)
-	res := a.ok("Sessions.List")
+	res := a.ok("Sessions.List", "claude")
 	rows := list(t, res["sessions"])
 	if len(rows) != 3 {
 		t.Fatalf("%d sessions, want 3", len(rows))
@@ -243,7 +243,7 @@ func TestSessionsList(t *testing.T) {
 
 func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 	a := startApp(t, nil, nil)
-	d := a.ok("Sessions.Detail", sessionOne)
+	d := a.ok("Sessions.Detail", "claude", sessionOne)
 	if d["id"] != idOne || d["file"] != sessionOne {
 		t.Fatalf("detail id/file = %v / %v", d["id"], d["file"])
 	}
@@ -260,7 +260,7 @@ func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 	// Paging: pages of 2 cover every entry once, in order, and the total agrees.
 	var seen []int
 	for from := 0; from < total; {
-		page := a.ok("Sessions.Entries", sessionOne, from, 2)
+		page := a.ok("Sessions.Entries", "claude", sessionOne, from, 2)
 		if int(page["total"].(float64)) != total || int(page["from"].(float64)) != from {
 			t.Fatalf("page %d: %v %v", from, page["from"], page["total"])
 		}
@@ -282,7 +282,7 @@ func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 		t.Errorf("paged %d entries of %d", len(seen), total)
 	}
 	// A page past the end is an empty list, not null.
-	past := a.ok("Sessions.Entries", sessionOne, total+10, 5)
+	past := a.ok("Sessions.Entries", "claude", sessionOne, total+10, 5)
 	if e, ok := past["entries"].([]any); !ok || len(e) != 0 {
 		t.Errorf("entries past the end = %v", past["entries"])
 	}
@@ -293,7 +293,7 @@ func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 		t.Fatal("the fixture has no user message")
 	}
 	id := refs[0].(map[string]any)["id"].(string)
-	m := a.ok("Sessions.Message", sessionOne, id)
+	m := a.ok("Sessions.Message", "claude", sessionOne, id)
 	if m["found"] != true || m["sessionId"] != idOne {
 		t.Fatalf("message = %v", m)
 	}
@@ -305,14 +305,14 @@ func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 			t.Errorf("%s = %v, want a list", name, m[name])
 		}
 	}
-	if miss := a.ok("Sessions.Message", sessionOne, "no-such-message"); miss["found"] != false {
+	if miss := a.ok("Sessions.Message", "claude", sessionOne, "no-such-message"); miss["found"] != false {
 		t.Errorf("a missing message: %v", miss["found"])
 	}
 	// A bad file is an error with its text, not a crash.
-	if msg := a.fails("Sessions.Detail", "../outside.jsonl"); msg != sessions.ErrBadFile.Error() {
+	if msg := a.fails("Sessions.Detail", "claude", "../outside.jsonl"); msg != sessions.ErrBadFile.Error() {
 		t.Errorf("a path outside the root: %q", msg)
 	}
-	if msg := a.fails("Sessions.Entries", "-Users-demo-work-garden/00000000-0000-4000-8000-000000000000.jsonl", 0, 5); msg != sessions.ErrNotFound.Error() {
+	if msg := a.fails("Sessions.Entries", "claude", "-Users-demo-work-garden/00000000-0000-4000-8000-000000000000.jsonl", 0, 5); msg != sessions.ErrNotFound.Error() {
 		t.Errorf("a missing session: %q", msg)
 	}
 }
@@ -320,23 +320,23 @@ func TestSessionsDetailEntriesAndMessage(t *testing.T) {
 func TestSessionsRename(t *testing.T) {
 	a := startApp(t, nil, nil)
 	// ok decodes a null reply as no object: Rename returns nothing.
-	if code, v := a.call("Sessions.Rename", idOne, "  Renamed in the browser  "); code != 200 || v != nil {
+	if code, v := a.call("Sessions.Rename", "claude", idOne, "  Renamed in the browser  "); code != 200 || v != nil {
 		t.Fatalf("Rename: %d %v", code, v)
 	}
 	if got := rowOf(t, a, sessionOne)["name"]; got != "Renamed in the browser" {
 		t.Errorf("name in the list = %v", got)
 	}
-	if got := a.ok("Sessions.Detail", sessionOne)["name"]; got != "Renamed in the browser" {
+	if got := a.ok("Sessions.Detail", "claude", sessionOne)["name"]; got != "Renamed in the browser" {
 		t.Errorf("name in the detail = %v", got)
 	}
 	// "" clears it, and a bad id is refused.
-	if code, _ := a.call("Sessions.Rename", idOne, ""); code != 200 {
+	if code, _ := a.call("Sessions.Rename", "claude", idOne, ""); code != 200 {
 		t.Errorf("clearing: %d", code)
 	}
 	if got := rowOf(t, a, sessionOne)["name"]; got != "" {
 		t.Errorf("cleared name = %v", got)
 	}
-	if msg := a.fails("Sessions.Rename", "../not an id", "x"); msg != sessions.ErrBadID.Error() {
+	if msg := a.fails("Sessions.Rename", "claude", "../not an id", "x"); msg != sessions.ErrBadID.Error() {
 		t.Errorf("bad id: %q", msg)
 	}
 }
@@ -377,9 +377,9 @@ func TestSessionsTrashIntoTheTrashDirectory(t *testing.T) {
 	before := snapshot(t, a.dirs.Sessions)
 
 	// Reading and renaming first: neither may touch a transcript.
-	a.ok("Sessions.List")
-	a.ok("Sessions.Detail", sessionTwo)
-	a.call("Sessions.Rename", "22222222-2222-4222-8222-222222222222", "to be trashed")
+	a.ok("Sessions.List", "claude")
+	a.ok("Sessions.Detail", "claude", sessionTwo)
+	a.call("Sessions.Rename", "claude", "22222222-2222-4222-8222-222222222222", "to be trashed")
 	if got := snapshot(t, a.dirs.Sessions); len(got) != len(before) {
 		t.Fatalf("files before the trash: %d, after reading: %d", len(before), len(got))
 	}
@@ -389,7 +389,7 @@ func TestSessionsTrashIntoTheTrashDirectory(t *testing.T) {
 		}
 	}
 
-	if code, v := a.call("Sessions.Trash", sessionTwo); code != 200 || v != nil {
+	if code, v := a.call("Sessions.Trash", "claude", sessionTwo); code != 200 || v != nil {
 		t.Fatalf("Trash: %d %v", code, v)
 	}
 	after := snapshot(t, a.dirs.Sessions)
@@ -414,16 +414,16 @@ func TestSessionsTrashIntoTheTrashDirectory(t *testing.T) {
 		t.Errorf("trash directory = %v", slices.Collect(keysOf(moved)))
 	}
 	// It is gone from the list too, and trashing it again is an error.
-	for _, r := range list(t, a.ok("Sessions.List")["sessions"]) {
+	for _, r := range list(t, a.ok("Sessions.List", "claude")["sessions"]) {
 		if r.(map[string]any)["file"] == sessionTwo {
 			t.Error("the trashed session is still listed")
 		}
 	}
-	if msg := a.fails("Sessions.Trash", sessionTwo); msg != sessions.ErrNotFound.Error() {
+	if msg := a.fails("Sessions.Trash", "claude", sessionTwo); msg != sessions.ErrNotFound.Error() {
 		t.Errorf("trashing twice: %q", msg)
 	}
 	// A path outside the sessions root never reaches the mover.
-	if msg := a.fails("Sessions.Trash", "../../etc/hosts"); msg != sessions.ErrBadFile.Error() {
+	if msg := a.fails("Sessions.Trash", "claude", "../../etc/hosts"); msg != sessions.ErrBadFile.Error() {
 		t.Errorf("outside the root: %q", msg)
 	}
 }
@@ -459,7 +459,7 @@ func TestSessionsTrashWithTheSystemCommand(t *testing.T) {
 	a := startApp(t, map[string]string{"CC_TRASH_DIR": ""}, func(h *host) {
 		h.trash = macosTrash(cmd)
 	})
-	if code, v := a.call("Sessions.Trash", sessionThree); code != 200 || v != nil {
+	if code, v := a.call("Sessions.Trash", "claude", sessionThree); code != 200 || v != nil {
 		t.Fatalf("Trash: %d %v", code, v)
 	}
 	data, err := os.ReadFile(record)
@@ -481,7 +481,7 @@ func TestSessionsTrashWithTheSystemCommand(t *testing.T) {
 func TestSessionsTrashCommandFailureAndAbsence(t *testing.T) {
 	cmd, _ := fakeCommand(t, "1")
 	a := startApp(t, map[string]string{"CC_TRASH_DIR": ""}, func(h *host) { h.trash = macosTrash(cmd) })
-	if msg := a.fails("Sessions.Trash", sessionThree); !strings.Contains(msg, "trash said no") {
+	if msg := a.fails("Sessions.Trash", "claude", sessionThree); !strings.Contains(msg, "trash said no") {
 		t.Errorf("failure text = %q", msg)
 	}
 	if _, err := os.Stat(filepath.Join(a.dirs.Sessions, filepath.FromSlash(sessionThree))); err != nil {
@@ -490,7 +490,7 @@ func TestSessionsTrashCommandFailureAndAbsence(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "no-trash")
 	b := startApp(t, map[string]string{"CC_TRASH_DIR": ""}, func(h *host) { h.trash = macosTrash(missing) })
-	msg := b.fails("Sessions.Trash", sessionThree)
+	msg := b.fails("Sessions.Trash", "claude", sessionThree)
 	if !strings.Contains(msg, "not found") || !strings.Contains(msg, "CC_TRASH_DIR") {
 		t.Errorf("missing command text = %q", msg)
 	}
@@ -643,7 +643,7 @@ func TestInsightsCreateReportsRunningThenDone(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		code, body := a.callRaw(context.Background(), "Insights.Create", sessionOne, "summary")
+		code, body := a.callRaw(context.Background(), "Insights.Create", "claude", sessionOne, "summary")
 		done <- result{code, body}
 	}()
 	if p := events.progress(); p["file"] != sessionOne || p["kind"] != "summary" || p["state"] != "running" {
@@ -651,7 +651,7 @@ func TestInsightsCreateReportsRunningThenDone(t *testing.T) {
 	}
 	waitCalls(t, record, 1)
 	// While it runs, the other tabs can ask.
-	if code, v := a.call("Insights.Running", idOne); code != 200 || !slices.Equal(anyStrings(v), []string{"summary"}) {
+	if code, v := a.call("Insights.Running", "claude", idOne); code != 200 || !slices.Equal(anyStrings(v), []string{"summary"}) {
 		t.Errorf("Running while running = %d %v", code, v)
 	}
 	release(t, record)
@@ -669,15 +669,15 @@ func TestInsightsCreateReportsRunningThenDone(t *testing.T) {
 	if created["kind"] != "summary" || !strings.Contains(created["content"].(string), "A test of the fake") {
 		t.Errorf("insight = %v", created)
 	}
-	got := a.ok("Insights.Get", sessionOne)
+	got := a.ok("Insights.Get", "claude", sessionOne)
 	if l := list(t, got["insights"]); len(l) != 1 {
 		t.Errorf("Get holds %v", got["insights"])
 	}
 	// Nothing runs any more: [] and {}, not null.
-	if code, v := a.call("Insights.Running", idOne); code != 200 || !isEmptyList(v) {
+	if code, v := a.call("Insights.Running", "claude", idOne); code != 200 || !isEmptyList(v) {
 		t.Errorf("Running = %d %v", code, v)
 	}
-	if code, v := a.call("Insights.RunningAll"); code != 200 || !isEmptyObject(v) {
+	if code, v := a.call("Insights.RunningAll", "claude"); code != 200 || !isEmptyObject(v) {
 		t.Errorf("RunningAll = %d %v", code, v)
 	}
 }
@@ -695,13 +695,13 @@ func TestInsightsAbortReportsCanceled(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		a.callRaw(ctx, "Insights.Create", sessionOne, "learnings")
+		a.callRaw(ctx, "Insights.Create", "claude", sessionOne, "learnings")
 	}()
 	if p := events.progress(); p["state"] != "running" || p["kind"] != "learnings" {
 		t.Fatalf("first event = %v", p)
 	}
 	waitCalls(t, record, 1)
-	if got := a.ok("Insights.RunningAll"); !slices.Equal(anyStrings(got[idOne]), []string{"learnings"}) {
+	if got := a.ok("Insights.RunningAll", "claude"); !slices.Equal(anyStrings(got[idOne]), []string{"learnings"}) {
 		t.Errorf("RunningAll while running = %v", got)
 	}
 	abort()
@@ -710,10 +710,10 @@ func TestInsightsAbortReportsCanceled(t *testing.T) {
 		t.Fatalf("event after the abort = %v", p)
 	}
 	// Nothing was stored, and the slot is free again.
-	if l := list(t, a.ok("Insights.Get", sessionOne)["insights"]); len(l) != 0 {
+	if l := list(t, a.ok("Insights.Get", "claude", sessionOne)["insights"]); len(l) != 0 {
 		t.Errorf("a canceled run stored %v", l)
 	}
-	if code, v := a.call("Insights.RunningAll"); code != 200 || !isEmptyObject(v) {
+	if code, v := a.call("Insights.RunningAll", "claude"); code != 200 || !isEmptyObject(v) {
 		t.Errorf("RunningAll after the abort = %d %v", code, v)
 	}
 }
@@ -739,7 +739,7 @@ func TestInsightsFourthConcurrentCreateIsRefused(t *testing.T) {
 	results := make(chan result, 3)
 	for _, file := range []string{sessionOne, sessionTwo, sessionThree} {
 		go func() {
-			code, body := a.callRaw(context.Background(), "Insights.Create", file, "summary")
+			code, body := a.callRaw(context.Background(), "Insights.Create", "claude", file, "summary")
 			results <- result{code, body}
 		}()
 	}
@@ -751,7 +751,7 @@ func TestInsightsFourthConcurrentCreateIsRefused(t *testing.T) {
 	waitCalls(t, record, 3)
 
 	const want = "Three insights are being generated already; wait for one to finish."
-	if msg := a.fails("Insights.Create", sessionOne, "learnings"); msg != want {
+	if msg := a.fails("Insights.Create", "claude", sessionOne, "learnings"); msg != want {
 		t.Errorf("fourth Create: %q", msg)
 	}
 	// It started nothing: no fourth claude, no fourth event.
@@ -759,7 +759,7 @@ func TestInsightsFourthConcurrentCreateIsRefused(t *testing.T) {
 		t.Errorf("%d claude calls, want 3", len(files))
 	}
 	// Other methods are not held up by the three runs.
-	if rows := list(t, a.ok("Sessions.List")["sessions"]); len(rows) != 3 {
+	if rows := list(t, a.ok("Sessions.List", "claude")["sessions"]); len(rows) != 3 {
 		t.Errorf("List during the runs: %d rows", len(rows))
 	}
 
@@ -775,7 +775,7 @@ func TestInsightsFourthConcurrentCreateIsRefused(t *testing.T) {
 		}
 	}
 	// With the runs over, a new one is accepted.
-	if code, body := a.callRaw(context.Background(), "Insights.Create", sessionOne, "learnings"); code != 200 {
+	if code, body := a.callRaw(context.Background(), "Insights.Create", "claude", sessionOne, "learnings"); code != 200 {
 		t.Errorf("Create after the runs: %d %s", code, body)
 	}
 }
@@ -797,7 +797,7 @@ func TestEmptyResultsAreNotNull(t *testing.T) {
 		"Insights.RunningAll": `{}`,
 		"Insights.Running":    `[]`,
 	} {
-		args := []any{}
+		args := []any{"claude"}
 		if method == "Insights.Running" {
 			args = append(args, idOne)
 		}

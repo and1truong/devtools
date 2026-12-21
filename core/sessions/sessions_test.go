@@ -525,7 +525,7 @@ func TestTrashAcrossVolumes(t *testing.T) {
 	mover.rename = func(from, to string) error {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
 	}
-	e.trash = mover
+	e.Service.src.(*fileSource).mover = mover
 	e.write("p/a.jsonl", prompt("hi"))
 	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err := os.Chtimes(e.path("p/a.jsonl"), old, old); err != nil {
@@ -601,7 +601,7 @@ func TestTrashTellsFirst(t *testing.T) {
 func TestTrashFailure(t *testing.T) {
 	e := fixtureEnv(t)
 	e.list()
-	e.trash = MoverFunc(func(string) error { return errors.New("no trash here") })
+	e.Service.src.(*fileSource).mover = MoverFunc(func(string) error { return errors.New("no trash here") })
 	if err := e.Trash(ctx, garden); err == nil || err.Error() != "no trash here" {
 		t.Errorf("error = %v", err)
 	}

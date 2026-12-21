@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { filterByLabel, wrapIndex } from "../lib/keys.ts";
+import type { Source } from "../lib/source.ts";
 import { isComposing, useOverlay } from "./context.ts";
-import { NAV_ITEMS } from "./NavRail.tsx";
+import { NAV_ITEMS, navPath } from "./NavRail.tsx";
 
-export function CommandPalette({ onGo, onClose }: { onGo(path: string): void; onClose(): void }) {
+export function CommandPalette({ source, onGo, onClose }: { source: Source; onGo(path: string): void; onClose(): void }) {
   const [text, setText] = useState("");
   const [selected, setSelected] = useState(0);
   const items = filterByLabel(NAV_ITEMS, text);
@@ -43,7 +44,7 @@ export function CommandPalette({ onGo, onClose }: { onGo(path: string): void; on
             } else if (e.key === "Enter") {
               e.preventDefault();
               const item = items[selected];
-              if (item) go(item.path);
+              if (item) go(navPath(item.section, source));
             } else if (e.key === "Tab") {
               e.preventDefault(); // the focus stays in the dialog
             }
@@ -59,7 +60,7 @@ export function CommandPalette({ onGo, onClose }: { onGo(path: string): void; on
               onMouseMove={() => setSelected(i)}
               // Keeps the focus in the input.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => go(item.path)}
+              onClick={() => go(navPath(item.section, source))}
             >
               <span aria-hidden="true">{item.icon}</span>
               {item.label}

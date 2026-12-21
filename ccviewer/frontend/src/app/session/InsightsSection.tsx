@@ -3,6 +3,7 @@
 
 import { shortDateTime } from "../../lib/formats.ts";
 import { isStale } from "../../lib/sessionPanel.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { type Detail, type Insight, Insights } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
 import { errorText } from "../context.ts";
@@ -50,7 +51,7 @@ function InsightBlock({
 }) {
   // Being canceled is how the generation then ends: no toast for that.
   const cancel = () => {
-    Insights.cancel(detail.id, kind).catch((error) => showToast(`Error: ${errorText(error)}`));
+    Insights.cancel(sourceOfFile(detail.file), detail.id, kind).catch((error) => showToast(`Error: ${errorText(error)}`));
   };
 
   const remove = async () => {

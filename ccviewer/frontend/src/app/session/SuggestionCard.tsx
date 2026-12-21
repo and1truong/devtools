@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { splitTags } from "../../lib/sessionEdit.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { Insights, type Suggestion } from "../../mygo.ts";
 import { errorText } from "../context.ts";
 import { showToast } from "../Toasts.tsx";
@@ -40,9 +41,9 @@ export function SuggestionCard({
   // A field left empty changes nothing; tags are added to those there are.
   const apply = () =>
     act("Apply failed", () =>
-      Insights.applySuggestion({ file, title: title.trim(), project: project.trim(), tags: splitTags(tags) }),
+      Insights.applySuggestion(sourceOfFile(file), { file, title: title.trim(), project: project.trim(), tags: splitTags(tags) }),
     );
-  const dismiss = () => act("Dismiss failed", () => Insights.dismissSuggestion(file));
+  const dismiss = () => act("Dismiss failed", () => Insights.dismissSuggestion(sourceOfFile(file), file));
 
   return (
     <form

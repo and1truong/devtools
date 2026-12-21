@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 import { createLatest } from "../lib/latest.ts";
+import { type Source, sourceOfFile } from "../lib/source.ts";
 import { createRunTracker, failureToast } from "../lib/runs.ts";
 import { deleteInsightConfirm } from "../lib/sessionEdit.ts";
 import { events, Insights } from "../mygo.ts";
@@ -31,7 +32,7 @@ export function useRunningKinds(file: string, kinds: readonly string[]): string[
 async function generateInsight(file: string, kind: string): Promise<void> {
   const end = runs.wait(file, kind);
   try {
-    await Insights.create(file, kind);
+    await Insights.create(sourceOfFile(file), file, kind);
   } finally {
     end();
   }
@@ -58,7 +59,7 @@ export const summarize = (file: string): void => generate(file, "summary");
 export async function removeInsight(file: string, kind: string): Promise<boolean> {
   if (!(await confirmDialog(deleteInsightConfirm(kind)))) return false;
   try {
-    await Insights.delete(file, kind);
+    await Insights.delete(sourceOfFile(file), file, kind);
   } catch (error) {
     showToast(`Delete failed: ${errorText(error)}`);
     return false;
@@ -70,7 +71,7 @@ export async function removeInsight(file: string, kind: string): Promise<boolean
 export function askInsightRunning(id: string, file: string, kind: string): void {
   const answer = runs.ask(file, kind);
   // Only a hint: asking to generate says "already generating" anyway.
-  Insights.running(id).then(
+  Insights.running(sourceOfFile(file), id).then(
     (kinds) => answer(kinds.includes(kind)),
     () => {},
   );
@@ -82,10 +83,10 @@ const latestAll = createLatest();
  * The same for all the sessions of the list, in one call each time it is read.
  * What starts later is heard of in the events.
  */
-export function askAllInsightsRunning(sessions: readonly { id: string; file: string }[]): void {
+export function askAllInsightsRunning(source: Source, sessions: readonly { id: string; file: string }[]): void {
   const isLatest = latestAll.take();
   const answer = runs.askAll();
-  Insights.runningAll().then(
+  Insights.runningAll(source).then(
     (running) => isLatest() && answer(sessions, running),
     () => {},
   );

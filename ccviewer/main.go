@@ -111,15 +111,14 @@ func (nativeDialog) ShowError(title, detail string) {
 }
 
 // shutdown stops the insight runs, whose processes would outlive the app, and
-// closes the database.
+// closes the databases.
 func shutdown(holder *appcore.Holder) {
 	deps, err := holder.Get()
 	if err != nil {
 		return // quit before startup finished
 	}
-	deps.Insights.Close()
-	if err := deps.Store.Close(); err != nil {
-		log.Printf("closing the database: %v", err)
+	if err := deps.Close(); err != nil {
+		log.Printf("closing the databases: %v", err)
 	}
 	// Last: another process may take over from here.
 	if err := deps.Locks.Close(); err != nil {

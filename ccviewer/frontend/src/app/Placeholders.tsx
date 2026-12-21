@@ -12,11 +12,11 @@ import { SessionList } from "./sessions/SessionList.tsx";
 export function Screen({ route }: { route: Route }) {
   switch (route.page) {
     case "sessions":
-      return <SessionList query={route.query} />;
+      return <SessionList source={route.source} query={route.query} />;
     case "session":
-      return <SessionPage file={route.file} />;
+      return <SessionPage source={route.source} file={route.file} />;
     case "message":
-      return <MessagePage file={route.file} messageId={route.messageId} />;
+      return <MessagePage source={route.source} file={route.file} messageId={route.messageId} />;
     case "artifacts":
       return <ArtifactList q={route.q} tags={route.tags} />;
     case "artifact-new":

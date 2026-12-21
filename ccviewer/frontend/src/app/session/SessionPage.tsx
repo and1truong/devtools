@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createLatest } from "../../lib/latest.ts";
 import { sessionsPath } from "../../lib/router.ts";
+import type { Source } from "../../lib/source.ts";
 import { displayName } from "../../lib/sessionFilters.ts";
 import {
   eventsPreview,
@@ -61,7 +62,7 @@ interface Loaded {
   kinds: string[];
 }
 
-export function SessionPage({ file }: { file: string }) {
+export function SessionPage({ source, file }: { source: Source; file: string }) {
   const { router, sessions, reloadSessions } = useApp();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -71,7 +72,7 @@ export function SessionPage({ file }: { file: string }) {
   shown.current = loaded !== null;
   useEffect(() => {
     const isLatest = latest.take();
-    Promise.all([Sessions.detail(file), Insights.get(file)]).then(
+    Promise.all([Sessions.detail(source, file), Insights.get(source, file)]).then(
       ([detail, { insights, kinds }]) => {
         if (!isLatest()) return;
         setLoaded({ detail, insights, kinds });
@@ -86,7 +87,7 @@ export function SessionPage({ file }: { file: string }) {
         else if (shown.current) showToast(`Error: ${message}`);
       },
     );
-  }, [file, sessions, latest]);
+  }, [source, file, sessions, latest]);
 
   const detail = loaded?.detail;
   const insights = loaded?.insights ?? [];
@@ -114,22 +115,23 @@ export function SessionPage({ file }: { file: string }) {
 
   const trash = async () => {
     const onScreen = router.tokens.take();
+    const hide = source === "devin";
     const ok = await confirmDialog({
-      message: "Move this session to the Trash?",
-      confirmLabel: "Move to Trash",
+      message: hide ? "Hide this session from the Devin CLI?" : "Move this session to the Trash?",
+      confirmLabel: hide ? "Hide" : "Move to Trash",
       cancelIsDefault: true,
     });
     if (!ok) return;
     try {
-      await Sessions.trash(file);
+      await Sessions.trash(source, file);
     } catch (error) {
-      showToast(`Move to Trash failed: ${errorText(error)}`);
+      showToast(`${hide ? "Hide" : "Move to Trash"} failed: ${errorText(error)}`);
       return;
     }
     // Away first: the page would otherwise find its file gone, and a change of
     // screen takes the toast with it.
-    if (onScreen()) router.navigate(sessionsPath());
-    showToast("Moved to Trash");
+    if (onScreen()) router.navigate(sessionsPath(source));
+    showToast(hide ? "Hidden" : "Moved to Trash");
     await reload();
   };
 
@@ -171,7 +173,8 @@ export function SessionPage({ file }: { file: string }) {
   return (
     <>
       <TopBar
-        crumbs={[{ label: "Sessions", href: sessionsPath() }, { label: name }]}
+        crumbs={[{ label: "Sessions", href: sessionsPath(source) }, { label: name }]}
+        source={source}
         actions={
           detail && (
             <>
@@ -196,7 +199,13 @@ export function SessionPage({ file }: { file: string }) {
               >
                 {running ? "…" : <span aria-hidden="true">✨</span>}
               </ClaudeButton>
-              <button type="button" className="icon-button" aria-label="Move to Trash" title="Move to Trash" onClick={() => void trash()}>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={source === "devin" ? "Hide session" : "Move to Trash"}
+                title={source === "devin" ? "Hide session" : "Move to Trash"}
+                onClick={() => void trash()}
+              >
                 <span aria-hidden="true">🗑</span>
               </button>
             </>

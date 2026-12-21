@@ -15,6 +15,7 @@ import (
 	"devtools/core/artifactfs"
 	"devtools/core/artifacts"
 	"devtools/core/config"
+	"devtools/core/devin"
 	"devtools/core/insights"
 	"devtools/core/projects"
 	"devtools/core/redact"
@@ -80,55 +81,83 @@ func Prepare(ctx context.Context, env Env) (_ *Deps, err error) {
 	if err := locks.lock(cfg.DBPath + ".lock"); err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
+	if err := locks.lock(cfg.DevinViewerDB + ".lock"); err != nil {
+		return nil, fmt.Errorf("Devin database: %w", err)
+	}
 	if err := locks.lock(filepath.Join(cfg.ArtifactsDir, ".lock")); err != nil {
 		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
-	// 3. Database.
+	// 3. Databases: the app's own (artifacts, and the sessions of Claude Code)
+	// and the one of the Devin source.
 	db, err := store.Open(ctx, cfg.DBPath)
 	if err != nil {
 		return nil, err
 	}
+	devinDB, err := store.Open(ctx, cfg.DevinViewerDB)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	key, err := originKey(ctx, db)
 	if err != nil {
+		devinDB.Close()
 		db.Close()
 		return nil, fmt.Errorf("database: %w", err)
 	}
 	// 4. Artifact directory.
 	if err := prepareArtifactDir(cfg.ArtifactsDir); err != nil {
+		devinDB.Close()
 		db.Close()
 		return nil, fmt.Errorf("artifact directory: %w", err)
 	}
 	// 5. The TSX vendor bundle and its wrapper page.
 	vendor, err := tsxvendor.Load(env.Vendor)
 	if err != nil {
+		devinDB.Close()
 		db.Close()
 		return nil, fmt.Errorf("TSX vendor bundle: %w", err)
 	}
-	list := sessions.New(cfg.SessionsDir, db.DB(), trash)
-	names := projects.New(db.DB(), list.ProjectRefs)
+	opts := insights.Options{
+		ClaudePath: cfg.ClaudePath,
+		Model:      cfg.InsightModel,
+		Prompts:    cfg.Prompts,
+		Progress:   env.Progress,
+	}
+	claude := sourceOf(SourceClaude, db, sessions.New(cfg.SessionsDir, db.DB(), trash), opts)
+	// The Devin CLI database is only read when a page asks for it: the app
+	// opens without Devin installed.
+	devinSessions := devin.Open(cfg.DevinDB)
+	devinSrc := sourceOf(SourceDevin, devinDB, sessions.NewDevin(devinSessions, devinDB.DB()), opts)
+	devinSrc.Devin = devinSessions
 	// A tidying of what is shown, tried again at the next start: a full disk or
 	// a database that cannot be written does not keep the app from opening.
-	if err := names.NormalizeStoredTags(ctx); err != nil {
-		warn(env, "session tags not normalized", err)
+	for _, s := range []*Source{claude, devinSrc} {
+		if err := s.Projects.NormalizeStoredTags(ctx); err != nil {
+			warn(env, "session tags not normalized", err)
+		}
 	}
 	return &Deps{
-		Config:   cfg,
-		Store:    db,
-		Sessions: list,
-		Projects: names,
-		// The claude executable is looked for when it is first needed.
-		Insights: insights.New(db.DB(), list, names, insights.Options{
-			ClaudePath: cfg.ClaudePath,
-			Model:      cfg.InsightModel,
-			Prompts:    cfg.Prompts,
-			Progress:   env.Progress,
-		}),
-		// A TSX artifact may import what the vendor bundle holds.
+		Config:    cfg,
+		Sources:   map[string]*Source{SourceClaude: claude, SourceDevin: devinSrc},
+		Store:     db,
 		Artifacts: artifacts.New(db.DB(), cfg.ArtifactsDir, vendor.Modules),
 		Vendor:    vendor,
 		OriginKey: key,
 		Locks:     locks,
 	}, nil
+}
+
+// sourceOf builds the services of one source on its database.
+func sourceOf(name string, db *store.Store, list *sessions.Service, opts insights.Options) *Source {
+	names := projects.New(db.DB(), list.ProjectRefs)
+	return &Source{
+		Name:     name,
+		Store:    db,
+		Sessions: list,
+		Projects: names,
+		// The claude executable is looked for when it is first needed.
+		Insights: insights.New(db.DB(), list, names, opts),
+	}
 }
 
 // warn reports a problem that does not stop Prepare.

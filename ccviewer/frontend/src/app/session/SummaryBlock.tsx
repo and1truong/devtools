@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { shortDateTime } from "../../lib/formats.ts";
 import { summaryParts } from "../../lib/sessionEdit.ts";
+import { sourceOfFile } from "../../lib/source.ts";
 import { prefs } from "../../lib/storage.ts";
 import { type Detail, type Insight, Insights } from "../../mygo.ts";
 import { ClaudeButton } from "../ClaudeButton.tsx";
@@ -30,7 +31,7 @@ export function SummaryBlock({
 
   // Being canceled is how the generation then ends: no toast for that.
   const cancel = () => {
-    Insights.cancel(detail.id, "summary").catch((error) => showToast(`Error: ${errorText(error)}`));
+    Insights.cancel(sourceOfFile(detail.file), detail.id, "summary").catch((error) => showToast(`Error: ${errorText(error)}`));
   };
 
   const remove = async () => {

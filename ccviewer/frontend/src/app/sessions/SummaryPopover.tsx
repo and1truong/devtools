@@ -2,6 +2,7 @@
 // (spec 02 section 8.8).
 
 import { useEffect, useState } from "react";
+import { sourceOfFile } from "../../lib/source.ts";
 import { Insights } from "../../mygo.ts";
 import { errorText, useScreenKeys } from "../context.ts";
 import { Markdown } from "../Markdown.tsx";
@@ -14,7 +15,7 @@ export function SummaryPopover({ file, side, onClose }: { file: string; side: "a
 
   useEffect(() => {
     let stopped = false;
-    Insights.get(file).then(
+    Insights.get(sourceOfFile(file), file).then(
       ({ insights }) => !stopped && setSummary({ content: insights.find((i) => i.kind === "summary")?.content ?? "" }),
       (error) => !stopped && setSummary({ error: errorText(error) }),
     );

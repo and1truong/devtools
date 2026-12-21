@@ -36,7 +36,7 @@ func dataDirEnv(t *testing.T, d testenv.Dirs, dir string, env map[string]string)
 			switch name {
 			case "CCV_DATA_DIR":
 				return dir
-			case "CC_VIEWER_DB", "CC_ARTIFACTS_DIR":
+			case "CC_VIEWER_DB", "CC_DEVIN_VIEWER_DB", "CC_ARTIFACTS_DIR":
 				return ""
 			}
 			return os.Getenv(name)
@@ -50,8 +50,7 @@ func dataDirEnv(t *testing.T, d testenv.Dirs, dir string, env map[string]string)
 // closeDeps is what a program does when it quits.
 func closeDeps(t *testing.T, deps *Deps) {
 	t.Helper()
-	deps.Insights.Close()
-	if err := deps.Store.Close(); err != nil {
+	if err := deps.Close(); err != nil {
 		t.Error(err)
 	}
 	if err := deps.Locks.Close(); err != nil {
@@ -73,7 +72,7 @@ func wantInUse(t *testing.T, env Env, what string) {
 	t.Helper()
 	deps, err := Prepare(context.Background(), env)
 	if err == nil {
-		deps.Store.Close()
+		deps.Close()
 		deps.Locks.Close()
 		t.Fatalf("a shared %s was accepted", what)
 	}
@@ -115,6 +114,7 @@ func TestPrepareLocksSharedLocations(t *testing.T) {
 	first := mustPrepare(t, dataDirEnv(t, d, d.Data, nil))
 	for _, c := range []struct{ name, value, what string }{
 		{"CC_VIEWER_DB", first.Config.DBPath, "database"},
+		{"CC_DEVIN_VIEWER_DB", first.Config.DevinViewerDB, "Devin database"},
 		{"CC_ARTIFACTS_DIR", first.Config.ArtifactsDir, "artifact directory"},
 	} {
 		other := filepath.Join(d.Root, c.name)

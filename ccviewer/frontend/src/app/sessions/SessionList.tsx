@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isSearch } from "../../lib/fold.ts";
 import { type SessionsQuery, sessionsPath } from "../../lib/router.ts";
+import type { Source } from "../../lib/source.ts";
 import {
   type Filters,
   filtersFromQuery,
@@ -37,7 +38,7 @@ const memory = {
   registered: [] as string[],
 };
 
-export function SessionList({ query }: { query: SessionsQuery }) {
+export function SessionList({ source, query }: { source: Source; query: SessionsQuery }) {
   const { router, sessions, reloadSessions } = useApp();
   const { sessions: rows, now } = sessions;
   const filters = filtersFromQuery(query, now);
@@ -48,12 +49,12 @@ export function SessionList({ query }: { query: SessionsQuery }) {
 
   // A summary may have been started before this page was open, or have ended
   // without its event being heard.
-  useEffect(() => askAllInsightsRunning(sessions.sessions), [sessions]);
+  useEffect(() => askAllInsightsRunning(source, sessions.sessions), [source, sessions]);
 
   const [registered, setRegistered] = useState(memory.registered);
   useEffect(() => {
     let stopped = false;
-    Projects.list().then(
+    Projects.list(source).then(
       (projects) => {
         if (stopped) return;
         memory.registered = projects.filter((p) => p.registered).map((p) => p.name);
@@ -64,7 +65,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     return () => {
       stopped = true;
     };
-  }, [sessions]);
+  }, [source, sessions]);
 
   // Opened and closed groups hold until the filter changes.
   const signature = JSON.stringify(filters);
@@ -92,7 +93,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     return filtersFromQuery(route.page === "sessions" ? route.query : {}, now);
   };
   const setFilters = (change: Partial<Filters>) =>
-    router.replace(sessionsPath(queryFromFilters({ ...currentFilters(), ...change }, now)));
+    router.replace(sessionsPath(source, queryFromFilters({ ...currentFilters(), ...change }, now)));
 
   const reload = () => reloadSessions().catch((error) => showToast(`Error: ${errorText(error)}`));
 
@@ -114,9 +115,9 @@ export function SessionList({ query }: { query: SessionsQuery }) {
           cancelIsDefault: true,
         });
         if (!merge) return;
-        renamed = (await Projects.merge(name, action.into)).name;
+        renamed = (await Projects.merge(source, name, action.into)).name;
       } else {
-        renamed = (await Projects.rename(name, action.to)).name;
+        renamed = (await Projects.rename(source, name, action.to)).name;
       }
     } catch (error) {
       showToast(`Rename failed: ${errorText(error)}`);
@@ -134,7 +135,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     });
     if (!ok) return;
     try {
-      await Projects.delete(name);
+      await Projects.delete(source, name);
     } catch (error) {
       showToast(`Delete failed: ${errorText(error)}`);
       return;
@@ -152,7 +153,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     if (!to || to === name) return;
     let renamed: string;
     try {
-      renamed = (await Tags.rename(name, to)).name;
+      renamed = (await Tags.rename(source, name, to)).name;
     } catch (error) {
       showToast(`Rename failed: ${errorText(error)}`);
       return;
@@ -173,7 +174,7 @@ export function SessionList({ query }: { query: SessionsQuery }) {
     if (name === row.name) return stopEditing(row.file);
     setEditing({ ...editing, saving: true });
     try {
-      await Sessions.rename(row.id, name);
+      await Sessions.rename(source, row.id, name);
     } catch (error) {
       showToast(`Rename failed: ${errorText(error)}`);
       setEditing((current) => (current?.file === row.file ? { ...current, saving: false } : current));
@@ -195,7 +196,8 @@ export function SessionList({ query }: { query: SessionsQuery }) {
   return (
     <>
       <TopBar
-        crumbs={[{ label: "cc sessions" }]}
+        crumbs={[{ label: source === "devin" ? "devin sessions" : "cc sessions" }]}
+        source={source}
         subtitle={subtitle(rows, now)}
         actions={
           <label className="search">

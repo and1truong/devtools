@@ -34,6 +34,8 @@ type Info struct {
 	// Platform is the operating system, as Go names it.
 	Platform string `json:"platform"`
 	Version  string `json:"version"`
+	// Sources are the sources of sessions the switcher offers.
+	Sources []appcore.SourceInfo `json:"sources"`
 }
 
 // NewAppInfo returns the service. port is the port of the app, which the
@@ -52,6 +54,7 @@ func (a *AppInfo) Get() (Info, error) {
 		ItemsDir: filepath.Join(d.Config.ArtifactsDir, "items"),
 		Platform: runtime.GOOS,
 		Version:  Version,
+		Sources:  appcore.SourcesInfo(),
 	}, nil
 }
 

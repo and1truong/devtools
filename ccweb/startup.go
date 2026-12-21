@@ -112,9 +112,8 @@ func serve(ctx context.Context, h host) (err error) {
 	// The shutdown order of ccviewer: stop the insight runs, close the
 	// database, remove the launch URL, then release the locks.
 	defer func() {
-		deps.Insights.Close()
-		if cerr := deps.Store.Close(); cerr != nil {
-			log.Printf("closing the database: %s", redact.String(cerr.Error()))
+		if cerr := deps.Close(); cerr != nil {
+			log.Printf("closing the databases: %s", redact.String(cerr.Error()))
 		}
 		if launchFile != "" {
 			os.Remove(launchFile)
